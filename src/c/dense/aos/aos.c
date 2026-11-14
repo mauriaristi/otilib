@@ -877,7 +877,8 @@ int arro_from_oarr(const oarr_t* arr1, arro_t* res){
     // row-major order; a canonical array is column-major), then given the shape back.
     if (oarr_ndim(arr1) > 2){
 
-        oarr_t t = oarr_init();
+        oarr_t t;
+        oarr_init_empty(&t);
         dnob_shape_t S = dnob_shape_of(arr1), V;
         int st;
 
@@ -2084,7 +2085,10 @@ int arro_transpose_to(const arro_t* arr1, arro_t* res){
 // *******************************************************************************************************
 int arro_solve_to(const arro_t* K, const arro_t* b, arro_t* x, dhelpl_t dhl){
 
-    oarr_t sK = oarr_init(), sb = oarr_init(), sx = oarr_init();
+    oarr_t sK, sb, sx;
+    oarr_init_empty(&sK);
+    oarr_init_empty(&sb);
+    oarr_init_empty(&sx);
     int status = arro_to_oarr(K, &sK);
 
     if (status == DN_OK){
@@ -2112,7 +2116,9 @@ int arro_solve_to(const arro_t* K, const arro_t* b, arro_t* x, dhelpl_t dhl){
 // *******************************************************************************************************
 int arro_inv_to(const arro_t* A, arro_t* res, dhelpl_t dhl){
 
-    oarr_t sA = oarr_init(), sr = oarr_init();
+    oarr_t sA, sr;
+    oarr_init_empty(&sA);
+    oarr_init_empty(&sr);
     int status = arro_to_oarr(A, &sA);
 
     if (status == DN_OK){
@@ -2135,7 +2141,8 @@ int arro_inv_to(const arro_t* A, arro_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int arro_det_to(const arro_t* A, otinum_t* res, dhelpl_t dhl){
 
-    oarr_t sA = oarr_init();
+    oarr_t sA;
+    oarr_init_empty(&sA);
     int status = arro_to_oarr(A, &sA);
 
     if (status == DN_OK){

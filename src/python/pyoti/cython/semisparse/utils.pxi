@@ -419,8 +419,7 @@ cdef void _status(str operation, int status) except *:
 
     elif status > 0:
 
-        raise np.linalg.LinAlgError("{}: singular real part at pivot {}".format(
-            operation, status))
+        raise np.linalg.LinAlgError(_ndmsg("linalg_singular"))
 
     elif status == OTI_LINALG_ERR_SIZE:
 
@@ -696,7 +695,7 @@ cdef object _assign_out(object out, object result):
 
         if not _out_fits(out.shape, result.shape):
 
-            raise ValueError("out has shape {}, expected {}".format(out.shape, result.shape))
+            raise ValueError(_ndmsg("out_shape", out.shape, result.shape))
 
         # end if
 
@@ -1312,7 +1311,8 @@ cdef str _scalar_text(ssotinum value):
 # ********************************************************************************************************
 cdef str _array_text(object value):
     """
-    Format an array the way ``str(pyoti.sparse.matso)`` does: one line per element, by columns.
+    Format an array the way ``str(pyoti.sparse.matso)`` does: one line per element, by columns,
+    under a header with the array's own type name (``oarrss<`` / ``arrss<``, not ``matso<``).
 
     Parameters
     ----------
@@ -1322,16 +1322,17 @@ cdef str _array_text(object value):
     Returns
     -------
     str
-        Text with the header ``matso< shape: (r, c),`` and ``(i,j) element`` lines.
+        Text with the header ``oarrss< shape: (r, c),`` (or ``arrss<``) and ``(i,j) element`` lines.
     """
 
     cdef tuple shape = value.shape
     cdef uint64_t nrows = shape[0] if len(shape) > 0 else 1
     cdef uint64_t ncols = shape[1] if len(shape) > 1 else 1
     cdef uint64_t i, j
-    cdef str out = "matso< shape: " + str(value.shape) + ", \n"
+    cdef str out = type(value).__name__ + "< shape: " + str(value.shape) + ", \n"
 
-    for j in range(ncols):
+    # An empty array has no entries and so no "Column" headers either.
+    for j in range(ncols if nrows > 0 else 0):
 
         out += " - Column " + str(j) + "\n"
 

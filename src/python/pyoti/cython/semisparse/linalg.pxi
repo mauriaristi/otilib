@@ -157,6 +157,12 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
 
     # end if
 
+    if isinstance(b_in, (oarrss, arrss)) and _ndim_of(b_in) == 0:
+
+        raise ValueError(_ndmsg("solve_zero_d"))
+
+    # end if
+
     if out is not None:
 
         return _finish(solve(K_in, b_in), out)
@@ -168,11 +174,16 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
         aos_matrix = K_in
         aos_rhs = b_in
 
-        if aos_matrix.arr.nrows != aos_matrix.arr.ncols or (
-            aos_matrix.arr.nrows != aos_rhs.arr.nrows
-        ):
+        if aos_matrix.arr.nrows != aos_matrix.arr.ncols:
 
-            raise ValueError("solve: matrix must be square and match the right-hand-side rows")
+            raise np.linalg.LinAlgError(_ndmsg("linalg_square"))
+
+        # end if
+
+        if aos_matrix.arr.nrows != aos_rhs.arr.nrows:
+
+            raise ValueError(_ndmsg("not_aligned", K_in.shape, b_in.shape, aos_matrix.arr.ncols, 1,
+                                    aos_rhs.arr.nrows, 0))
 
         # end if
 
@@ -198,9 +209,16 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
     soa_matrix = K_in
     soa_rhs = b_in
 
-    if soa_matrix.arr.nrows != soa_matrix.arr.ncols or soa_matrix.arr.nrows != soa_rhs.arr.nrows:
+    if soa_matrix.arr.nrows != soa_matrix.arr.ncols:
 
-        raise ValueError("solve: matrix must be square and match the right-hand-side rows")
+        raise np.linalg.LinAlgError(_ndmsg("linalg_square"))
+
+    # end if
+
+    if soa_matrix.arr.nrows != soa_rhs.arr.nrows:
+
+        raise ValueError(_ndmsg("not_aligned", K_in.shape, b_in.shape, soa_matrix.arr.ncols, 1,
+                                soa_rhs.arr.nrows, 0))
 
     # end if
 

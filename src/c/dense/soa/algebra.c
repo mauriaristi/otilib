@@ -96,13 +96,18 @@ static int dnoa_out_begin_s(dnoa_out_t* out, oarr_t* res, int local, bases_t nac
     uint64_t size;
     int status;
 
-    out->own   = oarr_init();
+    // `own` is initialized only on the local path (dnoa_out_end() / dnoa_out_abort() read it only
+    // there), and the size pass runs once: in dnob_result_shape_s() on the direct path.
     out->local = 0;
     out->nact  = nact;
     out->trc   = trc;
 
-    if (dnob_shape_size_s(S, &size) != DN_OK || dnob_nreals(nact, trc, size, &out->n) != DN_OK){
-        return DN_ERR_MEMORY;
+    if (local){
+
+        if (dnob_shape_size_s(S, &size) != DN_OK || dnob_nreals(nact, trc, size, &out->n) != DN_OK){
+            return DN_ERR_MEMORY;
+        }
+
     }
 
     if (local && out->n > 0){
@@ -113,6 +118,7 @@ static int dnoa_out_begin_s(dnoa_out_t* out, oarr_t* res, int local, bases_t nac
             return OTI_ERR_BUSY;
         }
 
+        oarr_init_empty(&out->own);
         status = dnob_result_shape_s(&out->own, nact, S, trc, NULL);
 
         if (status != DN_OK){
@@ -126,7 +132,7 @@ static int dnoa_out_begin_s(dnoa_out_t* out, oarr_t* res, int local, bases_t nac
 
     }
 
-    status = dnob_result_shape_s(res, nact, S, trc, NULL);
+    status = dnob_result_shape_s(res, nact, S, trc, &out->n);
     out->p_r = oarr_data(res);
 
     return status;
@@ -140,9 +146,7 @@ static int dnoa_out_begin_s(dnoa_out_t* out, oarr_t* res, int local, bases_t nac
 static int dnoa_out_begin(dnoa_out_t* out, oarr_t* res, int local, bases_t nact, ord_t trc,
                           const oarr_t* like){
 
-    dnob_shape_t S = dnob_shape_of(like);
-
-    S.layout = ND_LAYOUT_F;
+    dnob_shape_t S = dnob_shape_f(like);
 
     return dnoa_out_begin_s(out, res, local, nact, trc, &S);
 
@@ -185,7 +189,10 @@ static void dnoa_out_end(dnoa_out_t* out, oarr_t* res, ord_t act){
 // Releases the destination after a failure (res keeps whatever valid state it had).
 static void dnoa_out_abort(dnoa_out_t* out){
 
-    oarr_free(&out->own);
+    if (out->local){
+        oarr_free(&out->own);
+    }
+
     out->local = 0;
 
 }
@@ -207,13 +214,15 @@ static inline ndir_t dnoa_nblk(bases_t k, ord_t trc, ord_t act, ord_t p){
 
 
 // *******************************************************************************************************
-// R = sa * a + sb * b over the result layout (k, trc): per order, the first blocks get both
-// operands, then only the larger one, then zeros. Safe when R is the buffer of an operand laid out
-// over (k, trc) (each value only reads the same position of that operand).
-static void dnoa_axpby_kernel(coeff_t sa, const oarr_t* a, coeff_t sb, const oarr_t* b, bases_t k,
-                              ord_t trc, coeff_t* R){
+// R = sa * a + sb * b over the result layout (k, trc), for a run of n elements: each operand is given
+// by its array (layout, act) and a pointer to the run's first element in block 0 with its block stride
+// (pa / ba, pb / bb, R / br). Per order, the first blocks get both operands, then only the larger one,
+// then zeros. Safe when R is the buffer of an operand laid out over (k, trc) (each value only reads the
+// same position of that operand).
+static void dnoa_axpby_run(coeff_t sa, const oarr_t* a, const coeff_t* pa, int64_t ba, coeff_t sb,
+                           const oarr_t* b, const coeff_t* pb, int64_t bb, bases_t k, ord_t trc,
+                           coeff_t* R, int64_t br, uint64_t n){
 
-    uint64_t m = oarr_size(a);
     ord_t p;
 
     for (p = 0; p <= trc; p++){
@@ -221,29 +230,60 @@ static void dnoa_axpby_kernel(coeff_t sa, const oarr_t* a, coeff_t sb, const oar
         ndir_t Nr = (p == 0) ? 1 : sshelp_ndir_order(k, p);
         ndir_t Na = dnoa_nblk(oarr_nact(a), oarr_trc_order(a), oarr_act_order(a), p);
         ndir_t Nb = dnoa_nblk(oarr_nact(b), oarr_trc_order(b), oarr_act_order(b), p);
-        size_t nboth = (size_t)((Na < Nb) ? Na : Nb) * m, na = (size_t)Na * m, nb = (size_t)Nb * m;
-        size_t nr = (size_t)Nr * m, x;
-        coeff_t* Rp = R + oarr_block_index(k, p, 0) * m;
-        const coeff_t* Ap = (Na > 0) ? oarr_data(a) + oarr_block_index(oarr_nact(a), p, 0) * m : NULL;
-        const coeff_t* Bp = (Nb > 0) ? oarr_data(b) + oarr_block_index(oarr_nact(b), p, 0) * m : NULL;
+        ndir_t Nn = (Na < Nb) ? Na : Nb, Nx = (Na > Nb) ? Na : Nb, i;
+        int64_t r0 = (int64_t)oarr_block_index(k, p, 0);
+        int64_t a0 = (Na > 0) ? (int64_t)oarr_block_index(oarr_nact(a), p, 0) : 0;
+        int64_t b0 = (Nb > 0) ? (int64_t)oarr_block_index(oarr_nact(b), p, 0) : 0;
+        uint64_t x;
 
-        for (x = 0; x < nboth; x++){
-            Rp[x] = sa * Ap[x] + sb * Bp[x];
-        }
+        for (i = 0; i < Nr; i++){
 
-        for (x = nboth; x < na; x++){
-            Rp[x] = sa * Ap[x];
-        }
+            coeff_t* Ri = R + (r0 + (int64_t)i) * br;
+            const coeff_t* Ai = (i < Na) ? pa + (a0 + (int64_t)i) * ba : NULL;
+            const coeff_t* Bi = (i < Nb) ? pb + (b0 + (int64_t)i) * bb : NULL;
 
-        for (x = nboth; x < nb; x++){
-            Rp[x] = sb * Bp[x];
-        }
+            if (i < Nn){
 
-        for (x = (na > nb) ? na : nb; x < nr; x++){
-            Rp[x] = 0.0;
+                for (x = 0; x < n; x++){
+                    Ri[x] = sa * Ai[x] + sb * Bi[x];
+                }
+
+            } else if (i < Nx && i < Na){
+
+                for (x = 0; x < n; x++){
+                    Ri[x] = sa * Ai[x];
+                }
+
+            } else if (i < Nx){
+
+                for (x = 0; x < n; x++){
+                    Ri[x] = sb * Bi[x];
+                }
+
+            } else {
+
+                for (x = 0; x < n; x++){
+                    Ri[x] = 0.0;
+                }
+
+            }
+
         }
 
     }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// dnoa_axpby_run() over all elements of canonical operands of one shape (the 1.x kernel).
+static void dnoa_axpby_kernel(coeff_t sa, const oarr_t* a, coeff_t sb, const oarr_t* b, bases_t k,
+                              ord_t trc, coeff_t* R){
+
+    int64_t m = (int64_t)oarr_size(a);
+
+    dnoa_axpby_run(sa, a, oarr_data(a), m, sb, b, oarr_data(b), m, k, trc, R, m, (uint64_t)m);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -274,6 +314,87 @@ static int dnoa_axpby_to(coeff_t sa, const oarr_t* a, coeff_t sb, const oarr_t* 
 
     if (out.n > 0){
         dnoa_axpby_kernel(sa, a, sb, b, k, trc, out.p_r);
+    }
+
+    dnoa_out_end(&out, res, dnoa_max_ord(oarr_act_order(a), oarr_act_order(b)));
+
+    return DN_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+/// Shortest run (extent of the first element axis) for which strided views are iterated, not packed.
+#define DNOA_RUN_MIN 8
+
+// *******************************************************************************************************
+// res = sa * a + sb * b for operands of one shape of which at least one is a strided view, without
+// packing them (W1 critic 6, 7c): an element iterator over the outer axes (F order) calls
+// dnoa_axpby_run() on each run of the first axis, where both operands have unit stride, with their own
+// pointers and block strides; the values are those of the packed path, element by element. Returns 1
+// (nothing done, `res` untouched) when the case does not apply: broadcasting, a first axis that is
+// strided or shorter than DNOA_RUN_MIN, or a `res` that is not direct or shares memory with an operand.
+static int dnoa_axpby_views(coeff_t sa, const oarr_t* a, coeff_t sb, const oarr_t* b, oarr_t* res){
+
+    bases_t k;
+    ord_t trc;
+    dnob_shape_t S;
+    dnoa_out_t out;
+    int64_t idx[DNOB_MAX_SDIM], L, nouter, t, r, oa, ob, m;
+    int32_t sdim, d;
+    int status;
+
+    if (a == NULL || b == NULL || res == NULL || (dnob_canon(a) && dnob_canon(b))
+        || !dnob_same_shape(a, b)){
+        return 1;
+    }
+
+    sdim = oarr_ndim(a);
+
+    if (sdim < 1 || oarr_shape(a, 0) < DNOA_RUN_MIN || a->blocks.strides[1] != 1
+        || b->blocks.strides[1] != 1 || !dnob_res_direct(res) || dnoa_aliases(res, a)
+        || dnoa_aliases(res, b) || (res->blocks.buf != NULL && (res->blocks.buf == a->blocks.buf
+                                                                || res->blocks.buf == b->blocks.buf))){
+        return 1;
+    }
+
+    k   = dnoa_max_bases(oarr_nact(a), oarr_nact(b));
+    trc = dnoa_max_ord(oarr_trc_order(a), oarr_trc_order(b));
+    S   = dnob_shape_f(a);
+
+    status = dnoa_out_begin_s(&out, res, 0, k, trc, &S);
+
+    if (status != DN_OK){
+        return status;
+    }
+
+    L = oarr_shape(a, 0);
+    m = (int64_t)oarr_size(res);
+
+    for (nouter = 1, d = 1; d < sdim; d++){
+        nouter *= oarr_shape(a, d);
+    }
+
+    for (t = 0; t < nouter && out.n > 0; t++){
+
+        // Outer index of run t (F order: axis 1 fastest), and each operand's element offset.
+        for (r = t, d = 1; d < sdim; d++){
+
+            idx[d] = r % oarr_shape(a, d);
+            r     /= oarr_shape(a, d);
+
+        }
+
+        for (oa = 0, ob = 0, d = 1; d < sdim; d++){
+
+            oa += idx[d] * a->blocks.strides[1 + d];
+            ob += idx[d] * b->blocks.strides[1 + d];
+
+        }
+
+        dnoa_axpby_run(sa, a, oarr_data(a) + oa, oarr_bstride(a), sb, b, oarr_data(b) + ob,
+                       oarr_bstride(b), k, trc, out.p_r + t * L, m, (uint64_t)L);
+
     }
 
     dnoa_out_end(&out, res, dnoa_max_ord(oarr_act_order(a), oarr_act_order(b)));
@@ -391,6 +512,20 @@ static int dnoa_affine_to(coeff_t scale, const oarr_t* arr, coeff_t shift, oarr_
 // *******************************************************************************************************
 int oarr_sum_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
 
+    int status;
+
+    // The common case first, one flag test: two canonical roots go straight to the entry check. Strided
+    // views of one shape are iterated without packing (dnoa_axpby_views(); 1 = not that case).
+    if (!(arr1->flags & arr2->flags & OARR_CANON)){
+
+        status = dnoa_axpby_views(1.0, arr1, 1.0, arr2, res);
+
+        if (status <= 0){
+            return status;
+        }
+
+    }
+
     DNOB_IN2B(arr1, arr2, res, oarr_sum_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
 
     (void)dhl;
@@ -429,6 +564,20 @@ int oarr_sum_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_sub_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
+
+    int status;
+
+    // The common case first, one flag test: two canonical roots go straight to the entry check. Strided
+    // views of one shape are iterated without packing (dnoa_axpby_views(); 1 = not that case).
+    if (!(arr1->flags & arr2->flags & OARR_CANON)){
+
+        status = dnoa_axpby_views(1.0, arr1, -1.0, arr2, res);
+
+        if (status <= 0){
+            return status;
+        }
+
+    }
 
     DNOB_IN2B(arr1, arr2, res, oarr_sub_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
 
@@ -606,7 +755,8 @@ int oarr_div_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 
     DNOB_IN2B(arr1, arr2, res, oarr_div_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
 
-    oarr_t inv = oarr_init();
+    oarr_t inv;
+    oarr_init_empty(&inv);
     int status;
 
     if (!dnob_same_shape(arr1, arr2)){
@@ -636,7 +786,8 @@ int oarr_div_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_
 
     DNOB_IN1(arr1, res, oarr_div_oO_to(num, c_.in[0], c_.res, dhl));
 
-    oarr_t inv = oarr_init();
+    oarr_t inv;
+    oarr_init_empty(&inv);
     int status = oarr_pow_to(arr1, -1.0, &inv, dhl);
 
     if (status == DN_OK){
@@ -1265,11 +1416,550 @@ int oarr_pow_to(const oarr_t* arr1, coeff_t e, oarr_t* res, dhelpl_t dhl){
 
 
 // -------------------------------------------------------------------------------------------------------
+// ---------------------------------     BATCHED MATRIX FUNCTIONS (7c)     -------------------------------
+// -------------------------------------------------------------------------------------------------------
+// matmul / solve / inv / det over leading (batch) axes (PLAN-ndarray.md Phase 7 7c, contracts 9.1, 9.3):
+// the batch axes of the operands broadcast (NumPy rules) and every matrix of the broadcast batch is
+// computed by the 2-D function, the same serial code at every worker count, so the values do not depend
+// on the number of threads. A matrix of an operand is a temporary strided view of it; one that is not
+// canonical (an F-order batch has its batch axes fastest) is gathered into a call-local canonical array
+// reused for the chunk's matrices. Each result goes into its slot of the batched result, laid out up
+// front over the result layout (nact, trc) that the operands' metas determine, so every matrix's result
+// has it. Chunks of whole matrices run through oti_parallel_for_blas() (BLAS kept serial inside the
+// workers) when the batch is large enough; the first failing matrix in C order of the batch decides the
+// status (the lowest failing chunk stops at its first failure).
+
+/// Most chunks of one batched call (several matrices per chunk amortize the chunk's scratch arrays).
+#define DNOA_BATCH_MAX_CHUNKS 64
+
+// *******************************************************************************************************
+// The 2-D function of a batched call, on canonical operands x[0 .. nin): an array result into `res` (a
+// call-local root reused across the chunk) or, for det, an OTI number into `num`.
+typedef int (*dnoa_core_fn)(const oarr_t* const* x, oarr_t* res, otinum_t* num, const void* arg,
+                            dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// The core (matrix) part of an operand or of the result inside one batch item: ncore axes (0 .. 2) with
+// their extents and element strides (a promoted 1-D operand of matmul has an inserted unit axis).
+typedef struct {
+    int32_t        ncore; ///< Core axes.
+    int64_t shape[2];     ///< Core extents.
+    int64_t strides[2];   ///< Core element strides.
+    int64_t bst[DNOB_MAX_SDIM]; ///< Element stride of each broadcast batch axis (0 when broadcast).
+} dnoa_part_t;
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// A batched call (dnoa_batch_run()).
+typedef struct {
+    dnoa_core_fn         fn; ///< 2-D function.
+    const void*         arg; ///< Its extra argument.
+    dhelpl_t            dhl; ///< Direction helper.
+    const oarr_t*      x[2]; ///< Operands.
+    dnoa_part_t       xp[2]; ///< Their core parts and batch strides.
+    int32_t             nin; ///< Number of operands (1 or 2).
+    int32_t            bdim; ///< Rank of the broadcast batch.
+    int64_t bshape[DNOB_MAX_SDIM]; ///< Broadcast batch extents.
+    int64_t          nbatch; ///< Matrices in the batch (product of bshape).
+    int64_t           group; ///< Matrices per chunk.
+    oarr_t*             res; ///< Batched result, laid out up front.
+    dnoa_part_t          rp; ///< Its core part (extents set by the caller) and batch strides.
+    int32_t         rmap[2]; ///< Element axis of the result behind each core axis; -1 for a unit axis.
+    int              number; ///< Nonzero when fn gives an OTI number (det: rp.ncore == 0).
+    ord_t*              act; ///< act_order reached by each chunk.
+} dnoa_batch_t;
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Fills the core part of `x` from its last `ncore` element axes (ncore 0 .. 2), and the batch strides of
+// its leading axes aligned to the right of the broadcast batch (bdim, bshape): stride 0 on an axis it
+// lacks or has with extent 1. `promote` inserts a unit axis (matmul's 1-D operands): -1 before the
+// vector's axis (a row), +1 after it (a column).
+static void dnoa_part(const oarr_t* x, int32_t ncore, int promote, int32_t bdim, const int64_t* bshape,
+                      dnoa_part_t* part){
+
+    int32_t nd = oarr_ndim(x), xb = nd - ncore, d, e;
+
+    part->ncore = (promote != 0) ? 2 : ncore;
+
+    if (promote < 0){
+
+        part->shape[0]   = 1;
+        part->strides[0] = 0;
+        part->shape[1]   = oarr_shape(x, nd - 1);
+        part->strides[1] = x->blocks.strides[nd];
+
+    } else if (promote > 0){
+
+        part->shape[0]   = oarr_shape(x, nd - 1);
+        part->strides[0] = x->blocks.strides[nd];
+        part->shape[1]   = 1;
+        part->strides[1] = 0;
+
+    } else {
+
+        for (d = 0; d < ncore; d++){
+
+            part->shape[d]   = oarr_shape(x, xb + d);
+            part->strides[d] = x->blocks.strides[1 + xb + d];
+
+        }
+
+    }
+
+    for (d = 0; d < bdim; d++){
+
+        e = d - (bdim - xb);
+
+        if (e < 0 || (oarr_shape(x, e) == 1 && bshape[d] != 1)){
+            part->bst[d] = 0;
+        } else {
+            part->bst[d] = x->blocks.strides[1 + e];
+        }
+
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Broadcasts the batch shape of an operand (its first nb element axes) into (bdim, bshape), NumPy
+// rules: DN_ERR_SIZE when they do not broadcast.
+static int dnoa_batch_bcast(const oarr_t* x, int32_t nb, int32_t* bdim, int64_t* bshape){
+
+    int32_t d, e, n = (nb > *bdim) ? nb : *bdim;
+    int64_t tmp[DNOB_MAX_SDIM];
+
+    for (d = 0; d < n; d++){
+
+        int64_t a = (d - (n - *bdim) >= 0) ? bshape[d - (n - *bdim)] : 1;
+        int64_t b;
+
+        e = d - (n - nb);
+        b = (e >= 0) ? oarr_shape(x, e) : 1;
+
+        if (a != b && a != 1 && b != 1){
+            return DN_ERR_SIZE;
+        }
+
+        tmp[d] = (a == 1) ? b : a;
+
+    }
+
+    for (d = 0; d < n; d++){
+        bshape[d] = tmp[d];
+    }
+
+    *bdim = n;
+
+    return DN_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Temporary descriptor of the core of `x` at element offset `off` (part): blocks (nblocks, *core) with
+// the core strides, the meta borrowed (no reference taken; an input only), writable when `wr` is set
+// (the result's slots).
+static void dnoa_core_view(const oarr_t* x, const dnoa_part_t* part, int64_t off, int wr, oarr_t* v){
+
+    int32_t d;
+
+    v->blocks.data       = (x->blocks.data == NULL) ? NULL : (void*)((coeff_t*)x->blocks.data + off);
+    v->blocks.ndim       = 1 + part->ncore;
+    v->blocks.dtype      = OTI_F64;
+    v->blocks.reserved   = 0;
+    v->blocks.buf        = x->blocks.buf;
+    v->blocks.flags      = wr ? ND_WRITEABLE : 0;
+    v->blocks.shape[0]   = x->blocks.shape[0];
+    v->blocks.strides[0] = x->blocks.strides[0];
+
+    for (d = 0; d < part->ncore; d++){
+
+        v->blocks.shape[1 + d]   = part->shape[d];
+        v->blocks.strides[1 + d] = part->strides[d];
+
+    }
+
+    nd_update_flags(&v->blocks);
+    v->meta  = x->meta;
+    v->cap   = 0;
+    v->flags = 0;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Gathers a (non-canonical) core view into the call-local canonical root g (reused: the same layout
+// is the steady path of dnob_result_shape_s()).
+static int dnoa_gather(const oarr_t* v, oarr_t* g){
+
+    dnob_shape_t S = dnob_shape_f(v);
+    ord_t trc = oarr_trc_order(v), act = oarr_act_order(v);
+    int status = dnob_result_shape_s(g, oarr_nact(v), &S, trc, NULL);
+
+    if (status != DN_OK){
+        return status;
+    }
+
+    oarr_set_act_order(g, (act < trc) ? act : trc);
+
+    if (oarr_size(g) == 0){
+        return DN_OK;
+    }
+
+    status = nd_assign(NULL, &v->blocks, &g->blocks);
+
+    return (status == OTI_OK) ? DN_OK : ((status == OTI_ERR_MEMORY) ? DN_ERR_MEMORY : status);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// One chunk of a batched call: matrices [chunk * group, (chunk + 1) * group) in C order of the batch,
+// stopping at the first failure (its status is the chunk's).
+static int dnoa_batch_chunk(void* arg, int64_t chunk, int32_t worker){
+
+    const dnoa_batch_t* B = (const dnoa_batch_t*)arg;
+    int64_t t, r, t0 = chunk * B->group, t1 = t0 + B->group, idx[DNOB_MAX_SDIM], off, roff;
+    oarr_t v[2], g[2], out, dst;
+    const oarr_t* in[2];
+    otinum_t num = oti_init();
+    ord_t act = 0, a;
+    int32_t i, d;
+    int status = DN_OK;
+
+    (void)worker;
+
+    if (t1 > B->nbatch){
+        t1 = B->nbatch;
+    }
+
+    oarr_init_empty(&g[0]);
+    oarr_init_empty(&g[1]);
+    oarr_init_empty(&out);
+
+    for (t = t0; t < t1 && status == DN_OK; t++){
+
+        // The batch index of matrix t (C order: the last batch axis fastest).
+        for (r = t, d = B->bdim - 1; d >= 0; d--){
+
+            idx[d] = r % B->bshape[d];
+            r     /= B->bshape[d];
+
+        }
+
+        for (i = 0; i < B->nin && status == DN_OK; i++){
+
+            for (off = 0, d = 0; d < B->bdim; d++){
+                off += idx[d] * B->xp[i].bst[d];
+            }
+
+            dnoa_core_view(B->x[i], &B->xp[i], off, 0, &v[i]);
+
+            if (dnob_canon_full(&v[i])){
+                in[i] = &v[i];
+            } else {
+
+                status = dnoa_gather(&v[i], &g[i]);
+                in[i]  = &g[i];
+
+            }
+
+        }
+
+        if (status == DN_OK){
+            status = B->fn(in, &out, &num, B->arg, B->dhl);
+        }
+
+        if (status != DN_OK){
+            break;
+        }
+
+        for (roff = 0, d = 0; d < B->bdim; d++){
+            roff += idx[d] * B->rp.bst[d];
+        }
+
+        if (B->number){
+
+            dnob_put_num(B->res, roff, &num);
+            a = (num.act_order < num.trc_order) ? num.act_order : num.trc_order;
+
+        } else {
+
+            // Every matrix's result has the batched layout (nact, trc): the operands' metas fix it.
+            if (oarr_nact(&out) != oarr_nact(B->res) || oarr_trc_order(&out) != oarr_trc_order(B->res)){
+
+                status = DN_ERR_ARGUMENT;
+                break;
+
+            }
+
+            dnoa_core_view(B->res, &B->rp, roff, 1, &dst);
+
+            if (oarr_size(&out) > 0){
+
+                status = nd_assign(NULL, &out.blocks, &dst.blocks);
+                status = (status == OTI_OK) ? DN_OK
+                                            : ((status == OTI_ERR_MEMORY) ? DN_ERR_MEMORY : status);
+
+            }
+
+            a = oarr_act_order(&out);
+
+        }
+
+        act = (a > act) ? a : act;
+
+    }
+
+    B->act[chunk] = act;
+
+    oarr_free(&g[0]);
+    oarr_free(&g[1]);
+    oarr_free(&out);
+    oti_free(&num);
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Runs a batched call whose fields (operands, parts, batch, fn) are set: lays out the result (element
+// shape rshape of rank rdim over (nact, trc)), runs the chunks (in parallel when the batch is large
+// enough, ns_item nanoseconds estimated per matrix) and sets the result's act_order. `res` is direct
+// (the entry point redirected a view or shared root); when it shares memory with an operand the result
+// is built in a call-local root that then replaces it.
+static int dnoa_batch_run(dnoa_batch_t* B, int32_t rdim, const int64_t* rshape, bases_t nact, ord_t trc,
+                          double ns_item, oarr_t* res){
+
+    dnob_shape_t S;
+    oarr_t local;
+    oarr_t* R = res;
+    ord_t act_stack[DNOA_BATCH_MAX_CHUNKS], act = 0;
+    int64_t nch, c;
+    int32_t d, i;
+    int status, alias = 0;
+
+    S.sdim   = rdim;
+    S.layout = ND_LAYOUT_F;
+
+    for (d = 0; d < rdim; d++){
+        S.ext[d] = (uint64_t)rshape[d];
+    }
+
+    for (i = 0; i < B->nin; i++){
+
+        alias = alias || res == B->x[i] || dnoa_aliases(res, B->x[i])
+                || (res->blocks.buf != NULL && res->blocks.buf == B->x[i]->blocks.buf);
+
+    }
+
+    if (alias){
+
+        oarr_init_empty(&local);
+        R = &local;
+
+    }
+
+    status = dnob_result_shape_s(R, nact, &S, trc, NULL);
+
+    if (status != DN_OK){
+
+        if (alias){
+            oarr_free(&local);
+        }
+
+        return status;
+
+    }
+
+    B->res = R;
+
+    // The result's batch strides (a canonical root: its own element strides) and core strides.
+    for (d = 0; d < B->bdim; d++){
+        B->rp.bst[d] = (B->bshape[d] == 1) ? 0 : R->blocks.strides[1 + d];
+    }
+
+    for (d = 0; d < B->rp.ncore; d++){
+        B->rp.strides[d] = (B->rmap[d] < 0) ? 0 : R->blocks.strides[1 + B->rmap[d]];
+    }
+
+    nch      = (B->nbatch + DNOA_BATCH_MAX_CHUNKS - 1) / DNOA_BATCH_MAX_CHUNKS;
+    B->group = (nch > 0) ? nch : 1;
+    nch      = (B->nbatch + B->group - 1) / B->group;
+    B->act   = act_stack;
+
+    if (nch >= 2 && !oti_exec_in_parallel()
+        && oti_exec_plan(NULL, B->nbatch, B->group, ns_item) >= 2){
+
+        oti_ctx run = *oti_ctx_default();
+
+        run.exec.nthreads = oti_exec_plan(NULL, B->nbatch, B->group, ns_item);
+        status = oti_parallel_for_blas(&run, nch, dnoa_batch_chunk, B);
+
+    } else if (nch > 0){
+
+        status = oti_serial_for(nch, dnoa_batch_chunk, B);
+
+    }
+
+    if (status == DN_OK){
+
+        for (c = 0; c < nch; c++){
+            act = (B->act[c] > act) ? B->act[c] : act;
+        }
+
+        oarr_set_act_order(R, (act < trc) ? act : trc);
+
+        if (alias){
+            dnob_move(&local, res);
+        }
+
+    }
+
+    if (alias){
+        oarr_free(&local);
+    }
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Estimated serial time of one matrix of a batched call (ns): its O(n^3) real work per block pair, for
+// oti_exec_plan(); only a threshold, never a result.
+static double dnoa_batch_ns(uint64_t n, bases_t k, ord_t trc){
+
+    double nb = (double)dnob_nblocks(k, trc);
+
+    return 500.0 + DNOK_NS_PAIR * (double)n * (double)n * (double)(n + 1) * nb;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// The 2-D product of a batched matmul.
+static int dnoa_core_matmul(const oarr_t* const* x, oarr_t* res, otinum_t* num, const void* arg,
+                            dhelpl_t dhl){
+
+    (void)num;
+    (void)arg;
+
+    return oarr_matmul_OO_to(x[0], x[1], res, dhl);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// numpy.matmul over any ranks >= 1 (1-D promotion, batch broadcasting); the 2-D x 2-D case is
+// oarr_matmul_OO_to()'s own path.
+static int dnoa_matmul_nd(const oarr_t* a, const oarr_t* b, oarr_t* res, dhelpl_t dhl){
+
+    DNOB_IN1(NULL, res, dnoa_matmul_nd(a, b, c_.res, dhl));
+
+    dnoa_batch_t B;
+    int32_t na = oarr_ndim(a), nb = oarr_ndim(b), rdim = 0, d;
+    int64_t rshape[DNOB_MAX_SDIM + 1], m, ka, kb, n, big;
+    bases_t k;
+    ord_t trc;
+    int status;
+
+    if (na < 1 || nb < 1){
+        return DN_ERR_SIZE;
+    }
+
+    m  = (na == 1) ? 1 : oarr_shape(a, na - 2);
+    ka = oarr_shape(a, na - 1);
+    kb = (nb == 1) ? oarr_shape(b, 0) : oarr_shape(b, nb - 2);
+    n  = (nb == 1) ? 1 : oarr_shape(b, nb - 1);
+
+    if (ka != kb){
+        return DN_ERR_SIZE;
+    }
+
+    B.bdim = 0;
+
+    if (dnoa_batch_bcast(a, (na == 1) ? 0 : na - 2, &B.bdim, B.bshape) != DN_OK
+        || dnoa_batch_bcast(b, (nb == 1) ? 0 : nb - 2, &B.bdim, B.bshape) != DN_OK){
+        return DN_ERR_SIZE;
+    }
+
+    for (B.nbatch = 1, d = 0; d < B.bdim; d++){
+
+        rshape[rdim++] = B.bshape[d];
+        B.nbatch      *= B.bshape[d];
+
+    }
+
+    if (na > 1){
+        rshape[rdim++] = m;
+    }
+
+    if (nb > 1){
+        rshape[rdim++] = n;
+    }
+
+    if (rdim > DNOB_MAX_SDIM){
+        return DN_ERR_SIZE;
+    }
+
+    B.fn     = dnoa_core_matmul;
+    B.arg    = NULL;
+    B.dhl    = dhl;
+    B.nin    = 2;
+    B.x[0]   = a;
+    B.x[1]   = b;
+    B.number = 0;
+
+    dnoa_part(a, (na == 1) ? 1 : 2, (na == 1) ? -1 : 0, B.bdim, B.bshape, &B.xp[0]);
+    dnoa_part(b, (nb == 1) ? 1 : 2, (nb == 1) ? 1 : 0, B.bdim, B.bshape, &B.xp[1]);
+
+    // The result's core (m, n) in its slot: a promoted operand's axis is a unit axis of the slot.
+    B.rp.ncore    = 2;
+    B.rp.shape[0] = m;
+    B.rp.shape[1] = n;
+    B.rmap[0]     = (na > 1) ? B.bdim : -1;
+    B.rmap[1]     = (nb > 1) ? B.bdim + ((na > 1) ? 1 : 0) : -1;
+
+    k      = dnoa_max_bases(oarr_nact(a), oarr_nact(b));
+    trc    = dnoa_max_ord(oarr_trc_order(a), oarr_trc_order(b));
+    big    = (m > n) ? m : n;
+    big    = (ka > big) ? ka : big;
+    status = dnoa_batch_run(&B, rdim, rshape, k, trc, dnoa_batch_ns((uint64_t)big, k, trc), res);
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+
+// -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     MATRIX PRODUCTS     ---------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
 // *******************************************************************************************************
 int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
+
+    // Any ranks but 2 and 2: numpy.matmul's rules over the batch axes (7c).
+    if (arr1 != NULL && arr2 != NULL && res != NULL && (!dnob_is_matrix(arr1) || !dnob_is_matrix(arr2))){
+        return dnoa_matmul_nd(arr1, arr2, res, dhl);
+    }
 
     DNOB_IN2(arr1, arr2, res, oarr_matmul_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
 

@@ -9,7 +9,12 @@
  * reuse of the arena, its overflow to the heap and its regrowth; budgets; failure injection at every
  * allocation; scratch arrays on several threads, with the thread-exit destructor; and, in ASan builds,
  * that a stale use of a released scratch block is reported (forked children). Leaks are checked with
- * ASan / `leaks --atExit` on this executable. */
+ * ASan / `leaks --atExit` on this executable.
+ *
+ * W5 (nd-core): the small-array fast path of nd_alloc_extra() / nd_alloc() pinned against the general
+ * path (same descriptor, flags, state, sizes, zone; budgets honoured when set; the same statuses for
+ * declined requests; failure injection still fires), and the last-reference release (views and
+ * exports released in either order; concurrent last releases destroy a buffer exactly once). */
 #if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L   // contracts S23
 #endif
@@ -875,6 +880,447 @@ static void test_asan_stale(void){
 
 
 // *******************************************************************************************************
+// 1 when two descriptors from the same request agree: rank, dtype, flags, reserved, every shape / stride
+// entry below ndim (entry 0 too for rank 0), the buffer's state word, size, zone size, and the data at
+// the buffer's base, 64-byte aligned.
+static int same_alloc(const ndarr_t* a, const ndarr_t* b){
+
+    int32_t k, n = (a->ndim > 0) ? a->ndim : 1;
+
+    if (a->ndim != b->ndim || a->dtype != b->dtype || a->flags != b->flags ||
+        a->reserved != 0 || b->reserved != 0 || a->buf == NULL || b->buf == NULL){
+        return 0;
+    }
+    for (k = 0; k < n; k++){
+        if (a->shape[k] != b->shape[k] || a->strides[k] != b->strides[k]){
+            return 0;
+        }
+    }
+
+    return nd_buffer_state(a->buf) == nd_buffer_state(b->buf) &&
+           nd_buffer_nbytes(a->buf) == nd_buffer_nbytes(b->buf) &&
+           nd_buffer_extra_bytes(a->buf) == nd_buffer_extra_bytes(b->buf) &&
+           a->data == nd_buffer_base(a->buf) && b->data == nd_buffer_base(b->buf) &&
+           ((uintptr_t)a->data % 64) == 0 && ((uintptr_t)b->data % 64) == 0;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// 1 when the zone of a's buffer (x bytes) is ND_EXTRA_ALIGN-aligned, zeroed and outside the data, and
+// the data is zero when zero is set; then writes the whole zone and data (out of bounds would be
+// reported by ASan).
+static int zone_ok(const ndarr_t* a, int64_t x, int zero){
+
+    unsigned char* z = (unsigned char*)nd_buffer_extra(a->buf);
+    unsigned char* d = (unsigned char*)a->data;
+    int64_t nb = nd_buffer_nbytes(a->buf), i;
+    int ok = 1;
+
+    if (x == 0){
+        ok = (z == NULL);
+    } else {
+        ok = z != NULL && ((uintptr_t)z % ND_EXTRA_ALIGN) == 0 && (z + x <= d || d + nb <= z);
+        for (i = 0; ok && i < x; i++){
+            ok = (z[i] == 0);
+        }
+        if (ok){
+            memset(z, 0xA5, (size_t)x);
+        }
+    }
+    for (i = 0; ok && zero && i < nb; i++){
+        ok = (d[i] == 0);
+    }
+    memset(d, 0x5A, (size_t)nb);
+
+    return ok;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Allocation fast path (W5) against the general path, for the same requests: the fast path (NULL
+// context, or a user context without budgets) and the general path (a context with large budgets
+// set, or the same strides given explicitly) give the same descriptor, flags, state, sizes and zone,
+// and the flags nd_update_flags() finds. Shapes cover rank 0, extents of 1 (both contiguity flags),
+// empty arrays (one with a 2^40 extent), the largest inline size (512 F64), sizes above it (data in a
+// second allocation: 5 KB, 28-32 KB, and 320 KB, above the largest scratch block) and rank 32.
+static void test_fast_vs_general(void){
+
+    static const int64_t shapes[][9] = {
+        {0}, {24}, {2, 3}, {1, 5, 1}, {3, 1, 4}, {0, 7}, {7, 0, 3}, {512}, {513}, {8, 8, 8},
+        {2, 2, 2, 2, 2, 2, 2, 2, 2}, {4, 128}, {1, 1},
+        {640}, {8, 8, 10}, {3584}, {20, 200}, {1, 4000, 1}, {40000}, {0, (int64_t)1 << 40}, {65, 8}
+    };
+    static const int32_t ndims[] = {0, 1, 2, 3, 3, 2, 3, 1, 1, 3, 9, 2, 2, 1, 3, 1, 2, 3, 1, 2, 2};
+    static const int32_t flagset[] = {0, ND_ALLOC_ZERO, ND_ALLOC_SCRATCH,
+                                      ND_ALLOC_SCRATCH | ND_ALLOC_ZERO | ND_ALLOC_GROWABLE};
+    static const int64_t xs[] = {0, 48, 100};
+    int64_t sh32[OTI_ND_MAXDIM];
+    oti_ctx big, zero;
+    ndarr_t a, b, c, d, t;
+    void *xa, *xb, *xc, *xd;
+    size_t s, f, x;
+    int32_t lay, nd;
+    const int64_t* sh;
+    int ok = 1, okz = 1, st;
+
+    nd_init_empty(&a);
+    nd_init_empty(&b);
+    nd_init_empty(&c);
+    nd_init_empty(&d);
+    oti_ctx_init(&big);
+    big.max_alloc_bytes = (int64_t)1 << 40;
+    big.max_temp_bytes = (int64_t)1 << 40;
+    oti_ctx_init(&zero);
+    for (nd = 0; nd < OTI_ND_MAXDIM; nd++){
+        sh32[nd] = (nd % 7 == 3) ? 2 : 1;    // rank 32, extents 1 and 2, 32 elements
+    }
+
+    for (s = 0; s <= sizeof(ndims) / sizeof(ndims[0]); s++){
+        sh = (s < sizeof(ndims) / sizeof(ndims[0])) ? shapes[s] : sh32;
+        nd = (s < sizeof(ndims) / sizeof(ndims[0])) ? ndims[s] : OTI_ND_MAXDIM;
+        for (lay = 0; lay < 2; lay++){
+            for (f = 0; f < sizeof(flagset) / sizeof(flagset[0]); f++){
+                for (x = 0; x < sizeof(xs) / sizeof(xs[0]); x++){
+                    int32_t layout = lay ? ND_LAYOUT_F : ND_LAYOUT_C;
+                    st = nd_alloc_extra(NULL, OTI_F64, nd, sh, NULL, layout, flagset[f], xs[x], &xa, &a);
+                    ok = ok && st == OTI_OK;
+                    st = nd_alloc_extra(&big, OTI_F64, nd, sh, NULL, layout, flagset[f], xs[x], &xb, &b);
+                    ok = ok && st == OTI_OK;
+                    st = nd_alloc_extra(&zero, OTI_F64, nd, sh, NULL, layout, flagset[f], xs[x], &xc,
+                                        &c);
+                    ok = ok && st == OTI_OK;
+                    st = nd_alloc_extra(NULL, OTI_F64, nd, sh, (nd > 0) ? b.strides : NULL, layout,
+                                        flagset[f], xs[x], &xd, &d);
+                    ok = ok && st == OTI_OK;
+                    if (!ok){
+                        fprintf(stderr, "  fast vs general: allocation failed, case %zu %d %zu %zu\n",
+                                s, lay, f, x);
+                        break;
+                    }
+                    t = a;
+                    nd_update_flags(&t);
+                    ok = ok && same_alloc(&a, &b) && same_alloc(&a, &c) && same_alloc(&a, &d) &&
+                         t.flags == a.flags && xa == nd_buffer_extra(a.buf) &&
+                         xb == nd_buffer_extra(b.buf);
+                    okz = okz && zone_ok(&a, xs[x], (flagset[f] & ND_ALLOC_ZERO) != 0) &&
+                          zone_ok(&b, xs[x], (flagset[f] & ND_ALLOC_ZERO) != 0) &&
+                          zone_ok(&c, xs[x], (flagset[f] & ND_ALLOC_ZERO) != 0);
+                    if (!ok){
+                        fprintf(stderr, "  fast vs general: mismatch, case %zu %d %zu %zu\n", s, lay, f,
+                                x);
+                    }
+                    nd_release(&d);
+                    nd_release(&c);
+                    nd_release(&b);
+                    nd_release(&a);
+                }
+            }
+        }
+    }
+    check(ok, "fast path: same descriptor, flags, state and sizes as the general path");
+    check(okz, "fast path: zone aligned, zeroed and disjoint; ZERO honoured; whole block writable");
+    check(nd_scratch_release() == OTI_OK, "fast path: no scratch block left behind");
+
+    // nd_alloc() and nd_empty() / nd_zeros() take the same path.
+    {
+        int64_t sh2[2] = {3, 4};
+        st = nd_alloc(NULL, OTI_F64, 2, sh2, ND_LAYOUT_F, 0, &a);
+        ok = (st == OTI_OK);
+        st = nd_zeros(NULL, 2, sh2, ND_LAYOUT_F, &b);
+        ok = ok && st == OTI_OK && same_alloc(&a, &b) && zone_ok(&b, 0, 1) &&
+             a.strides[0] == 1 && a.strides[1] == 3 && a.flags == (ND_F_CONTIG | ND_WRITEABLE |
+             ND_RETAINED);
+        nd_release(&b);
+        nd_release(&a);
+        check(ok, "fast path: nd_alloc / nd_zeros, F strides and flags");
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Requests the fast path declines keep the general path's statuses: empty output, NULL zone, the error
+// recorded under the public name.
+static void test_fast_statuses(void){
+
+    int64_t sh[2] = {2, 3}, neg[2] = {2, -1}, ovf[3] = {0, INT64_MAX, 4}, big33[33];
+    int64_t ovf8[2] = {INT64_MAX / 8 + 1, 1}, huge[1] = {(int64_t)1 << 58};    // bytes overflow; 2 EiB
+    const char* where = NULL;
+    oti_ctx bad;
+    void* x;
+    ndarr_t a;
+    int st, k, ok = 1;
+
+    struct { int32_t dtype, ndim; const int64_t* shape; int32_t layout, flags; int64_t xb; int want; }
+    cases[] = {
+        {99, 2, sh, ND_LAYOUT_C, 0, 0, OTI_ERR_DTYPE},
+        {OTI_F64, 2, neg, ND_LAYOUT_C, 0, 0, OTI_ERR_SHAPE},
+        {OTI_F64, 2, sh, 7, 0, 0, OTI_ERR_ARGUMENT},
+        {OTI_F64, 2, sh, ND_LAYOUT_C, 0x80, 0, OTI_ERR_ARGUMENT},
+        {OTI_F64, 2, sh, ND_LAYOUT_C, 0, -1, OTI_ERR_ARGUMENT},
+        {OTI_F64, 2, sh, ND_LAYOUT_C, 0, ND_EXTRA_MAX_BYTES + 1, OTI_ERR_ARGUMENT},
+        {OTI_F64, -1, sh, ND_LAYOUT_C, 0, 0, OTI_ERR_SHAPE},
+        {OTI_F64, 33, big33, ND_LAYOUT_C, 0, 0, OTI_ERR_SHAPE},
+        {OTI_F64, 1, NULL, ND_LAYOUT_C, 0, 0, OTI_ERR_ARGUMENT},
+        {OTI_F64, 3, ovf, ND_LAYOUT_C, 0, 0, OTI_ERR_SIZE},
+        {OTI_F64, 3, ovf, ND_LAYOUT_F, ND_ALLOC_SCRATCH, 16, OTI_ERR_SIZE},
+        {OTI_F64, 2, ovf8, ND_LAYOUT_C, 0, 48, OTI_ERR_SIZE},
+        {OTI_F64, 1, huge, ND_LAYOUT_C, 0, 48, OTI_ERR_MEMORY},
+        {OTI_F64, 1, huge, ND_LAYOUT_F, ND_ALLOC_SCRATCH, 0, OTI_ERR_MEMORY},
+    };
+
+    for (k = 0; k < 33; k++){
+        big33[k] = 1;
+    }
+    nd_init_empty(&a);
+    for (k = 0; k < (int)(sizeof(cases) / sizeof(cases[0])); k++){
+        x = (void*)&a;
+        oti_ctx_clear_error(NULL);
+        st = nd_alloc_extra(NULL, cases[k].dtype, cases[k].ndim, cases[k].shape, NULL, cases[k].layout,
+                            cases[k].flags, cases[k].xb, &x, &a);
+        if (st != cases[k].want || x != NULL || !is_empty(&a) ||
+            oti_ctx_last_error(NULL, &where, NULL) != cases[k].want || strcmp(where, "nd_alloc_extra")){
+            fprintf(stderr, "  fast statuses: case %d gave %d\n", k, st);
+            ok = 0;
+        }
+    }
+    check(ok, "fast path: declined requests keep the general statuses, empty output, NULL zone");
+
+    check(nd_alloc_extra(NULL, OTI_F64, 2, sh, NULL, ND_LAYOUT_C, 0, 0, NULL, NULL) == OTI_ERR_ARGUMENT,
+          "fast path: NULL result -> ARGUMENT");
+    oti_ctx_init(&bad);
+    bad.struct_size = 3;
+    x = (void*)&a;
+    st = nd_alloc_extra(&bad, OTI_F64, 2, sh, NULL, ND_LAYOUT_C, 0, 16, &x, &a);
+    check(st == OTI_ERR_ARGUMENT && x == NULL && is_empty(&a),
+          "fast path: a bad context is still checked");
+
+    // An I64 array is not F64: the general path, same layout rules.
+    st = nd_alloc(NULL, OTI_I64, 2, sh, ND_LAYOUT_C, ND_ALLOC_ZERO, &a);
+    check(st == OTI_OK && a.dtype == OTI_I64 && a.strides[0] == 3 && nd_buffer_nbytes(a.buf) == 48 &&
+          ((int64_t*)a.data)[5] == 0, "fast path: I64 through the general path");
+    nd_release(&a);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Budgets set on a context are honoured (the fast path only runs without budgets), at the exact limit
+// too, below and above the inline limit; failure injection fires on the fast path, once per small
+// array, twice for heap data above the inline limit (block, then data), once in the arena.
+static void test_fast_budgets_fail(void){
+
+    int64_t n24 = 24, n640 = 640, sh[2] = {4, 6}, sh2[2] = {64, 10};
+    void* x;
+    oti_ctx ctx;
+    ndarr_t a, b;
+    int st, k, ok;
+
+    nd_init_empty(&a);
+    nd_init_empty(&b);
+    oti_ctx_init(&ctx);
+    ctx.max_alloc_bytes = 191;
+    st = nd_alloc(&ctx, OTI_F64, 1, &n24, ND_LAYOUT_C, 0, &a);
+    check(st == OTI_ERR_MEMORY && is_empty(&a), "fast budgets: 192 bytes over max_alloc_bytes 191");
+    ctx.max_alloc_bytes = 192;
+    st = nd_alloc(&ctx, OTI_F64, 1, &n24, ND_LAYOUT_C, 0, &a);
+    check(st == OTI_OK, "fast budgets: 192 bytes at max_alloc_bytes 192");
+    nd_release(&a);
+    oti_ctx_init(&ctx);
+    ctx.max_temp_bytes = 100;
+    st = nd_alloc_extra(&ctx, OTI_F64, 2, sh, NULL, ND_LAYOUT_F, ND_ALLOC_SCRATCH, 48, &x, &a);
+    check(st == OTI_ERR_MEMORY && is_empty(&a) && x == NULL,
+          "fast budgets: a small scratch array over max_temp_bytes");
+    st = nd_alloc_extra(&ctx, OTI_F64, 2, sh, NULL, ND_LAYOUT_F, 0, 48, &x, &a);
+    check(st == OTI_OK && x != NULL, "fast budgets: max_temp_bytes does not limit a small heap array");
+    nd_release(&a);
+    oti_ctx_init(&ctx);
+    ctx.max_alloc_bytes = 5119;
+    st = nd_alloc(&ctx, OTI_F64, 1, &n640, ND_LAYOUT_C, ND_ALLOC_SCRATCH, &a);
+    check(st == OTI_ERR_MEMORY && is_empty(&a), "fast budgets: 5120 bytes over max_alloc_bytes 5119");
+    ctx.max_alloc_bytes = 5120;
+    st = nd_alloc(&ctx, OTI_F64, 1, &n640, ND_LAYOUT_C, 0, &a);
+    check(st == OTI_OK && nd_buffer_nbytes(a.buf) == 5120, "fast budgets: 5120 bytes at the limit");
+    nd_release(&a);
+
+    // One element above the default context's budget: refused before anything is allocated, for a NULL
+    // context and a user context without budgets, heap and scratch (the fast path's cap; a request
+    // that reached malloc() could succeed on a system that overcommits). Run with OTI_DENSE_MAX_MB=1 to
+    // see it at 1 MiB.
+    {
+        const oti_ctx* dflt = oti_ctx_default();
+        int64_t cap = dflt->max_alloc_bytes < dflt->max_temp_bytes ? dflt->max_alloc_bytes :
+                      dflt->max_temp_bytes;
+        int64_t over = cap / 8 + 1;
+        const char* where = NULL;
+        oti_ctx_init(&ctx);
+        ok = 1;
+        for (k = 0; k < 4; k++){
+            nd_test_fail_alloc(1);    // an allocation attempt would fail with MEMORY and use the event
+            st = nd_alloc_extra((k & 2) ? &ctx : NULL, OTI_F64, 1, &over, NULL, ND_LAYOUT_C,
+                                (k & 1) ? ND_ALLOC_SCRATCH : 0, 48, &x, &a);
+            ok = ok && st == OTI_ERR_MEMORY && is_empty(&a) && x == NULL &&
+                 oti_ctx_last_error((k & 2) ? &ctx : NULL, &where, NULL) == OTI_ERR_MEMORY;
+            st = nd_alloc(NULL, OTI_F64, 1, &n24, ND_LAYOUT_C, 0, &b);    // the event is still armed
+            nd_test_fail_alloc(0);
+            ok = ok && st == OTI_ERR_MEMORY && is_empty(&b);
+        }
+        check(ok && cap > 0 && over > 0, "fast budgets: above the default budget, refused unallocated");
+    }
+
+    for (k = 0; k < 4; k++){
+        int32_t fl = (k & 1) ? ND_ALLOC_SCRATCH : 0;
+        int32_t lay = (k & 2) ? ND_LAYOUT_F : ND_LAYOUT_C;
+        nd_test_fail_alloc(1);
+        x = (void*)&a;
+        st = nd_alloc_extra(NULL, OTI_F64, 2, sh, NULL, lay, fl | ND_ALLOC_ZERO, 48, &x, &a);
+        nd_test_fail_alloc(0);
+        ok = (st == OTI_ERR_MEMORY && is_empty(&a) && x == NULL);
+        nd_test_fail_alloc(2);
+        st = nd_alloc_extra(NULL, OTI_F64, 2, sh, NULL, lay, fl, 48, &x, &a);
+        ok = ok && st == OTI_OK;
+        st = nd_alloc_extra(NULL, OTI_F64, 2, sh, NULL, lay, fl, 48, &x, &b);
+        nd_test_fail_alloc(0);
+        ok = ok && st == OTI_ERR_MEMORY && is_empty(&b);
+        nd_release(&a);
+        check(ok, "fast fail: injection fires on the first small allocation, one event each");
+    }
+    for (k = 0; k < 2; k++){
+        int32_t fl = k ? ND_ALLOC_SCRATCH : 0;
+        int64_t ev, events = k ? 1 : 2;    // heap: block, then data; scratch: one arena block
+        ok = 1;
+        for (ev = 1; ev <= events; ev++){
+            nd_test_fail_alloc(ev);
+            x = (void*)&a;
+            st = nd_alloc_extra(NULL, OTI_F64, 2, sh2, NULL, ND_LAYOUT_F, fl, 48, &x, &a);
+            nd_test_fail_alloc(0);
+            ok = ok && st == OTI_ERR_MEMORY && is_empty(&a) && x == NULL;
+        }
+        nd_test_fail_alloc(events + 1);
+        st = nd_alloc_extra(NULL, OTI_F64, 2, sh2, NULL, ND_LAYOUT_F, fl, 48, &x, &a);
+        nd_test_fail_alloc(0);
+        ok = ok && st == OTI_OK && x != NULL && nd_buffer_nbytes(a.buf) == 5120;
+        nd_release(&a);
+        check(ok, k ? "fast fail: 5 KB scratch array, one event" :
+                      "fast fail: 5 KB heap array, two events");
+    }
+    check(nd_scratch_release() == OTI_OK, "fast fail: no scratch block left behind");
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+typedef struct {
+    ndarr_t v;
+    volatile int* go;
+} rel_arg_t;
+
+
+// *******************************************************************************************************
+static void count_release(void* p){
+
+    __atomic_add_fetch((int*)p, 1, __ATOMIC_SEQ_CST);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void* release_view(void* p){
+
+    rel_arg_t* r = (rel_arg_t*)p;
+
+    while (!__atomic_load_n(r->go, __ATOMIC_ACQUIRE)){
+        // spin until every thread is ready
+    }
+    nd_release(&r->v);
+
+    return NULL;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// The last-reference release (W5): a shared or exported buffer survives until its last holder releases
+// it, whatever the order; a buffer released from several threads at once is destroyed exactly once
+// (the release callback of a wrapped buffer counts it), after every holder's writes.
+static void test_release_last(void){
+
+    enum { NT = 4, ITERS = 300 };
+    int64_t sh[2] = {3, 4};
+    double mem[12];
+    ndarr_t a, v, e, w;
+    rel_arg_t args[NT];
+    pthread_t th[NT];
+    volatile int go;
+    int count, it, j, nth, ok = 1;
+
+    nd_init_empty(&a);
+    nd_init_empty(&v);
+    nd_init_empty(&e);
+    nd_init_empty(&w);
+
+    check(nd_alloc_extra(NULL, OTI_F64, 2, sh, NULL, ND_LAYOUT_C, 0, 48, NULL, &a) == OTI_OK &&
+          nd_view_retain(&a, &v) == OTI_OK && nd_buffer_refs(a.buf) == 2, "release: a view, refs 2");
+    nd_release(&a);
+    fill(&v, 3.0);
+    check(nd_buffer_refs(v.buf) == 1 && holds(&v, 3.0), "release: the view outlives its parent");
+    nd_release(&v);
+
+    check(nd_alloc(NULL, OTI_F64, 2, sh, ND_LAYOUT_F, 0, &a) == OTI_OK &&
+          nd_export(&a, 1, &e) == OTI_OK && nd_buffer_exports(a.buf) == 1, "release: an export");
+    nd_release(&a);
+    fill(&e, 4.0);
+    check(nd_buffer_refs(e.buf) == 1 && nd_buffer_exports(e.buf) == 1 && holds(&e, 4.0),
+          "release: the export outlives the array");
+    nd_release(&e);
+    check(nd_alloc(NULL, OTI_F64, 2, sh, ND_LAYOUT_F, 0, &a) == OTI_OK &&
+          nd_export(&a, 0, &e) == OTI_OK, "release: an export, released first");
+    nd_release(&e);
+    check(nd_buffer_refs(a.buf) == 1 && nd_buffer_exports(a.buf) == 0, "release: unexported, refs 1");
+    nd_release(&a);
+
+    // Concurrent releases of the views of one wrapped buffer: the callback runs once per buffer.
+    for (it = 0; it < ITERS && ok; it++){
+        ndarr_t d;
+        count = 0;
+        go = 0;
+        nd_init_empty(&d);
+        d.data = mem;
+        d.ndim = 1;
+        d.shape[0] = 12;
+        d.strides[0] = 1;
+        d.dtype = OTI_F64;
+        d.flags = ND_WRITEABLE;
+        ok = (nd_wrap(NULL, &d, mem, sizeof(mem), count_release, &count, &w) == OTI_OK);
+        for (j = 0; ok && j < NT; j++){
+            ok = (nd_view_retain(&w, &args[j].v) == OTI_OK);
+            args[j].go = &go;
+        }
+        nd_release(&w);
+        for (nth = 0; ok && nth < NT; nth++){
+            ok = (pthread_create(&th[nth], NULL, release_view, &args[nth]) == 0);
+        }
+        __atomic_store_n(&go, 1, __ATOMIC_RELEASE);
+        for (j = 0; j < nth - (ok ? 0 : 1); j++){
+            pthread_join(th[j], NULL);
+        }
+        ok = ok && __atomic_load_n(&count, __ATOMIC_SEQ_CST) == 1;
+    }
+    check(ok, "release: concurrent last releases destroy a buffer exactly once");
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 int main(void){
 
     test_inline();
@@ -888,6 +1334,10 @@ int main(void){
     test_budgets();
     test_fail_alloc();
     test_threads();
+    test_fast_vs_general();
+    test_fast_statuses();
+    test_fast_budgets_fail();
+    test_release_last();
 #ifdef TA_ASAN
     test_asan_stale();
 #endif

@@ -133,7 +133,7 @@ cdef object _check_out_shape(str op, object out, object shape):
       raise ValueError("{0}: out must be an array of shape {1}, got {2}.".format(
         op, shape, type(out).__name__))
     else:
-      raise ValueError("{0}: out has shape {1}, expected {2}.".format(op, oshape, shape))
+      raise ValueError(_ndmsg("out_shape", oshape, shape))
     # end if
 
   # end if
@@ -159,7 +159,7 @@ cdef object _check_out_phys(str op, object out, object shape):
         op, shape, type(out).__name__))
     # end if
 
-    raise ValueError("{0}: out has shape {1}, expected {2}.".format(op, oshape, shape))
+    raise ValueError(_ndmsg("out_shape", oshape, shape))
 
   # end if
 
@@ -189,9 +189,7 @@ cdef object _check_elementwise(str op, object lhs, object rhs, object out = None
 
     if not (allow_single and (pl[0]*pl[1] == 1 or pr[0]*pr[1] == 1)):
 
-      raise ValueError("{0}: operands have different shapes {1} and {2} and could not be broadcast "
-                       "together: broadcasting between shapes is supported by pyoti.dense only".format(
-                       op, lshape, rshape))
+      raise ValueError(_ndbcast(lshape, rshape, "pyoti.sparse"))
 
     # end if
 
@@ -216,7 +214,7 @@ cdef object _check_elementwise(str op, object lhs, object rhs, object out = None
 
 
 #*****************************************************************************************************
-cdef object _check_matmul(str op, object lhs, object rhs, object out = None):
+cdef object _check_matmul(str op, object lhs, object rhs, object out = None, object ldisp = None):
   """
   PURPOSE:  Check the operands (and out=) of a matrix product lhs @ rhs.
   """
@@ -231,8 +229,14 @@ cdef object _check_matmul(str op, object lhs, object rhs, object out = None):
   # end if
 
   if lshape[1] != rshape[0]:
-    raise ValueError("{0}: shapes {1} and {2} are not aligned ({3} != {4}).".format(
-      op, lshape, rshape, lshape[1], rshape[0]))
+    # The logical shapes the caller passed (a 1-D operand is stored n x 1 or 1 x n): ldisp is the
+    # operand as the caller gave it when lhs is its row view.
+    if ldisp is None:
+      ldisp = lhs
+    # end if
+
+    raise ValueError(_ndmsg("not_aligned", _array_shape(ldisp), _array_shape(rhs), lshape[1],
+                            0 if _lkind(ldisp) == 1 else 1, rshape[0], 0))
   # end if
 
   _check_out_phys(op, out, (lshape[0], rshape[1]))
@@ -258,8 +262,7 @@ cdef object _check_same_size(str op, object lhs, object rhs, object out = None):
 
   if lshape is not None and rshape is not None and (
       lshape[0] * lshape[1] != rshape[0] * rshape[1]):
-    raise ValueError("{0}: operands have different sizes, shapes {1} and {2}.".format(
-      op, lshape, rshape))
+    raise ValueError(_ndmsg("size_mismatch", op, lshape, rshape))
   # end if
 
   _check_nip(op, lhs, rhs)
@@ -305,8 +308,7 @@ cdef object _check_slice_assign(object value, int64_t starti, int64_t stopi, int
   cdef object shape = (len(range(starti, stopi, stepi)), len(range(startj, stopj, stepj)))
 
   if value.shape != shape:
-    raise ValueError("slice assignment: value has shape {0}, the slice has shape {1}.".format(
-      value.shape, shape))
+    raise ValueError(_ndmsg("assign_bcast", tuple(value.shape), shape))
   # end if
 
   return None
@@ -327,11 +329,11 @@ cdef object _check_square(str op, object arr):
   # NumPy's own texts and type (numpy.linalg.LinAlgError is a ValueError subclass): one table for the
   # four algebras (build-orch/w4-notes/py-ss.md, fix round 2).
   if lk == 2:
-    raise np.linalg.LinAlgError("0-dimensional array given. Array must be at least two-dimensional")
+    raise np.linalg.LinAlgError(_ndmsg("linalg_zero_d", 0))
   elif lk == 1:
-    raise np.linalg.LinAlgError("1-dimensional array given. Array must be at least two-dimensional")
+    raise np.linalg.LinAlgError(_ndmsg("linalg_zero_d", 1))
   elif shape is not None and shape[0] != shape[1]:
-    raise np.linalg.LinAlgError("Last 2 dimensions of the array must be square")
+    raise np.linalg.LinAlgError(_ndmsg("linalg_square"))
   # end if
 
   return None

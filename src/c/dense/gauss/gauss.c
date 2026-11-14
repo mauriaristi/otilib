@@ -36,8 +36,8 @@ static inline ord_t dngs_act(const oarr_t* a){
 static void dngs_move(feoarr_t* tmp, feoarr_t* res){
 
     fearr_free(res);
-    *res = *tmp;
-    *tmp = fearr_init();
+    dnob_take(&tmp->arr, &res->arr);
+    fearr_init_empty(tmp);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -306,10 +306,30 @@ feoarr_t fearr_init(void){
 
     feoarr_t fe;
 
-    fe.arr = oarr_init();
-    dngs_label(&fe, 0, 0, 0);
+    fearr_init_empty(&fe);
 
     return fe;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+void fearr_init_empty(feoarr_t* fe){
+
+    oarr_init_empty(&fe->arr);
+    dngs_label(fe, 0, 0, 0);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+void fearr_move(feoarr_t* src, feoarr_t* res){
+
+    if (src != res){
+        dngs_move(src, res);
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -351,7 +371,7 @@ int fearr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, uint64_t nip, o
 void fearr_free(feoarr_t* fe){
 
     oarr_free(&fe->arr);
-    *fe = fearr_init();
+    fearr_init_empty(fe);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -454,7 +474,8 @@ int fearr_set_ip(const oarr_t* val, uint64_t ip, feoarr_t* fe){
 
     DNOB_IN1(val, NULL, fearr_set_ip(c_.in[0], ip, fe));
 
-    oarr_t row = oarr_init();
+    oarr_t row;
+    oarr_init_empty(&row);
     uint64_t *cols, e, m = oarr_ncols(&fe->arr);
     int status;
 
@@ -631,7 +652,8 @@ int fearr_from_oarr_to(const oarr_t* arr, uint64_t nip, feoarr_t* res){
     DNOB_IN1(arr, NULL, fearr_from_oarr_to(c_.in[0], nip, res));
 
     uint64_t nb = dngs_nblocks(arr), m = oarr_size(arr), d, e, t;
-    feoarr_t tmp = fearr_init();
+    feoarr_t tmp;
+    fearr_init_empty(&tmp);
     feoarr_t* out = (arr == &res->arr) ? &tmp : res;
     const coeff_t* S;
     coeff_t* D;
@@ -714,7 +736,8 @@ int fearr_transpose_to(const feoarr_t* fe, feoarr_t* res){
 
     uint64_t n = fearr_nrows(fe), m = fearr_ncols(fe), r, c, nm;
     uint64_t* cols;
-    feoarr_t tmp = fearr_init();
+    feoarr_t tmp;
+    fearr_init_empty(&tmp);
     int status;
 
     if (dnob_shape_size(n, m, &nm) != DN_OK || nm > SIZE_MAX / sizeof(uint64_t) - 1){
@@ -798,7 +821,8 @@ int fearr_matmul_FF_to(const feoarr_t* a, const feoarr_t* b, feoarr_t* res, dhel
     ord_t atop = dngs_act(&a->arr), btop = dngs_act(&b->arr), p, pq;
     ndir_t i, j, Np, Nq;
     unsigned act;
-    feoarr_t tmp = fearr_init();
+    feoarr_t tmp;
+    fearr_init_empty(&tmp);
     feoarr_t* out = (res == a || res == b) ? &tmp : res;
     dnok_pairsrc_t src;
     size_t nreal;
@@ -892,8 +916,10 @@ int fearr_matmul_FO_to(const feoarr_t* a, const oarr_t* b, feoarr_t* res, dhelpl
     DNOB_IN1(b, NULL, fearr_matmul_FO_to(a, c_.in[0], res, dhl));
 
     uint64_t n = fearr_nrows(a), q = fearr_ncols(a), m = oarr_ncols(b), nip = fearr_nip(a), nn, nm;
-    oarr_t av = oarr_init();
-    feoarr_t out = fearr_init();
+    oarr_t av;
+    oarr_init_empty(&av);
+    feoarr_t out;
+    fearr_init_empty(&out);
     int status;
 
     if (oarr_nrows(b) != q){
@@ -934,8 +960,11 @@ int fearr_matmul_OF_to(const oarr_t* a, const feoarr_t* b, feoarr_t* res, dhelpl
 
     DNOB_IN1(a, NULL, fearr_matmul_OF_to(c_.in[0], b, res, dhl));
 
-    feoarr_t bt = fearr_init(), rt = fearr_init();
-    oarr_t at = oarr_init();
+    feoarr_t bt, rt;
+    fearr_init_empty(&bt);
+    fearr_init_empty(&rt);
+    oarr_t at;
+    oarr_init_empty(&at);
     int status;
 
     if (oarr_ncols(a) != fearr_nrows(b)){
@@ -974,8 +1003,11 @@ int fearr_dot_product_FO_to(const feoarr_t* a, const oarr_t* b, feoarr_t* res,
     DNOB_IN1(b, NULL, fearr_dot_product_FO_to(a, c_.in[0], res, dhl));
 
     uint64_t N = oarr_ncols(&a->arr);
-    oarr_t bv = oarr_init(), av = oarr_init();
-    feoarr_t out = fearr_init();
+    oarr_t bv, av;
+    oarr_init_empty(&bv);
+    oarr_init_empty(&av);
+    feoarr_t out;
+    fearr_init_empty(&out);
     int status;
 
     if (oarr_size(b) != N){
@@ -1014,8 +1046,12 @@ int fearr_dot_product_FF_to(const feoarr_t* a, const feoarr_t* b, feoarr_t* res,
                             dhelpl_t dhl){
 
     uint64_t N = oarr_ncols(&a->arr), nip = fearr_nip(a), nb, d, e, t;
-    feoarr_t prod = fearr_init(), out = fearr_init();
-    oarr_t va = oarr_init(), vb = oarr_init();
+    feoarr_t prod, out;
+    fearr_init_empty(&prod);
+    fearr_init_empty(&out);
+    oarr_t va, vb;
+    oarr_init_empty(&va);
+    oarr_init_empty(&vb);
     const coeff_t* S;
     coeff_t* D;
     int status;
@@ -1080,7 +1116,9 @@ int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhel
 
     DNOB_IN1(NULL, res, fearr_integrate_to(val, w, c_.res, dhl));
 
-    oarr_t wv = oarr_init(), vv = oarr_init();
+    oarr_t wv, vv;
+    oarr_init_empty(&wv);
+    oarr_init_empty(&vv);
     int status;
 
     if (fearr_nrows(w) != 1 || fearr_ncols(w) != 1 || fearr_nip(w) != fearr_nip(val)){
@@ -1117,7 +1155,9 @@ int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhel
 static int dngs_cross2(const oarr_t* x, const oarr_t* y, const oarr_t* u, const oarr_t* v, oarr_t* out,
                        dhelpl_t dhl){
 
-    oarr_t t1 = oarr_init(), t2 = oarr_init();
+    oarr_t t1, t2;
+    oarr_init_empty(&t1);
+    oarr_init_empty(&t2);
     int status = oarr_mul_OO_to(x, y, &t1, dhl);
 
     if (status == DN_OK){
@@ -1143,14 +1183,18 @@ static int dngs_cross2(const oarr_t* x, const oarr_t* y, const oarr_t* u, const 
 static int dngs_closed_form(const feoarr_t* fe, feoarr_t* det, feoarr_t* inv, dhelpl_t dhl){
 
     uint64_t n = fearr_nrows(fe), r, c, r1, r2, c1, c2, col, nip = fearr_nip(fe);
-    oarr_t E[9], C[9], d = oarr_init(), rd = oarr_init(), t = oarr_init();
-    feoarr_t out = fearr_init();
+    oarr_t E[9], C[9], d, rd, t;
+    oarr_init_empty(&d);
+    oarr_init_empty(&rd);
+    oarr_init_empty(&t);
+    feoarr_t out;
+    fearr_init_empty(&out);
     int status = DN_OK;
 
     for (r = 0; r < 9; r++){
 
-        E[r] = oarr_init();
-        C[r] = oarr_init();
+        oarr_init_empty(&E[r]);
+        oarr_init_empty(&C[r]);
 
     }
 
@@ -1285,58 +1329,71 @@ static int dngs_closed_form(const feoarr_t* fe, feoarr_t* det, feoarr_t* inv, dh
 
 
 // *******************************************************************************************************
-int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
+// Temporary plain view of a Gauss array's blocks, (nblocks, nip, nrows, ncols): the stack of its
+// points' matrices for the batched linear algebra (7c). No reference is taken; an input only.
+static void dngs_stack(const feoarr_t* fe, oarr_t* v){
+
+    dnob_take(&fe->arr, v);
+    v->blocks.flags &= ~(ND_RETAINED | ND_EXPORTED);
+    v->cap   = 0;
+    v->flags = 0;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int fearr_det_ex_to(const feoarr_t* fe, int32_t singular, feoarr_t* res, dhelpl_t dhl){
 
     uint64_t n = fearr_nrows(fe), ip;
-    feoarr_t out = fearr_init();
-    oarr_t A = oarr_init();
-    otinum_t dnum = oti_init();
+    feoarr_t out;
+    oarr_t A;
     int status;
+
+    if (singular != OARR_DET_ERROR && singular != OARR_DET_EXACT){
+        return DN_ERR_ARGUMENT;
+    }
 
     if (fearr_ncols(fe) != n){
         return DN_ERR_SIZE;
     }
 
+    // The closed forms are exact whatever the real part: both modes (PLAN-ndarray.md, det semantics).
     if (n >= 1 && n <= 3){
         return dngs_closed_form(fe, res, NULL, dhl);
     }
 
-    // n = 0 gives det 1 at every point (the empty product); n > 3 is an LU per point. The result keeps
-    // the operand's nact and truncation order, as the closed forms do (also with no point to process).
-    status = fearr_zeros_to(oarr_nact(&fe->arr), 1, 1, fearr_nip(fe), oarr_trc_order(&fe->arr), &out);
+    fearr_init_empty(&out);
 
-    if (status == DN_OK && n > 0 && oarr_nact(&fe->arr) > 0){
-        oarr_set_act_order(&out.arr, oarr_trc_order(&fe->arr));
-    }
+    if (n == 0){
 
-    for (ip = 0; ip < fearr_nip(fe) && status == DN_OK; ip++){
+        // det 1 at every point (the empty product), over the operand's nact and truncation order.
+        status = fearr_zeros_to(oarr_nact(&fe->arr), 1, 1, fearr_nip(fe), oarr_trc_order(&fe->arr), &out);
 
-        if (n == 0){
-
+        for (ip = 0; ip < fearr_nip(fe) && status == DN_OK; ip++){
             oarr_data(&out.arr)[ip] = 1.0;
-            continue;
-
         }
 
-        status = fearr_get_ip_to(ip, fe, &A);
+    } else {
 
-        if (status == DN_OK){
-            status = oarr_det_to(&A, &dnum, dhl);
-        }
+        // n >= 4: the batched determinant over the points (no per-point copies): (nip,) -> 1 x 1.
+        dngs_stack(fe, &A);
+        status = oarr_det_nd_to(&A, singular, &out.arr, dhl);
 
-        if (status == DN_OK){
-            status = fearr_set_ijk_o(&dnum, 0, 0, ip, &out);
+        if (status == DN_OK && oarr_nact(&fe->arr) > 0){
+            oarr_set_act_order(&out.arr, oarr_trc_order(&fe->arr));
         }
 
     }
 
     if (status == DN_OK){
+
+        dngs_label(&out, 1, 1, fearr_nip(fe));
         dngs_move(&out, res);
+
     }
 
     fearr_free(&out);
-    oarr_free(&A);
-    oti_free(&dnum);
 
     return status;
 
@@ -1345,11 +1402,20 @@ int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
 
 
 // *******************************************************************************************************
+int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
+
+    return fearr_det_ex_to(fe, OARR_DET_ERROR, res, dhl);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 int fearr_inv_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
 
-    uint64_t n = fearr_nrows(fe), ip;
-    feoarr_t out = fearr_init();
-    oarr_t A = oarr_init(), Ai = oarr_init();
+    uint64_t n = fearr_nrows(fe);
+    feoarr_t out;
+    oarr_t A;
     int status;
 
     if (fearr_ncols(fe) != n){
@@ -1360,35 +1426,58 @@ int fearr_inv_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
         return dngs_closed_form(fe, NULL, res, dhl);
     }
 
-    // The result keeps the operand's nact and truncation order (also with no point to process);
-    // act_order is trc, as for every linear-algebra result.
-    status = fearr_zeros_to(oarr_nact(&fe->arr), n, n, fearr_nip(fe), oarr_trc_order(&fe->arr), &out);
+    // n = 0 or n >= 4: the batched inverse over the points, (nip, n, n), already the Gauss layout. The
+    // result keeps the operand's nact and truncation order; act_order is trc, as for every linear-algebra
+    // result.
+    fearr_init_empty(&out);
+    dngs_stack(fe, &A);
+    status = oarr_inv_to(&A, &out.arr, dhl);
 
     if (status == DN_OK && oarr_nact(&fe->arr) > 0){
         oarr_set_act_order(&out.arr, oarr_trc_order(&fe->arr));
     }
 
-    for (ip = 0; ip < fearr_nip(fe) && status == DN_OK && n > 0; ip++){
-
-        status = fearr_get_ip_to(ip, fe, &A);
-
-        if (status == DN_OK){
-            status = oarr_inv_to(&A, &Ai, dhl);
-        }
-
-        if (status == DN_OK){
-            status = fearr_set_ip(&Ai, ip, &out);
-        }
-
-    }
-
     if (status == DN_OK){
+
+        dngs_label(&out, n, n, fearr_nip(fe));
         dngs_move(&out, res);
+
     }
 
     fearr_free(&out);
-    oarr_free(&A);
-    oarr_free(&Ai);
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int fearr_solve_to(const feoarr_t* K, const feoarr_t* b, feoarr_t* x, dhelpl_t dhl){
+
+    uint64_t n = fearr_nrows(K), m = fearr_ncols(b), nip = fearr_nip(K);
+    feoarr_t out;
+    oarr_t Kv, bv;
+    int status;
+
+    if (fearr_ncols(K) != n || fearr_nrows(b) != n || fearr_nip(b) != nip){
+        return DN_ERR_SIZE;
+    }
+
+    // The batched solve over the points: (nip, n, n) and (nip, n, m), the Gauss layout of the solution.
+    fearr_init_empty(&out);
+    dngs_stack(K, &Kv);
+    dngs_stack(b, &bv);
+    status = oarr_solve_to(&Kv, &bv, &out.arr, dhl);
+
+    if (status == DN_OK){
+
+        dngs_label(&out, n, m, nip);
+        dngs_move(&out, x);
+
+    }
+
+    fearr_free(&out);
 
     return status;
 

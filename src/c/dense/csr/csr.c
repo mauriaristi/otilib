@@ -1095,7 +1095,8 @@ int csro_to_dense(const csro_t* K, oarr_t* res){
     const oarr_t* V = K->p_val;
     uint64_t nnz = oarr_size(V), r, size;
     size_t nb, b;
-    oarr_t out = oarr_init();
+    oarr_t out;
+    oarr_init_empty(&out);
     int status;
 
     // Built apart and moved in, so res may be the matrix's own value array (not a view or a shared
@@ -1151,7 +1152,8 @@ int csro_matmul_to(const csro_t* K, const oarr_t* x, oarr_t* res, dhelpl_t dhl){
     ord_t trc = (oarr_trc_order(V) > oarr_trc_order(x)) ? oarr_trc_order(V) : oarr_trc_order(x);
     ord_t aK = (oarr_act_order(V) < oarr_trc_order(V)) ? oarr_act_order(V) : oarr_trc_order(V);
     ord_t ax = (oarr_act_order(x) < oarr_trc_order(x)) ? oarr_act_order(x) : oarr_trc_order(x);
-    oarr_t local = oarr_init();
+    oarr_t local;
+    oarr_init_empty(&local);
     oarr_t* out = (res == V) ? &local : res;
     size_t n;
     int status;

@@ -45,7 +45,7 @@ cdef class matso:
       
       if ( ndim >= 3 ):
 
-        raise ValueError("pyoti.sparse arrays have at most 2 dimensions")
+        raise ValueError(_ndmsg("rank_limit", "pyoti.sparse", 2))
 
       elif ( ndim == 0 ):
 
@@ -219,7 +219,7 @@ cdef class matso:
     """
     #***************************************************************************
 
-    warnings.warn("nrows is deprecated, use shape", DeprecationWarning, stacklevel=2)
+    warnings.warn(_ndmsg("deprecated_shape", "nrows"), DeprecationWarning, stacklevel=2)
 
     return self.arr.nrows
 
@@ -233,7 +233,7 @@ cdef class matso:
     """
     #***************************************************************************
 
-    warnings.warn("ncols is deprecated, use shape", DeprecationWarning, stacklevel=2)
+    warnings.warn(_ndmsg("deprecated_shape", "ncols"), DeprecationWarning, stacklevel=2)
 
     return self.arr.ncols
 
@@ -248,7 +248,7 @@ cdef class matso:
 
     if self._lk == 2:
 
-      raise TypeError("len() of a 0-d matso")
+      raise TypeError(_ndmsg("zero_len"))
 
     # end if
 
@@ -265,7 +265,7 @@ cdef class matso:
 
     if self._lk == 2:
 
-      raise TypeError("iteration over a 0-d matso")
+      raise TypeError(_ndmsg("zero_iter"))
 
     # end if
 
@@ -413,7 +413,8 @@ cdef class matso:
     out =  "matso< "
     out += "shape: "+str(self.shape)+ ", \n"
 
-    for j in range(self.arr.ncols):
+    # An empty array has no entries and so no "Column" headers either.
+    for j in range(self.arr.ncols if self.arr.nrows > 0 else 0):
       out += " - Column " + str(j) +"\n"
       for i in range(self.arr.nrows):
 
@@ -521,8 +522,10 @@ cdef class matso:
 
       except OverflowError:
 
-        raise IndexError("index {} is out of bounds for an array of shape {}".format(
-                         val, self.shape)) from None
+        # The element that does not fit an int64 is out of bounds on its axis.
+        ax = 0 if not (-9223372036854775808 <= val[0] <= 9223372036854775807) else 1
+        raise IndexError(_ndmsg("index_oob", val[ax], ax,
+                                self.arr.nrows if ax == 0 else self.arr.ncols)) from None
 
       # end try
 
@@ -540,8 +543,9 @@ cdef class matso:
 
       if i < 0 or i >= <int64_t>self.arr.nrows or j < 0 or j >= <int64_t>self.arr.ncols:
 
-        raise IndexError("index ({}, {}) is out of bounds for an array of shape {}".format(
-                         val[0], val[1], self.shape))
+        ax = 0 if (i < 0 or i >= <int64_t>self.arr.nrows) else 1
+        raise IndexError(_ndmsg("index_oob", val[ax], ax,
+                                self.arr.nrows if ax == 0 else self.arr.ncols))
 
       # end if
 
@@ -1551,22 +1555,7 @@ cdef class matso:
     """
     #***************************************************************************
 
-    try:
-
-      self[...] = rhs
-
-    except ValueError as ex:
-
-      if "could not broadcast" in str(ex):
-
-        # 1.x said "different shapes": keep both phrases.
-        raise ValueError("set: the arrays have different shapes: {}".format(ex)) from None
-
-      # end if
-
-      raise
-
-    # end try
+    self[...] = rhs
 
   #-----------------------------------------------------------------------------
 
@@ -1856,9 +1845,7 @@ def _matso_mixed(object op, object lhs, object rhs):
 
   if lsize != 1 and rsize != 1:
 
-    raise ValueError("operands have different shapes {} and {} and could not be broadcast together: "
-                     "broadcasting between shapes is supported by pyoti.dense only".format(
-                     lhs.shape, rhs.shape))
+    raise ValueError(_ndbcast(lhs.shape, rhs.shape, "pyoti.sparse"))
 
   # end if
 
@@ -1866,8 +1853,9 @@ def _matso_mixed(object op, object lhs, object rhs):
 
   if len(shape) > 2:
 
-    raise ValueError("pyoti.sparse arrays have at most 2 dimensions: the result of operands of shapes "
-                     "{} and {} would have shape {}".format(lhs.shape, rhs.shape, shape))
+    raise ValueError(_ndmsg("rank_limit", "pyoti.sparse", 2) + ": the result of operands of shapes "
+                     "{} and {} would have shape {}".format(_ndshape(lhs.shape), _ndshape(rhs.shape),
+                                                           _ndshape(shape)))
 
   # end if
 

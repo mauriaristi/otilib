@@ -164,6 +164,7 @@ cdef extern from "oti/dense.h" nogil:
     # soa/base.h
     uint64_t oarr_block_index(bases_t k, ord_t p, ndir_t i)
     oarr_t oarr_init()
+    void oarr_init_empty(oarr_t* arr)
     int oarr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order, oarr_t* res)
     int oarr_from_real_to(const coeff_t* data, uint64_t nrows, uint64_t ncols, ord_t trc_order,
                           oarr_t* res)
@@ -255,12 +256,18 @@ cdef extern from "oti/dense.h" nogil:
     int oarr_transpose_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl)
 
     # soa/linalg.h
+    cdef enum:
+        OARR_DET_ERROR
+        OARR_DET_EXACT
+
     int oarr_lu_factor(const oarr_t* A, oarr_lu_t* lu)
     void oarr_lu_free(oarr_lu_t* lu)
     int oarr_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl_t dhl)
     int oarr_solve_to(const oarr_t* K, const oarr_t* b, oarr_t* x, dhelpl_t dhl)
     int oarr_inv_to(const oarr_t* A, oarr_t* res, dhelpl_t dhl)
+    int oarr_det_ex_to(const oarr_t* A, int32_t singular, otinum_t* res, dhelpl_t dhl)
     int oarr_det_to(const oarr_t* A, otinum_t* res, dhelpl_t dhl)
+    int oarr_det_nd_to(const oarr_t* A, int32_t singular, oarr_t* res, dhelpl_t dhl)
 
     # aos/aos.h
     ctypedef struct arro_t:

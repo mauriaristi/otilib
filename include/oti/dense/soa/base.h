@@ -61,6 +61,17 @@ static inline uint64_t oarr_block_index(bases_t k, ord_t p, ndir_t i){
  * @return Array with a NULL buffer. oarr_free() on it is a no-op.
  */
 oarr_t oarr_init(void);
+
+/**
+ * @brief Initializes an array in place to the state of oarr_init(), writing only the fields an empty
+ *        array reads (no 560-byte struct copy).
+ *
+ * Nothing is released: use it on storage that holds no array (a new local, a moved-from struct, an
+ * object field), or after oarr_free().
+ *
+ * @param[out] arr Array to initialize.
+ */
+void oarr_init_empty(oarr_t* arr);
 // -------------------------------------------------------------------------------------------------------
 
 

@@ -68,9 +68,8 @@ cdef _dnfe _fe_take(feoarr_t *value, bint array):
 
     cdef _dnfe res = _fe_new(array)
 
-    fearr_free(&res.fe)
-    res.fe = value[0]
-    value[0] = fearr_init()
+    # A move of the fields an array reads (no 600-byte struct copies); res.fe was empty.
+    fearr_move(value, &res.fe)
 
     return res
 
@@ -252,23 +251,29 @@ cdef object _fe_binary(_dnfe left, object other, str op, bint reverse):
         Result, or NotImplemented for unsupported operands.
     """
 
-    cdef feoarr_t res = fearr_init()
-    cdef feoarr_t tmp_a = fearr_init()
-    cdef feoarr_t tmp_b = fearr_init()
+    cdef feoarr_t res
+    cdef feoarr_t tmp_a
+    cdef feoarr_t tmp_b
     cdef feoarr_t *A = &left.fe
     cdef feoarr_t *B = NULL
     cdef coeff_t r
     cdef otinum o
     cdef omat plain
-    cdef _dnfe g
+    cdef _dnfe g, out
     cdef bint array = _fe_is_array(left)
+    cdef bint tmps = False
     cdef int status
+
+    # The temporaries are set up only on the paths that use them (a plain matrix operand, a 1 x 1
+    # broadcast; `res` for a scalar operand): the same-shape Gauss path builds none and computes into
+    # its result object (W5 fix rounds 3-4).
 
     other = _fe_plain(other)
 
     if isinstance(other, Real):
 
         r = other
+        fearr_init_empty(&res)
 
         if op == "add":
 
@@ -311,6 +316,7 @@ cdef object _fe_binary(_dnfe left, object other, str op, bint reverse):
     elif isinstance(other, otinum):
 
         o = other
+        fearr_init_empty(&res)
 
         if op == "add":
 
@@ -365,6 +371,9 @@ cdef object _fe_binary(_dnfe left, object other, str op, bint reverse):
     elif isinstance(other, omat):
 
         plain = other
+        fearr_init_empty(&tmp_a)
+        fearr_init_empty(&tmp_b)
+        tmps = True
         _fe_ok(op, fearr_from_oarr_to(&plain.arr, fearr_nip(A), &tmp_b), &tmp_b)
         B = &tmp_b
         array = True
@@ -377,6 +386,14 @@ cdef object _fe_binary(_dnfe left, object other, str op, bint reverse):
 
     # Broadcast a 1 x 1 operand over the other's shape (into its own temporary).
     if fearr_nrows(A) != fearr_nrows(B) or fearr_ncols(A) != fearr_ncols(B):
+
+        if not tmps:
+
+            fearr_init_empty(&tmp_a)
+            fearr_init_empty(&tmp_b)
+            tmps = True
+
+        # end if
 
         if fearr_nrows(A) == 1 and fearr_ncols(A) == 1:
 
@@ -424,35 +441,43 @@ cdef object _fe_binary(_dnfe left, object other, str op, bint reverse):
 
     # end if
 
+    # The result object first: the operation writes into it (no temporary, no move).
+    out = _fe_new(array)
+
     if op == "add":
 
-        status = oarr_sum_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
+        status = oarr_sum_OO_to(&A.arr, &B.arr, &out.fe.arr, _dhl)
 
     elif op == "sub":
 
-        status = oarr_sub_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
+        status = oarr_sub_OO_to(&A.arr, &B.arr, &out.fe.arr, _dhl)
 
     elif op == "mul":
 
-        status = oarr_mul_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
+        status = oarr_mul_OO_to(&A.arr, &B.arr, &out.fe.arr, _dhl)
 
     else:
 
-        status = oarr_div_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
+        status = oarr_div_OO_to(&A.arr, &B.arr, &out.fe.arr, _dhl)
 
     # end if
 
     if status == DN_OK:
 
-        status = fearr_set_shape(fearr_nrows(A), fearr_ncols(A), fearr_nip(A), &res)
+        status = fearr_set_shape(fearr_nrows(A), fearr_ncols(A), fearr_nip(A), &out.fe)
 
     # end if
 
-    fearr_free(&tmp_a)
-    fearr_free(&tmp_b)
-    _fe_ok(op, status, &res)
+    if tmps:
 
-    return _fe_take(&res, array)
+        fearr_free(&tmp_a)
+        fearr_free(&tmp_b)
+
+    # end if
+
+    _fe_ok(op, status, &out.fe)
+
+    return out
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -501,7 +526,8 @@ cdef object _fe_adopt(_dnfe like, omat out):
         Gauss-point result.
     """
 
-    cdef feoarr_t res = fearr_init()
+    cdef feoarr_t res
+    fearr_init_empty(&res)
 
     if not out.FLAGS & 1:
 
@@ -510,7 +536,7 @@ cdef object _fe_adopt(_dnfe like, omat out):
     # end if
 
     res.arr = out.arr
-    out.arr = oarr_init()
+    oarr_init_empty(&out.arr)
 
     return _fe_shaped(&res, like, _fe_is_array(like))
 
@@ -561,7 +587,7 @@ cdef object _fe_store(object result, object out):
         gout = out
         fearr_free(&gout.fe)
         gout.fe = gres.fe
-        gres.fe = fearr_init()
+        fearr_init_empty(&gres.fe)
 
     elif isinstance(result, omat) and isinstance(out, omat):
 
@@ -579,7 +605,7 @@ cdef object _fe_store(object result, object out):
         _check_no_block_views(aout)
         oarr_free(&aout.arr)
         aout.arr = ares.arr
-        ares.arr = oarr_init()
+        oarr_init_empty(&ares.arr)
 
     elif isinstance(result, otinum) and isinstance(out, otinum):
 
@@ -679,7 +705,7 @@ cdef class _dnfe:
         Initialize an empty native value.
         """
 
-        self.fe = fearr_init()
+        fearr_init_empty(&self.fe)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -824,7 +850,8 @@ cdef class _dnfe:
             Copy of the same kind.
         """
 
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         _fe_ok("copy", fearr_copy_to(&self.fe, &res), &res)
 
@@ -936,7 +963,8 @@ cdef class _dnfe:
             Result of the same kind.
         """
 
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         _check_order(order)
         _fe_ok("get_order_im", oarr_get_order_im_to(order, &self.fe.arr, &res.arr), &res)
@@ -963,7 +991,8 @@ cdef class _dnfe:
         """
 
         cdef tuple pair = _direction(humdir)
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         _fe_ok("truncate", oarr_truncate_im_to(pair[0], pair[1], &self.fe.arr, &res.arr), &res)
 
@@ -988,7 +1017,8 @@ cdef class _dnfe:
             Truncated copy.
         """
 
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         _check_order(order)
         _fe_ok("truncate_order", oarr_truncate_order_to(order, &self.fe.arr, &res.arr), &res)
@@ -1009,7 +1039,8 @@ cdef class _dnfe:
             Compacted copy.
         """
 
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         _fe_ok("compact", oarr_compact_to(&self.fe.arr, &res.arr), &res)
 
@@ -1031,8 +1062,10 @@ cdef class _dnfe:
             self's and the value's.
         """
 
-        cdef feoarr_t res = fearr_init()
-        cdef feoarr_t zero = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
+        cdef feoarr_t zero
+        fearr_init_empty(&zero)
         cdef _dnfe g
         cdef omat plain
         cdef otinum o
@@ -1165,7 +1198,8 @@ cdef class _dnfe:
         """
 
         cdef tuple pair = _direction(humdir)
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         _fe_ok("extract_im", oarr_extract_im_to(pair[0], pair[1], &self.fe.arr, &res.arr), &res)
 
@@ -1191,7 +1225,8 @@ cdef class _dnfe:
         """
 
         cdef tuple pair = _direction(humdir)
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         _fe_ok("extract_deriv",
                oarr_extract_deriv_to(pair[0], pair[1], &self.fe.arr, &res.arr), &res)
@@ -1271,7 +1306,8 @@ cdef class _dnfe:
             Negated copy.
         """
 
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         _fe_ok("neg", oarr_neg_to(&self.fe.arr, &res.arr, _dhl), &res)
 
@@ -1586,7 +1622,8 @@ cdef class _dnfe:
             Power.
         """
 
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         if modulo is not None or not isinstance(exponent, Real):
 
@@ -1639,7 +1676,7 @@ cdef class otife(_dnfe):
 
         fearr_free(&self.fe)
         self.fe = res.fe
-        res.fe = fearr_init()
+        fearr_init_empty(&res.fe)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1757,7 +1794,8 @@ cdef class otife(_dnfe):
         """
 
         cdef int64_t k = _fe_point(ip, fearr_nip(&self.fe))
-        cdef oarr_t one = oarr_init()
+        cdef oarr_t one
+        oarr_init_empty(&one)
         cdef otinum_t num = oti_init()
         cdef int status = fearr_get_ip_to(k, &self.fe, &one)
 
@@ -2009,7 +2047,7 @@ cdef class omatfe(_dnfe):
 
         fearr_free(&self.fe)
         self.fe = res.fe
-        res.fe = fearr_init()
+        fearr_init_empty(&res.fe)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -2220,7 +2258,8 @@ cdef class omatfe(_dnfe):
             Transposed copy.
         """
 
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         _fe_ok("transpose", fearr_transpose_to(&self.fe, &res), &res)
 
@@ -2388,7 +2427,8 @@ cdef class omatfe(_dnfe):
         cdef tuple parsed = _fe_key(key, fearr_nrows(&self.fe), fearr_ncols(&self.fe))
         cdef tuple rows = parsed[0]
         cdef tuple cols = parsed[1]
-        cdef feoarr_t res = fearr_init()
+        cdef feoarr_t res
+        fearr_init_empty(&res)
 
         _fe_ok("getitem", fearr_get_slice_to(&self.fe, rows[0], rows[1], rows[2], cols[0], cols[1],
                                              cols[2], &res), &res)
@@ -2416,7 +2456,8 @@ cdef class omatfe(_dnfe):
         cdef tuple parsed = _fe_key(key, fearr_nrows(&self.fe), fearr_ncols(&self.fe))
         cdef tuple rows = parsed[0]
         cdef tuple cols = parsed[1]
-        cdef feoarr_t tmp = fearr_init()
+        cdef feoarr_t tmp
+        fearr_init_empty(&tmp)
         cdef _dnfe g
         cdef omat plain
         cdef int status
@@ -2658,7 +2699,8 @@ def _fe_zeros(shape, bases, order, nip, nbases=0):
     """
 
     cdef bases_t nact = _reserved_nact(nbases, bases)
-    cdef feoarr_t res = fearr_init()
+    cdef feoarr_t res
+    fearr_init_empty(&res)
 
     if isinstance(shape, (int, np.integer)):
 
@@ -2707,11 +2749,14 @@ def _fe_scalar(value, bases, order, nip):
     """
 
     cdef bases_t nact = _nact_of(bases)
-    cdef feoarr_t zero = fearr_init()
-    cdef feoarr_t res = fearr_init()
+    cdef feoarr_t zero
+    fearr_init_empty(&zero)
+    cdef feoarr_t res
+    fearr_init_empty(&res)
     cdef otinum o
     cdef uint64_t ip
     cdef int status
+
 
     _check_order(order)
     _fe_check_nip(nip)
@@ -2848,8 +2893,10 @@ def _fe_dot(left, right, out=None):
 
     cdef _dnfe a, b
     cdef omat p
-    cdef feoarr_t res = fearr_init()
+    cdef feoarr_t res
+    fearr_init_empty(&res)
     cdef int status
+
 
     left  = _fe_plain(left)
     right = _fe_plain(right)
@@ -2915,8 +2962,10 @@ def _fe_dot_product(left, right, out=None):
 
     cdef _dnfe a, b
     cdef omat p
-    cdef feoarr_t res = fearr_init()
+    cdef feoarr_t res
+    fearr_init_empty(&res)
     cdef int status
+
 
     left  = _fe_plain(left)
     right = _fe_plain(right)
@@ -2987,7 +3036,7 @@ def _fe_dot_product(left, right, out=None):
 
 
 # ********************************************************************************************************
-def _fe_det(value, out=None):
+def _fe_det(value, out=None, singular="error"):
     """
     Determinant at every point.
 
@@ -2997,6 +3046,8 @@ def _fe_det(value, out=None):
         Square Gauss-point matrix.
     out : otife, optional
         Receives the result.
+    singular : str
+        ``'error'`` or ``'exact'`` (``det``'s switch; n <= 3 uses the closed forms in both modes).
 
     Returns
     -------
@@ -3005,11 +3056,46 @@ def _fe_det(value, out=None):
     """
 
     cdef _dnfe a = value
-    cdef feoarr_t res = fearr_init()
+    cdef int32_t mode = _det_mode(singular)
+    cdef feoarr_t res
+    fearr_init_empty(&res)
 
-    _fe_ok("det", fearr_det_to(&a.fe, &res, _dhl), &res)
+    _fe_ok("det", fearr_det_ex_to(&a.fe, mode, &res, _dhl), &res)
 
     return _fe_store(_fe_take(&res, False), out)
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _fe_solve(K, b, out=None):
+    """
+    Solve K X = B at every point (the batched solve over the points, 7c).
+
+    Parameters
+    ----------
+    K : omatfe
+        Square Gauss-point matrix.
+    b : omatfe
+        Right-hand sides at the same number of points.
+    out : omatfe, optional
+        Receives the result.
+
+    Returns
+    -------
+    omatfe
+        Solution.
+    """
+
+    cdef _dnfe k = K
+    cdef _dnfe r = b
+    cdef feoarr_t res
+    fearr_init_empty(&res)
+
+    _fe_ok("solve", fearr_solve_to(&k.fe, &r.fe, &res, _dhl), &res)
+
+    return _fe_store(_fe_take(&res, True), out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -3034,7 +3120,8 @@ def _fe_inv(value, out=None):
     """
 
     cdef _dnfe a = value
-    cdef feoarr_t res = fearr_init()
+    cdef feoarr_t res
+    fearr_init_empty(&res)
 
     _fe_ok("inv", fearr_inv_to(&a.fe, &res, _dhl), &res)
 
@@ -3064,7 +3151,8 @@ def _fe_transpose(value, out=None):
     """
 
     cdef _dnfe a = value
-    cdef feoarr_t res = fearr_init()
+    cdef feoarr_t res
+    fearr_init_empty(&res)
 
     _fe_ok("transpose", fearr_transpose_to(&a.fe, &res), &res)
 

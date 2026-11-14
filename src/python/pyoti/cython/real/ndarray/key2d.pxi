@@ -13,9 +13,6 @@
 #-----------------------------------------------------------------------------------------------------
 
 
-_ASSIGN_MSG = "slice assignment: could not broadcast input array from shape {} into shape {}"
-
-
 #*****************************************************************************************************
 cpdef tuple key2d(object key, int ndim, int64_t d0, int64_t d1, str modname = "pyoti"):
   """
@@ -68,7 +65,7 @@ cpdef tuple key2d(object key, int ndim, int64_t d0, int64_t d1, str modname = "p
 
     if it is None:
 
-      raise ValueError("{} arrays have at most 2 dimensions".format(modname))
+      raise ValueError(_ndmsg("rank_limit", modname, 2))
 
     elif it is Ellipsis:
 
@@ -84,14 +81,13 @@ cpdef tuple key2d(object key, int ndim, int64_t d0, int64_t d1, str modname = "p
 
   if nell > 1:
 
-    raise IndexError("an index can only have a single ellipsis ('...')")
+    raise IndexError(_ndmsg("ellipsis"))
 
   # end if
 
   if nidx > ndim:
 
-    raise IndexError("too many indices for array: array is {}-dimensional, but {} were indexed".format(
-                     ndim, nidx))
+    raise IndexError(_ndmsg("too_many", ndim, nidx))
 
   # end if
 
@@ -167,7 +163,7 @@ cpdef tuple key2d(object key, int ndim, int64_t d0, int64_t d1, str modname = "p
 
       if isinstance(it, (bool, np.bool_)):
 
-        raise IndexError("boolean indices are not supported by {} arrays".format(modname))
+        raise IndexError(_ndmsg("key_bool_2d", modname))
 
       # end if
 
@@ -177,15 +173,20 @@ cpdef tuple key2d(object key, int ndim, int64_t d0, int64_t d1, str modname = "p
 
       except TypeError:
 
-        raise IndexError("only integers, slices (`:`) and ellipsis (`...`) are valid indices "
-                         "(got {})".format(type(it).__name__)) from None
+        if isinstance(it, (list, np.ndarray)):
+
+          raise IndexError(_ndmsg("key_adv_2d", modname)) from None
+
+        # end if
+
+        raise IndexError(_ndmsg("key_type_nd")) from None
 
       # end try
 
       # A Python int of any size: compared before it is narrowed (a huge index is out of bounds).
       if pstart < -ext[ax] or pstart >= ext[ax]:
 
-        raise IndexError("index {} is out of bounds for axis {} with size {}".format(pstart, ax, ext[ax]))
+        raise IndexError(_ndmsg("index_oob", pstart, ax, ext[ax]))
 
       # end if
 
@@ -243,7 +244,7 @@ cpdef tuple reshape_shape(object args, int64_t size, str modname = "pyoti"):
 
   if len(dims) > 2:
 
-    raise ValueError("{} arrays have at most 2 dimensions".format(modname))
+    raise ValueError(_ndmsg("rank_limit", modname, 2))
 
   # end if
 
@@ -253,7 +254,7 @@ cpdef tuple reshape_shape(object args, int64_t size, str modname = "pyoti"):
 
       if unknown >= 0:
 
-        raise ValueError("can only specify one unknown dimension")
+        raise ValueError(_ndmsg("reshape_unknown"))
 
       # end if
 
@@ -261,7 +262,7 @@ cpdef tuple reshape_shape(object args, int64_t size, str modname = "pyoti"):
 
     elif dims[k] < 0:
 
-      raise ValueError("negative dimensions not allowed")
+      raise ValueError(_ndmsg("negative_dims"))
 
     else:
 
@@ -275,8 +276,7 @@ cpdef tuple reshape_shape(object args, int64_t size, str modname = "pyoti"):
 
     if known == 0 or size % known != 0:
 
-      raise ValueError("cannot reshape array of size {} into shape {}".format(
-                       size, tuple(dims)))
+      raise ValueError(_ndmsg("reshape_size", size, tuple(dims)))
 
     # end if
 
@@ -284,7 +284,7 @@ cpdef tuple reshape_shape(object args, int64_t size, str modname = "pyoti"):
 
   elif known != size:
 
-    raise ValueError("cannot reshape array of size {} into shape {}".format(size, tuple(dims)))
+    raise ValueError(_ndmsg("reshape_size", size, tuple(dims)))
 
   # end if
 
@@ -305,8 +305,8 @@ cpdef int assign_plan(tuple vshape, tuple tshape) except -1:
                 2  tshape is (a, b) and the value is a row, (b,) or (1, b): repeat it a times;
                 3  tshape is (a, b) and the value is a column, (a, 1): repeat it b times.
 
-  RAISES:       ValueError("slice assignment: could not broadcast input array from shape ... into
-                shape ...").
+  RAISES:       ValueError("could not broadcast input array from shape ... into shape ..."), the text of
+                the message table (messages.pxi).
   """
   #***************************************************************************************************
 
@@ -324,7 +324,7 @@ cpdef int assign_plan(tuple vshape, tuple tshape) except -1:
 
     if vshape[lead] != 1:
 
-      raise ValueError(_ASSIGN_MSG.format(vshape, tshape))
+      raise ValueError(_ndmsg("assign_bcast", tuple(vshape), tuple(tshape)))
 
     # end if
 
@@ -357,7 +357,7 @@ cpdef int assign_plan(tuple vshape, tuple tshape) except -1:
 
     elif v[k] != tshape[k]:
 
-      raise ValueError(_ASSIGN_MSG.format(vshape, tshape))
+      raise ValueError(_ndmsg("assign_bcast", tuple(vshape), tuple(tshape)))
 
     # end if
 
@@ -393,7 +393,7 @@ cpdef int assign_plan(tuple vshape, tuple tshape) except -1:
 
   # end if
 
-  raise ValueError(_ASSIGN_MSG.format(vshape, tshape))
+  raise ValueError(_ndmsg("assign_bcast", tuple(vshape), tuple(tshape)))
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -427,7 +427,7 @@ cpdef object gauss_key(object key, int64_t nrows, int64_t ncols):
 
     for k in range(2):
 
-      items[k] = _gauss_item(items[k], ext[k])
+      items[k] = _gauss_item(items[k], ext[k], k)
 
     # end for
 
@@ -435,13 +435,13 @@ cpdef object gauss_key(object key, int64_t nrows, int64_t ncols):
 
   # end if
 
-  return _gauss_item(key, nrows)
+  return _gauss_item(key, nrows, 0)
 
 #-----------------------------------------------------------------------------------------------------
 
 
 #*****************************************************************************************************
-cdef object _gauss_item(object item, int64_t n):
+cdef object _gauss_item(object item, int64_t n, Py_ssize_t ax):
   """
   PURPOSE:      An integer item made non-negative (bounds checked); anything else unchanged.
   """
@@ -467,7 +467,7 @@ cdef object _gauss_item(object item, int64_t n):
 
   if idx < -n or idx >= n:
 
-    raise IndexError("index {} is out of bounds for axis with size {}".format(idx, n))
+    raise IndexError(_ndmsg("index_oob", idx, ax, n))
 
   # end if
 

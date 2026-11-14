@@ -457,8 +457,7 @@ cdef int _check_order(object order) except -1:
 
 
 # Every growth refusal (contracts 11.6 G2): the phrase "live block views" stays (matched by the tests).
-_GROWTH_MESSAGE = ("cannot grow an array with live block views or exports; size it first with "
-                   "A.reserve(nbases=..., order=...) or create it with nbases= / bases= / order=")
+_GROWTH_MESSAGE = _ndmsg("grow_live", "nbases=..., order=...")
 
 
 # ********************************************************************************************************
@@ -480,8 +479,7 @@ cdef void _status(str operation, int status) except *:
 
     elif status > 0:
 
-        raise np.linalg.LinAlgError("{}: singular real part at pivot {}".format(
-            operation, status))
+        raise np.linalg.LinAlgError(_ndmsg("linalg_singular"))
 
     elif status == DN_ERR_SIZE:
 
@@ -845,7 +843,7 @@ cdef object _assign_out(object out, object result):
             arro_ncols(&(<arro>out).arr) != arro_ncols(&(<arro>result).arr)
         ):
 
-            raise ValueError("out has shape {}, expected {}".format(
+            raise ValueError(_ndmsg("out_shape",
                 (arro_nrows(&(<arro>out).arr), arro_ncols(&(<arro>out).arr)),
                 (arro_nrows(&(<arro>result).arr), arro_ncols(&(<arro>result).arr))))
 
@@ -896,7 +894,7 @@ cdef int _soa_store_out(omat out, omat result) except -1:
 
     if extra < 0 or oshape[extra:] != rshape or any(x != 1 for x in oshape[:extra]):
 
-        raise ValueError("out has shape {}, expected {}".format(oshape, rshape))
+        raise ValueError(_ndmsg("out_shape", tuple(oshape), tuple(rshape)))
 
     # end if
 

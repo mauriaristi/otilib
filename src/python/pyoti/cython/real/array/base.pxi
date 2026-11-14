@@ -169,11 +169,37 @@ cdef class dmat:
   @property
   def T(self):
     """
-    PURPOSE:      The transpose (a copy; a 1-D or 0-D array is its own transpose, as in NumPy).
+    PURPOSE:      The transpose, a view of this matrix (contracts 11.4; a 1-D or 0-D array is its own
+                  transpose, as in NumPy: a view with the same shape).
     """
     #*************************************************************************************************
 
-    return transpose(self)
+    cdef ndarr_t tmp, kept
+
+    nd_init_empty(&tmp)
+    nd_init_empty(&kept)
+
+    try:
+
+      if self._lk == 0:
+
+        _nd_status("dmat", nd_view_transpose(&self.nd, 0, NULL, &tmp), &self.nd)
+
+      else:
+
+        _nd_status("dmat", nd_view_index(&self.nd, 0, NULL, &tmp), &self.nd)
+
+      # end if
+
+      _nd_status("dmat", nd_view_retain(&tmp, &kept), &self.nd)
+
+      return dmat.create_view(&kept, self._lk)
+
+    finally:
+
+      nd_release(&kept)    # no-op once create_view took the reference
+
+    # end try
 
   #---------------------------------------------------------------------------------------------------
 
@@ -239,7 +265,7 @@ cdef class dmat:
     """
     #*************************************************************************************************
 
-    warnings.warn("nrows is deprecated, use shape", DeprecationWarning, stacklevel=2)
+    warnings.warn(_ndmsg("deprecated_shape", "nrows"), DeprecationWarning, stacklevel=2)
 
     return self.nd.shape[0]
 
@@ -253,7 +279,7 @@ cdef class dmat:
     """
     #*************************************************************************************************
 
-    warnings.warn("ncols is deprecated, use shape", DeprecationWarning, stacklevel=2)
+    warnings.warn(_ndmsg("deprecated_shape", "ncols"), DeprecationWarning, stacklevel=2)
 
     return self.nd.shape[1]
 
@@ -280,7 +306,7 @@ cdef class dmat:
 
     if self._lk == 2:
 
-      raise TypeError("len() of a 0-d dmat")
+      raise TypeError(_ndmsg("zero_len"))
 
     # end if
 
@@ -297,7 +323,7 @@ cdef class dmat:
 
     if self._lk == 2:
 
-      raise TypeError("iteration over a 0-d dmat")
+      raise TypeError(_ndmsg("zero_iter"))
 
     # end if
 
@@ -830,8 +856,9 @@ cdef class dmat:
 
       except OverflowError:
 
-        raise IndexError("index {} is out of bounds for an array of shape {}".format(
-                         val, self.shape)) from None
+        # The element that does not fit an int64 is out of bounds on its axis.
+        ax = 0 if not (-INT64_MAX - 1 <= val[0] <= INT64_MAX) else 1
+        raise IndexError(_ndmsg("index_oob", val[ax], ax, self.nd.shape[ax])) from None
 
       # end try
 
@@ -849,8 +876,8 @@ cdef class dmat:
 
       if i < 0 or i >= self.nd.shape[0] or j < 0 or j >= self.nd.shape[1]:
 
-        raise IndexError("index ({}, {}) is out of bounds for a dmat of shape {}".format(
-                         val[0], val[1], self.shape))
+        ax = 0 if (i < 0 or i >= self.nd.shape[0]) else 1
+        raise IndexError(_ndmsg("index_oob", val[ax], ax, self.nd.shape[ax]))
 
       # end if
 
@@ -1391,9 +1418,7 @@ def _dmat_mixed(object op, dmat lhs, dmat rhs):
 
   if not lone and not rone:
 
-    raise ValueError("operands have different shapes {} and {} and could not be broadcast together: "
-                     "broadcasting between shapes is supported by pyoti.dense only".format(
-                     lhs.shape, rhs.shape))
+    raise ValueError(_ndbcast(lhs.shape, rhs.shape, "pyoti.real"))
 
   # end if
 
@@ -1401,8 +1426,9 @@ def _dmat_mixed(object op, dmat lhs, dmat rhs):
 
   if len(shape) > 2:
 
-    raise ValueError("pyoti.real arrays have at most 2 dimensions: the result of operands of shapes "
-                     "{} and {} would have shape {}".format(lhs.shape, rhs.shape, shape))
+    raise ValueError(_ndmsg("rank_limit", "pyoti.real", 2) + ": the result of operands of shapes "
+                     "{} and {} would have shape {}".format(_ndshape(lhs.shape), _ndshape(rhs.shape),
+                                                           _ndshape(shape)))
 
   # end if
 
@@ -1468,7 +1494,7 @@ cdef dmat _dmat_out_shape(object out, tuple shape):
 
   if lead < 1 or oshape[lead:] != shape or any(n != 1 for n in oshape[:lead]):
 
-    raise ValueError("out has shape {}, expected {}".format(oshape, shape))
+    raise ValueError(_ndmsg("out_shape", tuple(oshape), tuple(shape)))
 
   # end if
 

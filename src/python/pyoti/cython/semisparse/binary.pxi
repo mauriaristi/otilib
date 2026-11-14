@@ -1498,14 +1498,14 @@ cdef object _soa_matmul(oarrss lhs, oarrss rhs):
 
     if lhs._ndim == 0 or rhs._ndim == 0:
 
-        raise ValueError("matmul: an input operand does not have enough dimensions (0-D array)")
+        raise ValueError(_ndmsg("matmul_zero_d", 0 if lhs._ndim == 0 else 1))
 
     # end if
 
     if left.arr.ncols != rhs.arr.nrows:
 
-        raise ValueError("matmul: mismatch in the core dimension: shapes {} and {}".format(
-            lhs.shape, rhs.shape))
+        raise ValueError(_ndmsg("not_aligned", lhs.shape, rhs.shape, left.arr.ncols,
+                                0 if lhs._ndim == 1 else 1, rhs.arr.nrows, 0))
 
     # end if
 

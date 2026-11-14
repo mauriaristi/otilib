@@ -14,6 +14,8 @@ cdef extern from "oti/dense.h" nogil:
     uint64_t fearr_ncols(const feoarr_t* fe)
     uint64_t fearr_nip(const feoarr_t* fe)
     feoarr_t fearr_init()
+    void fearr_init_empty(feoarr_t* fe)
+    void fearr_move(feoarr_t* src, feoarr_t* res)
     int fearr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, uint64_t nip, ord_t trc_order,
                        feoarr_t* res)
     void fearr_free(feoarr_t* fe)
@@ -37,5 +39,7 @@ cdef extern from "oti/dense.h" nogil:
     int fearr_dot_product_FO_to(const feoarr_t* a, const oarr_t* b, feoarr_t* res, dhelpl_t dhl)
     int fearr_dot_product_FF_to(const feoarr_t* a, const feoarr_t* b, feoarr_t* res, dhelpl_t dhl)
     int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhelpl_t dhl)
+    int fearr_det_ex_to(const feoarr_t* fe, int32_t singular, feoarr_t* res, dhelpl_t dhl)
     int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl)
     int fearr_inv_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl)
+    int fearr_solve_to(const feoarr_t* K, const feoarr_t* b, feoarr_t* x, dhelpl_t dhl)

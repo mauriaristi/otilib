@@ -6,6 +6,9 @@ include "common/directives.pxi"
 # Append included libraries
 include "sparse/include.pxi"
 
+# One table of messages for the four algebras (real/ndarray/messages.pxi).
+include "real/ndarray/messages.pxi"
+
 
 
 

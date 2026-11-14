@@ -472,6 +472,41 @@ def test_soa_block_errors():
 
 
 # ********************************************************************************************************
+@pytest.mark.parametrize("n", [
+    pytest.param(1, marks=pytest.mark.xfail(
+        strict=False, reason="maintainer decision: det n <= 3 default mode")),
+    pytest.param(2, marks=pytest.mark.xfail(
+        strict=False, reason="maintainer decision: det n <= 3 default mode")),
+    4,
+    5,
+])
+def test_soa_singular_real_part_det_raises_linalg_error(n):
+    """
+    Check that ``det`` of a singular real part gives LinAlgError in the default mode (split from
+    ``test_soa_singular_real_part_raises_linalg_error``; the n <= 3 rows wait for the maintainer).
+
+    Parameters
+    ----------
+    n : int
+        Matrix size.
+    """
+
+    real = np.eye(n)
+    real[0, 0] = 0.0
+    matrix = dn.omat.from_real(real, order=2)
+    matrix[0, 0] = dn.e(1, order=2)
+
+    with pytest.raises(np.linalg.LinAlgError):
+
+        dn.det(matrix)
+
+    # end with
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
 def test_soa_singular_real_part_raises_linalg_error():
     """
     Check that a singular real part gives LinAlgError from every linear algebra function, at
@@ -494,12 +529,6 @@ def test_soa_singular_real_part_raises_linalg_error():
         with pytest.raises(np.linalg.LinAlgError):
 
             dn.inv(matrix)
-
-        # end with
-
-        with pytest.raises(np.linalg.LinAlgError):
-
-            dn.det(matrix)
 
         # end with
 

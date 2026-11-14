@@ -155,7 +155,8 @@ static int dnou_extract_common(imdir_t idx, ord_t order, const oarr_t* arr, int 
     uint64_t m = oarr_size(arr), e, bs, bd;
     ord_t trc_r, act_r, s, so;
     ndir_t Ns, j;
-    oarr_t tmp = oarr_init(), *out;
+    oarr_t tmp, *out;
+    oarr_init_empty(&tmp);
     int alias = dnou_alias(res, arr), status;
     sshelp_rank_tab_t tab;
     coeff_t fg, f;
@@ -281,7 +282,8 @@ int oarr_trunc_matmul_OO_to(ord_t orda, const oarr_t* A, ord_t ordb, const oarr_
     ndir_t Na = 0, Nb = 0, i, j;
     const coeff_t *Ea = NULL, *Eb = NULL;
     coeff_t *work = NULL, *R;
-    oarr_t tmp = oarr_init(), *out;
+    oarr_t tmp, *out;
+    oarr_init_empty(&tmp);
     int alias = dnou_alias(res, A) || dnou_alias(res, B), status;
     dnok_pairsrc_t src;
     bases_t ui[256], uj[256];
@@ -429,7 +431,8 @@ int oarr_trunc_sub_OO_to(ord_t order, const oarr_t* A, const oarr_t* B, oarr_t* 
     bases_t nu = (oarr_nact(A) > oarr_nact(B)) ? oarr_nact(A) : oarr_nact(B);
     ord_t trc = (oarr_trc_order(A) > oarr_trc_order(B)) ? oarr_trc_order(A) : oarr_trc_order(B);
     uint64_t m = oarr_size(A), e, i, n;
-    oarr_t tmp = oarr_init(), *out;
+    oarr_t tmp, *out;
+    oarr_init_empty(&tmp);
     int alias = dnou_alias(res, A) || dnou_alias(res, B), status;
     const coeff_t* S;
     coeff_t* D;
@@ -757,7 +760,8 @@ bases_t oarr_order_max_base(ord_t p, const oarr_t* arr){
     // A view is read through a canonical copy.
     if (!dnob_canon(arr)){
 
-        oarr_t t = oarr_init();
+        oarr_t t;
+        oarr_init_empty(&t);
         dnob_shape_t S = dnob_shape_of(arr);
         bases_t b = 0;
 
@@ -944,7 +948,8 @@ int oarr_moving_average_to(const oarr_t* arr, uint64_t size, oarr_t* res){
     int64_t left, right;
     ord_t top = dnou_top(arr);
     coeff_t factor;
-    oarr_t tmp = oarr_init(), *out;
+    oarr_t tmp, *out;
+    oarr_init_empty(&tmp);
     int alias = dnou_alias(res, arr), status;
 
     if (size == 0){
@@ -1110,7 +1115,8 @@ int oarr_interp1d_O_to(const oarr_t* xvals, const oarr_t* yvals, const oarr_t* X
     ord_t trc = oarr_trc_order(X);
     otinum_t xe = oti_init(), ye = oti_init();
     uint64_t e, m;
-    oarr_t tmp = oarr_init(), *out;
+    oarr_t tmp, *out;
+    oarr_init_empty(&tmp);
     int alias = dnou_alias(res, X) || dnou_alias(res, xvals) || dnou_alias(res, yvals), status;
 
     if (oarr_trc_order(xvals) > trc){

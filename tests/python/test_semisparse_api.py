@@ -1090,7 +1090,7 @@ def test_array_inplace_and_printing(layout, order, pattern):
     # As in sparse, the in-place operators bind a new array; other names keep the old one.
     assert alias is not array
 
-    assert str(array).startswith("matso< shape: (2, 3)")
+    assert str(array).startswith(type(array).__name__ + "< shape: (2, 3)")
     assert "shape: (2, 3)" in array.short_repr()
     assert "order: {}".format(order) in array.long_repr()
 
@@ -2151,8 +2151,10 @@ def test_printing_uses_plain_integers_like_sparse(order, pattern, terms_print):
 
         for layout in LAYOUTS:
 
-            printed = str(to_layout(matrix, layout))
-            assert printed == plain(str(matrix))
+            built = to_layout(matrix, layout)
+            printed = str(built)
+            # the header carries the array's own class name (oarrss< / arrss<), the body is sparse's
+            assert printed == plain(str(matrix)).replace("matso<", type(built).__name__ + "<", 1)
             assert "np." not in printed
 
         # end for

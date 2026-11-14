@@ -401,7 +401,7 @@ cdef object _dot_nd(object lhs, object rhs, object out):
     # end if
 
     row = _row_view(lhs)
-    _check_matmul("dot", row, rhs, None)
+    _check_matmul("dot", row, rhs, None, lhs)
     res = _dot2d(row, rhs, None)
 
     return _single(res)
@@ -413,7 +413,7 @@ cdef object _dot_nd(object lhs, object rhs, object out):
     # (n,) . (n, k) -> (k,)
     row = _row_view(lhs)
     n = _array_phys(rhs)[1]
-    _check_matmul("dot", row, rhs, None)
+    _check_matmul("dot", row, rhs, None, lhs)
     o = _out_phys(out, (n,), 1, n)
     res = _dot2d(row, rhs, o)
 
@@ -483,7 +483,8 @@ cpdef matmul(object lhs, object rhs, object out = None):
 
   if _lkind(lhs) == 2 or _lkind(rhs) == 2 or type(lhs) in number_types or type(rhs) in number_types:
 
-    raise ValueError("matmul: an input operand does not have enough dimensions (0-D array or scalar)")
+    raise ValueError(_ndmsg("matmul_zero_d",
+                           0 if (_lkind(lhs) == 2 or type(lhs) in number_types) else 1))
 
   # end if
 
@@ -875,13 +876,12 @@ cdef object _raise_linalg_status(str op, int status):
     return None
   elif status > 0:
     if op == "det":
-      raise np.linalg.LinAlgError(
-        "det: the real part of the matrix is singular. The determinant of an OTI matrix larger "
-        "than {0}x{0} with a singular real part is not supported yet (known limitation)."
-        .format(_OTI_LINALG_CLOSED_FORM_MAX))
+      # An OTI determinant larger than _OTI_LINALG_CLOSED_FORM_MAX with a singular real part is a known
+      # limitation of this module (PLAN-ndarray.md "det semantics").
+      raise np.linalg.LinAlgError(_ndmsg("linalg_singular"))
     # end if
     # The closed forms (n <= 3) report 1 without a pivot position, so the row is not reported.
-    raise np.linalg.LinAlgError("{0}: the real part of the matrix is singular.".format(op))
+    raise np.linalg.LinAlgError(_ndmsg("linalg_singular"))
   elif status == OTI_LINALG_ERR_SIZE:
     raise ValueError("{0}: the matrix is too large for the 32-bit LAPACK interface.".format(op))
   elif status == OTI_LINALG_ERR_MEMORY:
@@ -1268,6 +1268,11 @@ cpdef solve(object K_in, matso b_in, matso out = None, solver = 'SuperLU', solve
   tK = type(K_in)
 
   _check_square("solve", K_in)
+
+  if _lkind(b_in) == 2:
+    raise ValueError(_ndmsg("solve_zero_d"))
+  # end if
+
   _check_matmul("solve", K_in, b_in, out)
 
   if out is None:

@@ -95,6 +95,28 @@ feoarr_t fearr_init(void);
 
 
 /**
+ * @brief Initializes a Gauss array in place to the state of fearr_init() (no struct copy).
+ *
+ * Nothing is released: use it on storage that holds no array, or after fearr_free().
+ *
+ * @param[out] fe Gauss array to initialize.
+ */
+void fearr_init_empty(feoarr_t* fe);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Moves a Gauss array into another: @p res releases what it held and takes @p src's buffers
+ *        (only the descriptor fields an array reads are copied), and @p src is reset to fearr_init().
+ *
+ * @param[in,out] src Gauss array to move; empty afterwards.
+ * @param[in,out] res Destination; its previous buffers are released (fearr_free()).
+ */
+void fearr_move(feoarr_t* src, feoarr_t* res);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
  * @brief Makes a Gauss array a zero nrows x ncols array at nip points over bases 1..nact.
  *
  * @param[in]     nact      Number of active bases.
@@ -428,9 +450,29 @@ int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhel
 
 
 /**
- * @brief Determinant at every point.
+ * @name Gauss determinant
+ * @{
+ */
+
+/**
+ * @brief Determinant at every point, with the singular= rule of oarr_det_ex_to().
  *
- * Closed forms for n <= 3 (batched over the points); LU per point for larger n.
+ * Closed forms for n <= 3 (batched over the points; exact whatever the real part, both modes); for
+ * n >= 4 the batched determinant over the points (oarr_det_nd_to(), no per-point copies): the LU path
+ * with OARR_DET_ERROR (info > 0 for the first point, in order, whose real part is singular), Bird's
+ * algorithm with OARR_DET_EXACT. n = 0 gives 1 at every point.
+ *
+ * @param[in]  fe       Gauss array n x n.
+ * @param[in]  singular OARR_DET_ERROR or OARR_DET_EXACT.
+ * @param[out] res      Gauss scalar (may alias @p fe).
+ * @param[in]  dhl      Direction helper.
+ *
+ * @return Status (DN_ERR_ARGUMENT for another @p singular).
+ */
+int fearr_det_ex_to(const feoarr_t* fe, int32_t singular, feoarr_t* res, dhelpl_t dhl);
+
+/**
+ * @brief fearr_det_ex_to() with OARR_DET_ERROR (the default).
  *
  * @param[in]  fe  Gauss array n x n.
  * @param[out] res Gauss scalar (may alias @p fe).
@@ -439,15 +481,18 @@ int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhel
  * @return Status (n > 3: singular real part of some point, or a size error).
  */
 int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl);
+
+/** @} */
 // -------------------------------------------------------------------------------------------------------
 
 
 /**
  * @brief Inverse at every point.
  *
- * Closed forms for n <= 3 (batched); LU per point for larger n. The real part of every point's
- * matrix must be nonsingular (for n <= 3, a zero real determinant gives inf/nan coefficients, as
- * the real division does; for n > 3 the status reports it).
+ * Closed forms for n <= 3 (batched); for larger n the batched inverse over the points (oarr_inv_to()
+ * on the (nip, n, n) stack, no per-point copies). The real part of every point's matrix must be
+ * nonsingular (for n <= 3, a zero real determinant gives inf/nan coefficients, as the real division
+ * does; for n > 3 the status reports the first such point).
  *
  * @param[in]  fe  Gauss array n x n.
  * @param[out] res Gauss array n x n (may alias @p fe).
@@ -456,6 +501,22 @@ int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl);
  * @return Status.
  */
 int fearr_inv_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Solves K X = B at every point (7c): the batched solve over the points (oarr_solve_to() on the
+ *        (nip, n, n) and (nip, n, m) stacks).
+ *
+ * @param[in]  K   Gauss array n x n.
+ * @param[in]  b   Gauss array n x m at the same number of points.
+ * @param[out] x   Gauss array n x m (may alias @p K or @p b).
+ * @param[in]  dhl Direction helper.
+ *
+ * @return DN_OK, DN_ERR_SIZE, DN_ERR_MEMORY, or info > 0 (the first point, in order, whose real part
+ *         is singular).
+ */
+int fearr_solve_to(const feoarr_t* K, const feoarr_t* b, feoarr_t* x, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 

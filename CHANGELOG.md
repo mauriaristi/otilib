@@ -109,6 +109,18 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   tests for version-1 and version-2 files (`tests/python/data/v1/` fixtures written by the 1.x writers)
   and `test_compat_2_0_fix2.py`.
 
+- `pyoti.dense.det(..., singular='error' | 'exact')`: `'exact'` runs Bird's division-free algorithm, so a
+  matrix with a singular real part has a determinant.
+- `det`, `inv`, `solve` and `matmul` of stacked dense arrays `(..., n, n)` are computed in C, in parallel
+  over whole matrices, with the same values at any thread count; Gauss-point `solve`; NumPy broadcasting
+  between AoS (`arro`) operands.
+- C API: `oarr_det_ex_to`, `oarr_det_nd_to`, `OARR_DET_ERROR` / `OARR_DET_EXACT`, `fearr_det_ex_to`,
+  `fearr_solve_to`, `oarr_init_empty`, `fearr_init_empty`, `fearr_move`; `oarr_matmul_OO_to`,
+  `oarr_solve_to` and `oarr_inv_to` accept stacks, `oarr_solve_to` / `oarr_lu_solve` a 1-D `b`.
+- `pyoti.real.matmul`, `pyoti.real.abs`.
+- Tests: `test_parity_2_0.py` (the four array modules against NumPy and each other),
+  `test_dense_det_7c.py` and `test_dense_7c.c` (sympy and batched oracles).
+
 ### Changed
 
 - The build defines `OTI_PARALLEL_OPENMP` or `OTI_PARALLEL_SERIAL`, and refuses fast-math or
@@ -137,6 +149,16 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   file raises `ValueError` instead of terminating the process.
 - `VERSION` is 2.0.0 on the development branch (the release is tagged after Phase 8).
 
+- One error-message table for `pyoti.dense`, `sparse`, `semisparse` and `real`, with NumPy's texts where
+  NumPy has one (`index N is out of bounds for axis A with size S`, `could not broadcast input array from
+  shape .. into shape ..`, `operands could not be broadcast together with shapes .. ..`, `shapes .. and ..
+  not aligned: ..`, the `LinAlgError` texts); the `nrows` / `ncols` `DeprecationWarning` has one wording.
+- Dense `det` of n >= 4 computes its real part by NumPy's `slogdet` rule, so `det(A).real` equals
+  `numpy.linalg.det(A.real)` (last-bit differences from 1.x).
+- `dmat.T` is a view; `str` of a semi-sparse array begins with its class name (`oarrss<`, `arrss<`).
+- Small contiguous arrays (at most 4 KiB of data, no context budgets) take a fast allocation path; dense
+  results are laid out in one size and budget pass.
+
 ### Removed
 
 - `src/c/real/array/blas_level1.c`, which nothing used.
@@ -157,6 +179,13 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   `LinAlgError`.
 - `darr_abs` (`abs()` of real arrays in C) truncated to integers: `-1.5` became 1.
 - `erf` of a `dmat` computed `cos`.
+- `pyoti.real.det` returned a wrong value for n >= 4 and 0 for a 0 x 0 matrix; `pyoti.real.inv` and
+  `solve` of a singular matrix returned NaNs (now `LinAlgError`); `pyoti.real.dot_product` of operands of
+  different sizes ended the process (now `ValueError`).
+- `zeros((-1,))` is a `ValueError` and `zeros((2.5,))` a `TypeError` in `pyoti.sparse` and `pyoti.real`;
+  `csr @ numpy_array` (1-D) in `pyoti.sparse`; an empty sparse or semi-sparse array printed a `Column 0`
+  header.
+
 ## [1.3.1] - 2026-11-02
 
 Fixes the 1.3.0 conda deployment, which failed on every platform and published no package.

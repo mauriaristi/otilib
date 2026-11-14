@@ -25,7 +25,9 @@ cdef class omat:
         Initialize an empty owned C array.
         """
 
-        self.arr   = oarr_init()
+        # The object was just zeroed by tp_new: write only the fields of an empty array (oarr_init()
+        # would build and copy a 560-byte struct).
+        oarr_init_empty(&self.arr)
         self.FLAGS = 1
 
     # end function

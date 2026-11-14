@@ -53,7 +53,7 @@ cdef (uint64_t,uint64_t) process_shape_r(object shape_in):
 
   else:
 
-    raise ValueError("pyoti.real arrays have at most 2 dimensions")
+    raise ValueError(_ndmsg("rank_limit", "pyoti.real", 2))
 
   # end if 
 
@@ -72,6 +72,18 @@ cdef (uint64_t,uint64_t,uint8_t) process_shape_k(object shape_in):
 
   cdef uint64_t nrows, ncols
   cdef uint8_t  kind = 0
+  cdef object   extent
+
+  for extent in ((shape_in,) if isinstance(shape_in, (int, np.integer)) else shape_in):
+
+    # A float extent is a TypeError, as in NumPy ("'float' object cannot be interpreted as an integer").
+    if operator_index(extent) < 0:
+
+      raise ValueError(_ndmsg("negative_dims"))
+
+    # end if
+
+  # end for
 
   if isinstance(shape_in, (int, np.integer)):
 
@@ -98,7 +110,7 @@ cdef (uint64_t,uint64_t,uint8_t) process_shape_k(object shape_in):
 
   else:
 
-    raise ValueError("pyoti.real arrays have at most 2 dimensions")
+    raise ValueError(_ndmsg("rank_limit", "pyoti.real", 2))
 
   # end if
 

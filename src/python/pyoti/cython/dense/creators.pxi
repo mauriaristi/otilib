@@ -552,7 +552,7 @@ def array(arr, nbases=0, order=0, nip=0, layout="F"):
 
         elif isinstance(arr, (otinum, sotinum)):
 
-            native = oarr_init()
+            oarr_init_empty(&native)
             result = arr if isinstance(arr, otinum) else otinum(arr)
             _soa_ok("array", oarr_from_oti_to(&(<otinum>result).num, &native), &native)
             out = omat.wrap(native)

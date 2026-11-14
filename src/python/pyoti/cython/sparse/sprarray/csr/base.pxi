@@ -808,6 +808,13 @@ cdef class csr_matrix:
 
     # end if
 
+    if isinstance(other, np.ndarray):
+
+      # A NumPy operand is read as a real matso of its shape ((n,) gives (m,), 11.3).
+      return dot(self, array(other))
+
+    # end if
+
     return NotImplemented
 
   #---------------------------------------------------------------------------------------------------
@@ -1031,8 +1038,14 @@ cdef void csrmatrix_matmul_SO_to(csr_matrix lhs, matso rhs, matso res):
   cdef sotinum olhs;
 
   # check for dimensions.
-  if (lhs.ncols != rhs.arr.nrows) or (lhs.nrows != res.arr.nrows) or (rhs.arr.ncols != res.arr.ncols):
-    raise ValueError("Shapes < {0}, {1} > = < {2} > not aligned.".format(lhs.shape,rhs.shape,res.shape))
+  if lhs.ncols != rhs.arr.nrows:
+    raise ValueError(_ndmsg("not_aligned", tuple(lhs.shape), tuple(rhs.shape), lhs.ncols, 1,
+                            rhs.arr.nrows, 0))
+
+  # end if
+
+  if (lhs.nrows != res.arr.nrows) or (rhs.arr.ncols != res.arr.ncols):
+    raise ValueError(_ndmsg("out_shape", tuple(res.shape), (lhs.nrows, rhs.arr.ncols)))
 
   # end if
 
@@ -1113,8 +1126,15 @@ cdef void csrmatrix_trunc_matmul_SO_to(ord_t ordlhs, csr_matrix lhs, ord_t ordrh
   cdef sotinum olhs;
 
   # check for dimensions.
-  if (lhs.ncols != rhs.arr.nrows) or (lhs.nrows != res.arr.nrows) or (rhs.arr.ncols != res.arr.ncols):
-    raise ValueError("Shapes < {0}, {1} > = < {2} > not aligned.".format(lhs.shape,rhs.shape,res.shape))
+  if lhs.ncols != rhs.arr.nrows:
+    raise ValueError(_ndmsg("not_aligned", tuple(lhs.shape), tuple(rhs.shape), lhs.ncols, 1,
+                            rhs.arr.nrows, 0))
+
+  # end if
+
+  if (lhs.nrows != res.arr.nrows) or (rhs.arr.ncols != res.arr.ncols):
+    raise ValueError(_ndmsg("out_shape", tuple(res.shape), (lhs.nrows, rhs.arr.ncols)))
+
   # end if
 
   # Extract temporal 5.

@@ -859,7 +859,9 @@ def dot_product(lhs, rhs, out=None):
     """
 
     cdef omat L, R
-    cdef oarr_t Lt = oarr_init(), Rt = oarr_init()
+    cdef oarr_t Lt, Rt
+    oarr_init_empty(&Lt)
+    oarr_init_empty(&Rt)
     cdef otinum res
     cdef bint same, vectors
     cdef int status

@@ -146,7 +146,7 @@ cdef omat _to_soa(object value):
 
     # end if
 
-    native = oarr_init()
+    oarr_init_empty(&native)
     _soa_ok("to_soa", arro_to_oarr(&(<arro>value).arr, &native), &native)
     return omat.wrap(native)
 
@@ -332,6 +332,15 @@ cdef object _array_binary(omat left, object other, str op, bint reverse):
 
     # end if
 
+    if status == DN_ERR_SIZE and isinstance(other, omat):
+
+        # The shapes do not broadcast (NumPy's text; the C status carries no shapes).
+        oarr_free(&result.arr)
+        raise ValueError(_ndmsg("operand_bcast", *((other.shape, left.shape) if reverse
+                                                  else (left.shape, other.shape))))
+
+    # end if
+
     _soa_ok(op, status, &result.arr)
     return result
 
@@ -364,16 +373,40 @@ cdef object _aos_binary(arro left, object other, str op, bint reverse):
     cdef arro rhs
     cdef otinum scalar
     cdef arro_t result = arro_init()
+    cdef tuple shape
     cdef int status
 
     if isinstance(other, arro):
 
         rhs = other
 
+        # NumPy broadcasting (7c): an operand of another shape is expanded to the common shape (copies
+        # of its elements: AoS elements keep their own orders), then the equal-shape C kernel runs.
         if left.shape != rhs.shape:
 
-            raise ValueError("{}: AoS array shapes must match ({} and {})".format(op, left.shape,
-                                                                                rhs.shape))
+            try:
+
+                shape = np.broadcast_shapes(tuple(left.shape), tuple(rhs.shape))
+
+            except ValueError:
+
+                shapes = ((tuple(rhs.shape), tuple(left.shape)) if reverse
+                          else (tuple(left.shape), tuple(rhs.shape)))
+                raise ValueError(_ndmsg("operand_bcast", *shapes)) from None
+
+            # end try
+
+            if tuple(left.shape) != shape:
+
+                left = _aos_gather(left, np.broadcast_to(_aos_grid(left), shape))
+
+            # end if
+
+            if tuple(rhs.shape) != shape:
+
+                rhs = _aos_gather(rhs, np.broadcast_to(_aos_grid(rhs), shape))
+
+            # end if
 
         # end if
 

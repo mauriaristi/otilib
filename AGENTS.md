@@ -191,6 +191,19 @@ these local documents and are for context only.
     n x 1, 2: 0-D stored 1 x 1). The key parser is `pyoti.real.key2d` (`real/ndarray/key2d.pxi`).
     `'OTI'` v2 lives in `sparse/array/io_v2.pxi`; the C `arrso_save` / `arrso_read` are frozen and
     unused from Python.
+  - The messages of bad keys, shapes and operations of `pyoti.dense`, `sparse`, `semisparse` and `real`
+    come from one table, `real/ndarray/messages.pxi` (`_ndmsg(key, *args)`, NumPy's wording, shapes
+    printed as NumPy prints them), included by all four `.pyx`. Add a message there; never write a text
+    inline in a `raise`. `dmat.T` is a view; `transpose(D)` is a copy.
+  - The small-array fast path of `nd_alloc_extra` (`ndb_alloc_small` in `src/c/real/ndarray/buffer.c`)
+    must give the same descriptor as the general path; `tests/c/test_real_ndarray_alloc.c` pins the two
+    against each other. Heap control blocks keep their `malloc` shift in `ar_prev`: free them only with
+    `ndb_heap_block_free()`.
+  - New dense C code initializes arrays in place (`oarr_init_empty`, `fearr_init_empty`), never by
+    assigning the 560-byte `oarr_init()` struct. In Cython, put `oarr_init_empty(&x)` directly after
+    `cdef oarr_t x`, before any later `cdef` initializer. Stacked `matmul` / `solve` / `inv` / `det` go
+    through one driver (`dnoa_batch_run`, `src/c/dense/soa/algebra.c`): matrix by matrix, in parallel
+    over whole matrices, the first failing matrix in C order deciding the status.
   - Indexed (indirect) loops are three-operand `nd_iter` walks over the result shape with a
     precomputed int64 byte-offset operand (stride 0 on the non-indexed axes) and the base view
     (stride 0 on the indexed axes). Scatters run serially in C order unless the offsets are provably
@@ -606,12 +619,18 @@ pytest tests/python/test_sparse_csr.py         # sparse lil/csr and the four sol
 pytest tests/python/test_fem_elements.py       # every pyoti.fem element, all three algebras
 pytest tests/python/test_fem_twc.py            # TWC model: Lame check, refinement, semi and dense
                                                #   vs sparse
+pytest tests/python/test_parity_2_0.py         # dense / sparse / semisparse / real against NumPy and
+                                               #   each other: types, shapes, values, messages, views
+pytest tests/python/test_dense_det_7c.py       # dense det (sympy), singular=, stacked linear algebra
 ```
 
 - Tests that pin a 2.0.0 compatibility rule live in `tests/python/test_compat_2_0_*.py`; they carry no
   markers once the feature has landed. A new 2.0.0 rule gets a test there with
   `@pytest.mark.xfail(strict=True)` until its implementation lands, then the marker is removed in the
   same edit as the implementation's milestone.
+- A difference between the array modules that the specification does not allow is a failing row of
+  `tests/python/test_parity_2_0.py`; one it allows is a strict xfail there that names the phase removing
+  it. Write the parity rows before the implementation.
 - `tests/python/data/v1/` holds fixtures written by 1.x (`make_fixtures.py` regenerates them with a 1.x
   build only, never with a 2.0 build); `test_files_v1.py` must stay green.
 - An export (`.real`, `get_block`, DLPack, buffer) retains the C buffer, not the Python object: tests

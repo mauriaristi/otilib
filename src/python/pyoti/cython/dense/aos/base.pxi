@@ -1423,7 +1423,7 @@ cdef class _LU:
         Initialize native factor storage before construction.
         """
 
-        self.factor.A      = oarr_init()
+        oarr_init_empty(&self.factor.A)
         self.factor.p_ipiv = NULL
 
     # end function

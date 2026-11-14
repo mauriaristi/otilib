@@ -19,6 +19,12 @@ cpdef dot_product(object lhs, object rhs, object out = None):
     res_flag = 0
   # end if 
 
+  # The C code exits the process on operands of different sizes: check them here.
+  if tlhs is dmat and type(rhs) is dmat and (
+      (<dmat>lhs).nd.shape[0]*(<dmat>lhs).nd.shape[1] != (<dmat>rhs).nd.shape[0]*(<dmat>rhs).nd.shape[1]):
+    raise ValueError(_ndmsg("size_mismatch", "dot_product", lhs.shape, rhs.shape))
+  # end if
+
   # supported types for lhs and rhs:
   #    -  matso
   #    -  dmatfe
@@ -151,8 +157,7 @@ cdef object _dmat_dot(dmat A, dmat B, object out):
       # inner product
       if a.nrows != b.nrows:
 
-        raise ValueError("shapes {} and {} not aligned: {} (dim 0) != {} (dim 0)".format(
-                         A.shape, B.shape, a.nrows, b.nrows))
+        raise ValueError(_ndmsg("not_aligned", A.shape, B.shape, a.nrows, 0, b.nrows, 0))
 
       # end if
 
@@ -176,8 +181,7 @@ cdef object _dmat_dot(dmat A, dmat B, object out):
     # (m,) . (m, n) -> (n,): the row x B, stored n x 1
     if a.nrows != b.nrows:
 
-      raise ValueError("shapes {} and {} not aligned: {} (dim 0) != {} (dim 0)".format(
-                       A.shape, B.shape, a.nrows, b.nrows))
+      raise ValueError(_ndmsg("not_aligned", A.shape, B.shape, a.nrows, 0, b.nrows, 0))
 
     # end if
 
@@ -192,8 +196,7 @@ cdef object _dmat_dot(dmat A, dmat B, object out):
     # (m, n) . (n,) -> (m,)
     if a.ncols != b.nrows:
 
-      raise ValueError("shapes {} and {} not aligned: {} (dim 1) != {} (dim 0)".format(
-                       A.shape, B.shape, a.ncols, b.nrows))
+      raise ValueError(_ndmsg("not_aligned", A.shape, B.shape, a.ncols, 1, b.nrows, 0))
 
     # end if
 
@@ -201,8 +204,7 @@ cdef object _dmat_dot(dmat A, dmat B, object out):
 
   elif a.ncols != b.nrows:
 
-    raise ValueError("shapes {} and {} not aligned: {} (dim 1) != {} (dim 0)".format(
-                     A.shape, B.shape, a.ncols, b.nrows))
+    raise ValueError(_ndmsg("not_aligned", A.shape, B.shape, a.ncols, 1, b.nrows, 0))
 
   # end if
 
@@ -249,6 +251,31 @@ cdef object _dmat_dot(dmat A, dmat B, object out):
   return _dmat_k(dmat.create(&cres), kind)
 
 #-----------------------------------------------------------------------------------------------------
+
+#*****************************************************************************************************
+cpdef matmul(object lhs, object rhs, object out = None):
+  """
+  PURPOSE:  Matrix product with the rules of numpy.matmul (the operator @): the shape rules of dot for 1-D
+            and 2-D operands; an operand of 0 dimensions (or a scalar) is an error, as in NumPy.
+  """
+  #***************************************************************************************************
+
+  if type(lhs) in number_types or (type(lhs) is dmat and (<dmat>lhs)._lk == 2):
+
+    raise ValueError(_ndmsg("matmul_zero_d", 0))
+
+  # end if
+
+  if type(rhs) in number_types or (type(rhs) is dmat and (<dmat>rhs)._lk == 2):
+
+    raise ValueError(_ndmsg("matmul_zero_d", 1))
+
+  # end if
+
+  return dot(lhs, rhs, out)
+
+#-----------------------------------------------------------------------------------------------------
+
 
 #*****************************************************************************************************
 cpdef dot(object lhs, object rhs, object out = None):
@@ -429,15 +456,15 @@ cdef int _check_square(uint8_t lk, uint64_t nrows, uint64_t ncols) except -1:
 
   if lk == 2:
 
-    raise np.linalg.LinAlgError("0-dimensional array given. Array must be at least two-dimensional")
+    raise np.linalg.LinAlgError(_ndmsg("linalg_zero_d", 0))
 
   elif lk == 1:
 
-    raise np.linalg.LinAlgError("1-dimensional array given. Array must be at least two-dimensional")
+    raise np.linalg.LinAlgError(_ndmsg("linalg_zero_d", 1))
 
   elif nrows != ncols:
 
-    raise np.linalg.LinAlgError("Last 2 dimensions of the array must be square")
+    raise np.linalg.LinAlgError(_ndmsg("linalg_square"))
 
   # end if
 
@@ -458,6 +485,8 @@ cpdef det(object arr, object out = None):
   cdef coeff_t   crres
   cdef fednum_t  cfres
   cdef dnumfe     fres
+  cdef ndarr_t   ndres
+  cdef int       status
 
   cdef uint8_t res_flag = 1
 
@@ -490,8 +519,20 @@ cpdef det(object arr, object out = None):
     
     R = arr
     _check_square(R._lk, R.nd.shape[0], R.nd.shape[1])
-    R._sync()
-    crres = darr_det( &R.arr)
+
+    # The ndarray dispatcher: the LU of LAPACK for every n (a 0 x 0 matrix has determinant 1, a singular
+    # one 0, as NumPy's det).
+    nd_init_empty(&ndres)
+    with nogil:
+      status = nd_det(_nd_ctx, &R.nd, &ndres)
+    # end with
+    _nd_status("det", status, &R.nd)
+
+    try:
+      crres = (<double*>ndres.data)[0]
+    finally:
+      nd_release(&ndres)
+    # end try
 
     if res_flag:
       raise TypeError("det: the determinant of a dmat is a float; out= is not supported.")
@@ -597,6 +638,8 @@ cpdef inv(object arr, object out = None):
   cdef darr_t    cRres
   cdef dmatfe    F, Fres
   cdef fedarr_t cFres
+  cdef ndarr_t   ndres
+  cdef int       status
 
   cdef uint8_t res_flag = 1
 
@@ -626,14 +669,24 @@ cpdef inv(object arr, object out = None):
   elif tarr is dmat:    
     R = arr
     _check_square(R._lk, R.nd.shape[0], R.nd.shape[1])
-    R._sync()
+
+    # The ndarray dispatcher (LAPACK LU): any n, and a singular matrix raises LinAlgError (info > 0).
+    nd_init_empty(&ndres)
+    try:
+      with nogil:
+        status = nd_inv(_nd_ctx, &R.nd, &ndres)
+      # end with
+      _nd_status("inv", status, &R.nd)
+      res = dmat.create_view(&ndres, 0)
+    finally:
+      nd_release(&ndres)    # no-op once create_view took the reference
+    # end try
+
     if res_flag:
       Rres = _dmat_out(out, R)
       Rres._check_out()
-      darr_invert_to( &R.arr, &Rres.arr)
-    else:
-      cRres = darr_invert( &R.arr)
-      res = dmat.create(&cRres)
+      Rres.set(res)
+      res = None
     # end if 
   else:
     raise TypeError("Unsupported types at inverse operation.")    
@@ -730,11 +783,17 @@ cdef solve_dense(dmat K_in, dmat b_in, dmat out = None, solver = 'SuperLU', solv
   
   _check_square(K_in._lk, K_in.nd.shape[0], K_in.nd.shape[1])
 
+  if b_in._lk == 2:
+
+    raise ValueError(_ndmsg("solve_zero_d"))
+
+  # end if
+
   if b_in.nd.shape[0] != K_in.nd.shape[0]:
 
     # NumPy raises a plain ValueError (not LinAlgError) for a right-hand side of the wrong size.
-    raise ValueError("solve: the right-hand side has {} rows but the matrix has {}".format(
-                     b_in.nd.shape[0], K_in.nd.shape[0]))
+    raise ValueError(_ndmsg("not_aligned", K_in.shape, b_in.shape, K_in.nd.shape[1], 1,
+                            b_in.nd.shape[0], 0))
 
   # end if
 
@@ -745,7 +804,20 @@ cdef solve_dense(dmat K_in, dmat b_in, dmat out = None, solver = 'SuperLU', solv
     Rres = zeros(b_in.shape)
   # end if
 
-  lu = lu_factor(K_in.real)
+  with warnings.catch_warnings():
+
+    # A singular matrix is an error (LinAlgError, as NumPy), not SciPy's LinAlgWarning and NaNs.
+    warnings.simplefilter("ignore")
+    lu = lu_factor(K_in.real)
+
+  # end with
+
+  if np.any(np.diagonal(lu[0]) == 0.0):
+
+    raise np.linalg.LinAlgError(_ndmsg("linalg_singular"))
+
+  # end if
+
   rhs = b_in.real
   # Solve the real system of equations, using LU solver. The solution is the RETURNED array: with
   # overwrite_b=True scipy only works in place when rhs is Fortran-contiguous, which a row-major

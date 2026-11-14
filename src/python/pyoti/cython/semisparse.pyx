@@ -23,6 +23,8 @@ cdef dHelp _helper = get_cython_dHelp()
 cdef dhelpl_t _dhl = _helper.dhl
 
 
+# One table of messages for the four algebras (real/ndarray/messages.pxi).
+include "real/ndarray/messages.pxi"
 include "semisparse/utils.pxi"
 include "semisparse/shape.pxi"
 include "semisparse/scalar/base.pxi"

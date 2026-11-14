@@ -1870,6 +1870,8 @@ NAME_ALLOW_LIST = {
     "ones": (["shape_in", "nbases", "order", "nip", "layout"],
              "intentional: the dense extra layout= comes last (11.14 row 12)"),
     "lil_matrix.tocsr": (["preserve_in"], "intentional: extra keyword of the dense builder"),
+    "det": (["arr", "out", "singular"],
+            "intentional (7c): the dense extra singular= comes last; sparse has none until Phase 9"),
     # Pending renames owned by other work packages (see build-orch/briefs/WPN-report.md).
 }
 

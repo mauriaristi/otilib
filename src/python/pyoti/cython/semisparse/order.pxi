@@ -881,8 +881,8 @@ def dot_product(lhs, rhs, out=None):
 
     if L.arr.size != R.arr.size:
 
-        raise ValueError("dot_product: operands have different sizes, shapes {0} and {1}.".format(
-            (L.arr.nrows, L.arr.ncols), (R.arr.nrows, R.arr.ncols)))
+        raise ValueError(_ndmsg("size_mismatch", "dot_product", (L.arr.nrows, L.arr.ncols),
+                                (R.arr.nrows, R.arr.ncols)))
 
     # end if
 

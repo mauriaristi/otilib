@@ -2327,3 +2327,48 @@ cpdef neg(object val, object out = None):
 
 
 
+#*****************************************************************************************************
+cpdef abs(object val, object out = None):
+  """
+  PURPOSE:  Absolute value, elementwise (a real number or a dmat). It shadows the builtin inside this
+            module: use comparisons, not abs(), in the code of pyoti.real.
+  """
+  #***************************************************************************************************
+
+  cdef object res
+
+  if type(val) is dmat:
+
+    res = val.__abs__()
+
+  elif type(val) in number_types:
+
+    res = val if val >= 0 else -val
+
+  else:
+
+    raise TypeError("Unsupported types at abs operation.")
+
+  # end if
+
+  if out is None:
+
+    return res
+
+  # end if
+
+  if type(val) is not dmat:
+
+    raise TypeError("abs: the result for a real input is a float; out= is not supported.")
+
+  # end if
+
+  (<dmat>out)._check_out()
+  (<dmat>out).set(res)
+
+  return out
+
+#-----------------------------------------------------------------------------------------------------
+
+
+

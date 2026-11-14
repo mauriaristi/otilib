@@ -274,10 +274,22 @@ void oti_meta_release(oti_meta_t** m){
     *m = NULL;
 
     OM_ASSERT(__atomic_load_n(&p->refs, __ATOMIC_RELAXED) > 0);
-    if (__atomic_sub_fetch(&p->refs, 1, __ATOMIC_ACQ_REL) == 0){
 
-        free(p->bases);
-        free(p->bases_i64);
+    // The sole holder (count 1) needs no read-modify-write: no other thread holds a reference it could
+    // retain or release through, so the acquire load orders every earlier write of the previous
+    // holders before the frees below, as the acq_rel decrement would. Otherwise decrement.
+    if (__atomic_load_n(&p->refs, __ATOMIC_ACQUIRE) == 1
+        || __atomic_sub_fetch(&p->refs, 1, __ATOMIC_ACQ_REL) == 0){
+
+        __atomic_store_n(&p->refs, 0, __ATOMIC_RELAXED);
+
+        // A dense meta has no labels: two calls to free(NULL) saved per array.
+        if (p->bases != NULL){
+            free(p->bases);
+        }
+        if (p->bases_i64 != NULL){
+            free(p->bases_i64);
+        }
 
         // An embedded meta (oti_meta_init()) lives in its owner's storage.
         if (!(p->reserved & OTI_META_EMBEDDED)){

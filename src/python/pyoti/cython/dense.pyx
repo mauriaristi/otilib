@@ -24,6 +24,7 @@ cdef dhelpl_t _dhl = _helper.dhl
 
 
 include "real/ndarray/base.pxi"
+include "real/ndarray/messages.pxi"
 include "dense/utils.pxi"
 include "dense/ndarray.pxi"
 include "dense/scalar/base.pxi"

@@ -764,7 +764,8 @@ int oarr_save(const char* filename, const oarr_t* arr){
     // A view is saved through a canonical copy (a root saves its own blocks).
     if (!dnob_canon(arr)){
 
-        oarr_t t = oarr_init();
+        oarr_t t;
+        oarr_init_empty(&t);
         dnob_shape_t S = dnob_shape_of(arr);
         int st;
 
@@ -819,7 +820,8 @@ int oarr_read(const char* filename, oarr_t* res){
 
     FILE* file;
     dnio_info_t info;
-    oarr_t arr = oarr_init();
+    oarr_t arr;
+    oarr_init_empty(&arr);
     uint64_t nreal;
     bases_t k;
     int status;
@@ -828,7 +830,7 @@ int oarr_read(const char* filename, oarr_t* res){
         return DNIO_ERR_ARGUMENT;
     }
 
-    *res = oarr_init();
+    oarr_init_empty(res);
 
     if (filename == NULL){
         return DNIO_ERR_ARGUMENT;

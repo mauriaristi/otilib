@@ -91,7 +91,8 @@ struct nd_buffer_s {
     void*         extra;        // the caller's zone (nd_alloc_extra()), right after this struct, or NULL
     int64_t       extra_bytes;  // size of the zone
     ndb_arena_t*  arena;        // scratch arena holding this block, or NULL (a heap block)
-    int64_t       ar_prev;      // scratch: arena offset of the block below, -1 for none
+    int64_t       ar_prev;      // scratch: arena offset of the block below, -1 for none; heap: bytes from
+                                // the start of the malloc() allocation to this struct (ndb_heap_block())
     int64_t       ar_size;      // scratch: bytes of this block in the arena (a multiple of 64)
     int64_t       ar_freed;     // scratch: released, popped once the blocks above it are
 };
@@ -172,6 +173,98 @@ static void* ndb_raw_aligned(size_t nbytes){
     }
 
     return p;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// Alignment malloc() gives on the supported platforms (64-bit Linux and macOS).
+#define NDB_MALLOC_ALIGN 16
+
+
+// *******************************************************************************************************
+// A heap control block of nbytes, NDB_ALIGN-aligned, without the failure injection. Taken from malloc()
+// with NDB_ALIGN - NDB_MALLOC_ALIGN bytes of slack and aligned by hand (posix_memalign() costs more for
+// small blocks); the shift is kept in ar_prev, which only scratch blocks use otherwise. Free with
+// ndb_heap_block_free().
+static nd_buffer_t* ndb_heap_block(size_t nbytes){
+
+    char* p = (char*)malloc(nbytes + (size_t)(NDB_ALIGN - NDB_MALLOC_ALIGN));
+    uintptr_t a;
+    nd_buffer_t* b;
+
+    if (p == NULL){
+        return NULL;
+    }
+    if (((uintptr_t)p & (uintptr_t)(NDB_MALLOC_ALIGN - 1)) != 0){    // not on the supported platforms
+        free(p);
+        b = (nd_buffer_t*)ndb_raw_aligned(nbytes);
+        if (b != NULL){
+            b->ar_prev = 0;
+        }
+        return b;
+    }
+    a = ((uintptr_t)p + (uintptr_t)(NDB_ALIGN - 1)) & ~(uintptr_t)(NDB_ALIGN - 1);
+    b = (nd_buffer_t*)a;
+    b->ar_prev = (int64_t)(a - (uintptr_t)p);
+
+    return b;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Frees a heap control block (ndb_heap_block(), or a wrapped buffer's block with ar_prev 0).
+static inline void ndb_heap_block_free(nd_buffer_t* b){
+
+    free((char*)b - b->ar_prev);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// The data of a library buffer stored apart from its control block (above NDB_INLINE_MAX bytes, or after
+// growth), NDB_ALIGN-aligned, through the failure injection. Taken from malloc() with NDB_ALIGN bytes of
+// slack and aligned by hand, as the control blocks are (ndb_heap_block()); the shift (16 to 64 bytes)
+// is kept in the byte just before the data, because a scratch block's fields are all in use. Free only
+// with ndb_data_free(). Temporaries keep ndb_aligned_alloc().
+static char* ndb_data_alloc(size_t nbytes){
+
+    char* p;
+    char* a;
+
+    if (ndb_inject_fail()){
+        return NULL;
+    }
+    p = (char*)malloc(nbytes + (size_t)NDB_ALIGN);
+    if (p == NULL){
+        return NULL;
+    }
+    if (((uintptr_t)p & (uintptr_t)(NDB_MALLOC_ALIGN - 1)) != 0){    // not on the supported platforms
+        free(p);
+        p = (char*)ndb_raw_aligned(nbytes + (size_t)NDB_ALIGN);
+        if (p == NULL){
+            return NULL;
+        }
+    }
+    a = (char*)(((uintptr_t)p + (uintptr_t)NDB_ALIGN) & ~(uintptr_t)(NDB_ALIGN - 1));
+    a[-1] = (char)(a - p);    // 16 .. 64: p is at least NDB_MALLOC_ALIGN-aligned
+
+    return a;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Frees data from ndb_data_alloc().
+static inline void ndb_data_free(void* data){
+
+    char* a = (char*)data;
+
+    free(a - (unsigned char)a[-1]);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -361,20 +454,20 @@ static nd_buffer_t* ndb_block_new(int64_t nbytes, int64_t extra_bytes, int scrat
         }
     }
     if (b == NULL && nbytes <= NDB_INLINE_MAX){
-        b = (nd_buffer_t*)ndb_raw_aligned((size_t)(doff + nbytes));
+        b = ndb_heap_block((size_t)(doff + nbytes));
         if (b == NULL){
             return NULL;
         }
         b->arena = NULL;
         data = (char*)b + doff;
     } else if (b == NULL){
-        b = (nd_buffer_t*)ndb_raw_aligned((size_t)(xoff + extra_bytes));
+        b = ndb_heap_block((size_t)(xoff + extra_bytes));
         if (b == NULL){
             return NULL;
         }
-        data = (char*)ndb_aligned_alloc((size_t)nbytes);
+        data = ndb_data_alloc((size_t)nbytes);
         if (data == NULL){
-            free(b);
+            ndb_heap_block_free(b);
             return NULL;
         }
         b->arena = NULL;
@@ -406,7 +499,7 @@ static void ndb_destroy(nd_buffer_t* b){
     void* rctx = b->release_ctx;
 
     if ((__atomic_load_n(&b->state, __ATOMIC_RELAXED) & ND_STATE_OWNS) && b->base != b->inl){
-        free(b->base);
+        ndb_data_free(b->base);
     }
     if (release != NULL){
         release(rctx);
@@ -414,7 +507,7 @@ static void ndb_destroy(nd_buffer_t* b){
     if (b->arena != NULL){
         ndb_arena_give(b);
     } else {
-        free(b);
+        ndb_heap_block_free(b);
     }
 
 }
@@ -452,12 +545,32 @@ static int ndb_retain(nd_buffer_t* b, uint64_t add){
 
 // *******************************************************************************************************
 // release / unexport transition (contracts 1.3): sub = 1, or 1 + (1 << 32). Destroys at refs 0.
+//
+// Last reference (W5): when an acquire load finds refs == 1, the caller's reference is the only one, and
+// the block is destroyed without the read-modify-write. This is safe because (a) every other holder
+// of the block holds a counted reference (retain, export, view, the layout lock and growth all need
+// one), so with refs == 1 no other thread can retain, export, lock or release this block, and a
+// concurrent use of the caller's own reference is a data race the RMW would not make safe either;
+// (b) the acquire load reads the value written by the last releasing RMW of any other thread (or a
+// later one of its release sequence), whose release ordering then makes that thread's accesses to the
+// data and the zone happen before the destruction, the same ordering the ACQ_REL decrement gives; and
+// (c) nothing reads the state word after the destruction, so leaving it unchanged is unobservable
+// (the exports count it would have dropped belongs to the caller's own reference). Shared and exported
+// blocks with other holders keep the RMW.
 static void ndb_unref(nd_buffer_t* b, uint64_t sub){
 
     uint64_t n;
+    uint64_t s = __atomic_load_n(&b->state, __ATOMIC_ACQUIRE);
 
 #ifdef OTI_ND_DEBUG
-    uint64_t s = __atomic_load_n(&b->state, __ATOMIC_RELAXED);
+    assert((s & ND_STATE_REFS_MASK) > 0);
+    assert(!(sub >> ND_STATE_EXPORTS_SHIFT) || (s & ND_STATE_EXPORTS_MASK) != 0);
+#endif
+    if ((s & ND_STATE_REFS_MASK) == 1){
+        ndb_destroy(b);
+        return;
+    }
+#ifdef OTI_ND_DEBUG
     do {
         assert((s & ND_STATE_REFS_MASK) > 0);
         assert(!(sub >> ND_STATE_EXPORTS_SHIFT) || (s & ND_STATE_EXPORTS_MASK) != 0);
@@ -546,9 +659,156 @@ static int ndb_strides_compact(int32_t ndim, const int64_t* shape, const int64_t
 
 
 // *******************************************************************************************************
+// The byte cap of the fast path in a context without budgets, for a heap (scratch 0) or a scratch array
+// (scratch 1). A NULL context checks an allocation against the default's max_alloc_bytes and a scratch
+// array also against its max_temp_bytes; a user context whose two budgets are 0 checks both against the
+// default's max_alloc_bytes (oti_ctx_check_alloc(), oti_ctx_check_temp()). The cap returned is never
+// above any of these, so a request under it passes every budget check of the general path; a request
+// above it takes the general path, which decides. The default context is read-only after creation: each
+// cap is computed once and cached (a benign race: every thread computes the same value).
+static int64_t ndb_fast_cap(int scratch){
+
+    static int64_t cached[2] = {0, 0};    // 0: not computed yet
+    const oti_ctx* d;
+    int64_t v = __atomic_load_n(&cached[scratch], __ATOMIC_RELAXED);
+
+    if (v == 0){
+        d = oti_ctx_default();
+        v = d->max_alloc_bytes;
+        if (scratch && d->max_temp_bytes < v){
+            v = d->max_temp_bytes;
+        }
+        if (v <= 0){
+            v = -1;    // never (the default's budgets are positive): all requests take the general path
+        }
+        __atomic_store_n(&cached[scratch], v, __ATOMIC_RELAXED);
+    }
+
+    return v;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// Return value of ndb_alloc_fast() for a request it does not take (a positive value: no status).
+#define NDB_SLOW 1
+
+
+// *******************************************************************************************************
+// Fast path of ndb_alloc_core() (W5) for the common request: F64, C or F layout (no given strides),
+// valid flags and zone size, a context without budgets (NULL, or a user context whose two budgets are
+// 0) and data within ndb_fast_cap(). Small data shares the control block's allocation; above
+// NDB_INLINE_MAX bytes the data is a second allocation (ndb_block_new() decides, as for the general
+// path). One pass over the shape computes the element count with checked products, the strides and the
+// number of extents above 1; the flags follow from that count (a fresh C or F array is contiguous in the
+// other order too iff it is empty or has at most one extent above 1: what nd_update_flags() finds); one
+// comparison with the cap is the budget decision; the block comes from ndb_block_new() (the same
+// failure-injection events as the general path: one, plus one for heap data above NDB_INLINE_MAX
+// bytes). A product that overflows, a negative extent or a size above the cap is left to the general
+// path, which returns its own status for it. Returns NDB_SLOW, with nothing done but shape / strides
+// entries of res written, when the request is not one of these (the general path then rebuilds res);
+// otherwise the status of the general path for the same request.
+static inline int ndb_alloc_fast(oti_ctx* ctx, int32_t dtype, int32_t ndim, const int64_t* shape,
+                                 int32_t layout, int32_t alloc_flags, int64_t extra_bytes,
+                                 void** extra, ndarr_t* res){
+
+    int64_t nz = 1, e, nbytes;
+    int32_t k, nbig = 0, empty = 0, scratch = (alloc_flags & ND_ALLOC_SCRATCH) != 0;
+    nd_buffer_t* b;
+
+    if (res == NULL || dtype != OTI_F64 || ndim < 0 || ndim > OTI_ND_MAXDIM ||
+        (ndim > 0 && shape == NULL) || (layout != ND_LAYOUT_C && layout != ND_LAYOUT_F) ||
+        (alloc_flags & ~(ND_ALLOC_ZERO | ND_ALLOC_GROWABLE | ND_ALLOC_SCRATCH)) != 0 ||
+        extra_bytes < 0 || extra_bytes > ND_EXTRA_MAX_BYTES ||
+        (ctx != NULL && (ctx->max_alloc_bytes != 0 || ctx->max_temp_bytes != 0))){
+        return NDB_SLOW;
+    }
+    NDB_ASSERT_RECV(res);
+
+    // Strides as ndb_contig_strides() (extents of 0 skipped in the running product).
+    if (layout == ND_LAYOUT_F){
+        for (k = 0; k < ndim; k++){
+            e = shape[k];
+            if (e < 0){
+                return NDB_SLOW;
+            }
+            res->shape[k] = e;
+            res->strides[k] = nz;
+            if (e > 1){
+                nbig++;
+                if (oti_ckd_mul_i64(nz, e, &nz)){
+                    return NDB_SLOW;
+                }
+            }
+            empty |= (e == 0);
+        }
+    } else {
+        for (k = ndim - 1; k >= 0; k--){
+            e = shape[k];
+            if (e < 0){
+                return NDB_SLOW;
+            }
+            res->shape[k] = e;
+            res->strides[k] = nz;
+            if (e > 1){
+                nbig++;
+                if (oti_ckd_mul_i64(nz, e, &nz)){
+                    return NDB_SLOW;
+                }
+            }
+            empty |= (e == 0);
+        }
+    }
+    // Bytes as ndb_alloc_core(): the product of the nonzero extents, checked even when an extent is 0;
+    // an empty array still holds one element.
+    if (oti_ckd_mul_i64(nz, (int64_t)sizeof(double), &nbytes)){
+        return NDB_SLOW;
+    }
+    if (empty){
+        nbytes = (int64_t)sizeof(double);
+    }
+    if (nbytes > ndb_fast_cap(scratch)){
+        return NDB_SLOW;
+    }
+    if (ndim == 0){
+        res->shape[0] = 0;    // as nd_init_empty(): entries at index >= ndim are never read
+        res->strides[0] = 1;
+    }
+
+    b = ndb_block_new(nbytes, extra_bytes, scratch);
+    if (b == NULL){
+        if (extra != NULL){
+            *extra = NULL;
+        }
+        nd_init_empty(res);
+        return OTI_ERR_MEMORY;
+    }
+    if (alloc_flags & ND_ALLOC_ZERO){
+        memset(b->base, 0, (size_t)nbytes);
+    }
+    if (extra != NULL){
+        *extra = b->extra;
+    }
+    res->data = b->base;
+    res->ndim = ndim;
+    res->dtype = OTI_F64;
+    res->flags = ND_WRITEABLE | ND_RETAINED |
+                 ((empty || nbig <= 1) ? (ND_C_CONTIG | ND_F_CONTIG) :
+                  (layout == ND_LAYOUT_C) ? ND_C_CONTIG : ND_F_CONTIG);
+    res->reserved = 0;
+    res->buf = b;
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // The allocator of nd_alloc() (given == NULL: C or F layout), nd_alloc_strided() (given strides,
 // checked compact) and nd_alloc_extra(), without last-error recording. Every library buffer is OWNS |
-// GROWABLE (S25). On failure res is empty, *extra NULL and nothing remains allocated.
+// GROWABLE (S25). On failure res is empty, *extra NULL and nothing remains allocated. Contiguous F64
+// requests in a context without budgets take ndb_alloc_fast().
 static int ndb_alloc_core(oti_ctx* ctx, int32_t dtype, int32_t ndim, const int64_t* shape,
                           const int64_t* given, int32_t layout, int32_t alloc_flags,
                           int64_t extra_bytes, void** extra, ndarr_t* res){
@@ -560,6 +820,12 @@ static int ndb_alloc_core(oti_ctx* ctx, int32_t dtype, int32_t ndim, const int64
     int32_t k;
     int st;
 
+    if (given == NULL){
+        st = ndb_alloc_fast(ctx, dtype, ndim, shape, layout, alloc_flags, extra_bytes, extra, res);
+        if (st != NDB_SLOW){
+            return st;
+        }
+    }
     if (extra != NULL){
         *extra = NULL;
     }
@@ -734,6 +1000,7 @@ static int ndb_wrap(const ndarr_t* desc, const void* span_lo, int64_t span_nbyte
     b->extra = NULL;
     b->extra_bytes = 0;
     b->arena = NULL;
+    b->ar_prev = 0;    // ndb_heap_block_free(): malloc()'s own pointer
     b->state = 1u | ((desc->flags & ND_WRITEABLE) ? ND_STATE_WRITEABLE : 0);
 
     res->data = desc->data;
@@ -821,7 +1088,7 @@ void nd_init_empty(ndarr_t* a){
 int nd_alloc(oti_ctx* ctx, int32_t dtype, int32_t ndim, const int64_t* shape, int32_t layout,
              int32_t alloc_flags, ndarr_t* res){
 
-    int st = oti_ctx_check(ctx);
+    int st = (ctx == NULL) ? OTI_OK : oti_ctx_check(ctx);    // NULL: the default, always valid
 
     if (st != OTI_OK){
         if (res != NULL){
@@ -870,7 +1137,7 @@ int nd_alloc_extra(oti_ctx* ctx, int32_t dtype, int32_t ndim, const int64_t* sha
                    const int64_t* strides, int32_t layout, int32_t alloc_flags, int64_t extra_bytes,
                    void** extra, ndarr_t* res){
 
-    int st = oti_ctx_check(ctx);
+    int st = (ctx == NULL) ? OTI_OK : oti_ctx_check(ctx);    // NULL: the default, always valid
 
     if (st != OTI_OK){
         if (extra != NULL){
@@ -1204,7 +1471,7 @@ static int ndb_grow_held(oti_ctx* ctx, ndarr_t* root, int64_t nbytes, int64_t ke
     if (st != OTI_OK){
         return st;
     }
-    new_base = (char*)ndb_aligned_alloc((size_t)nbytes);
+    new_base = ndb_data_alloc((size_t)nbytes);
     if (new_base == NULL){
         return OTI_ERR_MEMORY;
     }
@@ -1225,7 +1492,7 @@ static int ndb_grow_held(oti_ctx* ctx, ndarr_t* root, int64_t nbytes, int64_t ke
     b->base = new_base;
     b->nbytes = nbytes;
     if ((void*)old_base != b->inl){
-        free(old_base);
+        ndb_data_free(old_base);
     }
 
     return OTI_OK;

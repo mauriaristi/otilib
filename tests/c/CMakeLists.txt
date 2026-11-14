@@ -57,7 +57,7 @@ endforeach()
 #   io     save/read;  gauss  feoarr_t;            csr    lilo_t / csro_t;
 #   review edge cases found in review.
 # A test whose source is not written yet is skipped, so the tree always configures.
-foreach(dn_test scalar soa linalg aos utils io gauss csr review)
+foreach(dn_test scalar soa linalg aos utils io gauss csr review 7c)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_dense_${dn_test}.c")
         add_executable(test_c_dense_${dn_test} test_dense_${dn_test}.c)
         target_link_libraries(test_c_dense_${dn_test} oti oticwrap ${LINK_TARGET_OMP_C})

@@ -44,7 +44,7 @@ def lu_factor(omat A, out=None):
 
     if out is not None:
 
-        copy = oarr_init()
+        oarr_init_empty(&copy)
         _soa_ok("lu_factor", oarr_copy_to(&factor.factor.A, &copy), &copy)
         _assign_out(out, omat.wrap(copy))
 
@@ -117,10 +117,10 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
 
     Parameters
     ----------
-    K_in : omat or arro or csr_matrix
-        Square coefficient matrix.
-    b_in : omat or arro
-        Right-hand-side columns.
+    K_in : omat or arro or csr_matrix or omatfe
+        Square coefficient matrix, or a stack (..., n, n) of them (``omat``).
+    b_in : omat or arro or omatfe
+        Right-hand side: one vector (n,), or columns (..., n, m) whose batch axes broadcast.
     out : omat or arro, optional
         Holder for the solution.
     solver : str
@@ -156,6 +156,13 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
     if isinstance(K_in, csr_matrix):
 
         return _csr_solve(K_in, b_in, out, solver, solver_args)
+
+    # end if
+
+    # Gauss-point systems: the batched solve over the points (7c).
+    if isinstance(K_in, _dnfe) and isinstance(b_in, _dnfe):
+
+        return _fe_solve(K_in, b_in, out)
 
     # end if
 
@@ -246,7 +253,7 @@ def inv(arr, out=None):
     Parameters
     ----------
     arr : omat or arro
-        Square coefficient matrix.
+        Square coefficient matrix, or a stack (..., n, n) (each matrix inverted; 7c).
     out : omat or arro, optional
         Holder for the inverse.
 
@@ -274,10 +281,19 @@ def inv(arr, out=None):
     cdef arro_t aos_result
     cdef omat soa_matrix
     cdef arro aos_matrix
+    cdef int32_t nd
 
     if isinstance(arr, arro):
 
         aos_matrix = arr
+
+        # A stack goes through the SoA path (AoS linear algebra is computed in SoA anyway).
+        if arro_ndim(&aos_matrix.arr) > 2:
+
+            return _finish(_to_aos(inv(_to_soa(arr))), out)
+
+        # end if
+
         aos_result = arro_init()
 
         _square_check("inv", arro_ndim(&aos_matrix.arr), arro_nrows(&aos_matrix.arr),
@@ -295,9 +311,11 @@ def inv(arr, out=None):
     # end if
 
     soa_matrix = arr
+    nd = oarr_ndim(&soa_matrix.arr)
 
-    _square_check("inv", oarr_ndim(&soa_matrix.arr), oarr_nrows(&soa_matrix.arr),
-                  oarr_ncols(&soa_matrix.arr))
+    # A stack (..., n, n) is inverted matrix by matrix in C (7c).
+    _square_check("inv", nd, oarr_shape(&soa_matrix.arr, nd - 2) if nd >= 2 else 0,
+                  oarr_shape(&soa_matrix.arr, nd - 1) if nd >= 2 else 0)
 
     result = omat.__new__(omat)
     _soa_ok("inv", oarr_inv_to(&soa_matrix.arr, &result.arr, _dhl), &result.arr)
@@ -308,59 +326,130 @@ def inv(arr, out=None):
 
 
 # ********************************************************************************************************
-def det(arr, out=None):
+cdef int32_t _det_mode(object singular) except -1:
     """
-    Compute the dense determinant of a square matrix.
+    The C mode of ``det``'s ``singular=`` switch.
+
+    Parameters
+    ----------
+    singular : str
+        ``'error'`` (default) or ``'exact'``.
+
+    Returns
+    -------
+    int
+        OARR_DET_ERROR or OARR_DET_EXACT.
+
+    Raises
+    ------
+    ValueError
+        Any other value.
+    """
+
+    if singular == "error":
+
+        return OARR_DET_ERROR
+
+    # end if
+
+    if singular == "exact":
+
+        return OARR_DET_EXACT
+
+    # end if
+
+    raise ValueError("det: singular must be 'error' or 'exact', not {!r}".format(singular))
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def det(arr, out=None, singular="error"):
+    """
+    Compute the dense determinant of a square matrix or of every matrix of a stack.
+
+    A determinant is a polynomial in the entries (PLAN-ndarray.md "det semantics"): for n <= 3 it is
+    computed by division-free closed forms, so it is defined when the real part is singular
+    (``det(diag(e1, 1)) == e1``). For n >= 4, ``singular='error'`` (the default) factors the real part
+    (LU) and raises ``LinAlgError`` when it is exactly singular; a real part singular only up to rounding
+    is not detected (the result inherits its conditioning). ``singular='exact'`` runs Bird's
+    division-free algorithm at every n, whatever the real part.
 
     Parameters
     ----------
     arr : omat or arro
-        Square coefficient matrix.
-    out : otinum, optional
+        Square matrix, or a stack (..., n, n).
+    out : otinum or omat, optional
         Holder for the determinant.
+    singular : str
+        ``'error'`` (default) or ``'exact'``.
 
     Returns
     -------
-    otinum
-        Determinant (``out`` itself when it is given).
+    otinum or omat
+        Determinant (an ``omat`` of shape (...) for a stack; ``out`` itself when it is given).
 
     Raises
     ------
     TypeError
         If ``arr`` is not a dense array.
+    ValueError
+        If ``singular`` is neither ``'error'`` nor ``'exact'``.
     numpy.linalg.LinAlgError
-        If ``arr`` has fewer than two dimensions, the matrix is not square (both a ValueError, as
-        in NumPy) or the real part is singular.
+        If ``arr`` has fewer than two dimensions, the matrices are not square (both a ValueError, as
+        in NumPy) or, for n >= 4 with ``singular='error'``, a real part is singular.
     """
+
+    cdef int32_t mode = _det_mode(singular)
 
     if isinstance(arr, _dnfe):
 
-        return _fe_det(arr, out)
+        return _fe_det(arr, out, singular)
 
     # end if
 
     cdef otinum_t result = oti_init()
-    cdef omat soa_matrix
+    cdef omat soa_matrix, stacked
     cdef arro aos_matrix
+    cdef int32_t nd
     cdef int status
 
     if isinstance(arr, arro):
 
         aos_matrix = arr
+        nd = arro_ndim(&aos_matrix.arr)
 
-        _square_check("det", arro_ndim(&aos_matrix.arr), arro_nrows(&aos_matrix.arr),
-                      arro_ncols(&aos_matrix.arr))
+        # Stacks and the exact mode go through the SoA path (the same values: AoS linear algebra is
+        # computed in SoA).
+        if nd > 2 or mode != OARR_DET_ERROR:
+
+            return det(_to_soa(arr), out, singular)
+
+        # end if
+
+        _square_check("det", nd, arro_nrows(&aos_matrix.arr), arro_ncols(&aos_matrix.arr))
 
         status = arro_det_to(&aos_matrix.arr, &result, _dhl)
 
     elif isinstance(arr, omat):
 
         soa_matrix = arr
+        nd = oarr_ndim(&soa_matrix.arr)
 
-        _square_check("det", oarr_ndim(&soa_matrix.arr), oarr_nrows(&soa_matrix.arr),
-                      oarr_ncols(&soa_matrix.arr))
+        _square_check("det", nd, oarr_shape(&soa_matrix.arr, nd - 2) if nd >= 2 else 0,
+                      oarr_shape(&soa_matrix.arr, nd - 1) if nd >= 2 else 0)
 
-        status = oarr_det_to(&soa_matrix.arr, &result, _dhl)
+        # A stack (..., n, n): an omat of the batch shape, computed in C (7c).
+        if nd > 2:
+
+            stacked = omat.__new__(omat)
+            _soa_ok("det", oarr_det_nd_to(&soa_matrix.arr, mode, &stacked.arr, _dhl), &stacked.arr)
+            return _finish(stacked, out)
+
+        # end if
+
+        status = oarr_det_ex_to(&soa_matrix.arr, mode, &result, _dhl)
 
     else:
 

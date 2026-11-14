@@ -22,13 +22,10 @@ from libc.stdint cimport int64_t
 # oti_ctx_check_alloc (the context budget) is declared in pyoti/c_otilib/real_ndarray.pxi.
 
 
-_RANK_ERROR = "pyoti.semisparse arrays have at most 2 dimensions"
+# The texts come from the one message table (real/ndarray/messages.pxi, included by semisparse.pyx).
+_RANK_ERROR = _ndmsg("rank_limit", "pyoti.semisparse", 2)
 
-_GROWTH_ERROR = ("cannot grow an array with live block views or exports; size it first with "
-                 "A.reserve(bases=..., order=...) or create it with nbases= / bases= / order=")
-
-_BROADCAST_ERROR = ("broadcasting between shapes {} and {} is supported by pyoti.dense only; "
-                    "pyoti.semisparse broadcasts equal shapes and single elements")
+_GROWTH_ERROR = _ndmsg("grow_live", "bases=..., order=...")
 
 
 # ********************************************************************************************************
@@ -84,7 +81,7 @@ cdef tuple _creator_dims(object shape):
 
     if dims[1] < 0 or dims[2] < 0:
 
-        raise ValueError("negative dimensions are not allowed")
+        raise ValueError(_ndmsg("negative_dims"))
 
     # end if
 
@@ -368,7 +365,7 @@ cdef tuple _broadcast_shape(tuple left, tuple right):
 
     # end if
 
-    raise ValueError(_BROADCAST_ERROR.format(left, right))
+    raise ValueError(_ndbcast(left, right, "pyoti.semisparse"))
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -754,8 +751,7 @@ cdef int _warn_nrows(str name) except -1:
         Attribute name.
     """
 
-    _warnings.warn("{} is deprecated in pyoti 2.0; use shape".format(name), DeprecationWarning,
-                   stacklevel=3)
+    _warnings.warn(_ndmsg("deprecated_shape", name), DeprecationWarning, stacklevel=3)
     return 0
 
 # end function
@@ -818,8 +814,7 @@ cdef int _check_square(object value) except -1:
 
     if ndim < 2:
 
-        raise np.linalg.LinAlgError(
-            "%d-dimensional array given. Array must be at least two-dimensional" % ndim)
+        raise np.linalg.LinAlgError(_ndmsg("linalg_zero_d", ndim))
 
     # end if
 
@@ -827,7 +822,7 @@ cdef int _check_square(object value) except -1:
 
     if shape[0] != shape[1]:
 
-        raise np.linalg.LinAlgError("Last 2 dimensions of the array must be square")
+        raise np.linalg.LinAlgError(_ndmsg("linalg_square"))
 
     # end if
 

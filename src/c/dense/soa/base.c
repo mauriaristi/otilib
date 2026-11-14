@@ -158,6 +158,27 @@ static inline dnob_shape_t dnob_shape_of(const oarr_t* a){
 
 
 // *******************************************************************************************************
+// The element shape of an array in F order (dnob_shape_of() without its layout tests): for callers
+// that lay out their result in F order anyway.
+static inline dnob_shape_t dnob_shape_f(const oarr_t* a){
+
+    dnob_shape_t s;
+    int32_t d;
+
+    s.sdim   = a->blocks.ndim - 1;
+    s.layout = ND_LAYOUT_F;
+
+    for (d = 0; d < s.sdim; d++){
+        s.ext[d] = (uint64_t)a->blocks.shape[1 + d];
+    }
+
+    return s;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // Tells whether the element shape of an array is S.
 static inline int dnob_shape_is(const oarr_t* a, const dnob_shape_t* S){
 
@@ -378,6 +399,69 @@ static int dnob_nreals(bases_t k, ord_t trc, uint64_t size, size_t* p_n){
 
 
 // *******************************************************************************************************
+// The layout (k, trc) of element shape S in one pass: the block count into *p_nblocks, prod(S) into
+// *p_size and the reals of the buffer into *p_n, with every check of dnob_shape_size_s(), dnob_nreals()
+// and dnob_layout_ok() (DN_ERR_MEMORY when one fails; nothing is written then). The byte budget
+// (dnsm_budget()) only with `budget` set: an allocation through nd_alloc_extra() checks the same budget
+// of the default context itself, so a new buffer is not charged twice.
+static int dnob_layout_size(bases_t k, ord_t trc, const dnob_shape_t* S, int budget, uint64_t* p_nblocks,
+                            uint64_t* p_size, size_t* p_n){
+
+    ndir_t nimag;
+    uint64_t nblocks, nz = 1, lz;
+    int32_t d;
+    int empty = 0;
+
+    if (sshelp_ndir_total_checked(k, trc, &nimag) != SSHELP_OK || nimag >= (ndir_t)INT64_MAX){
+        return DN_ERR_MEMORY;
+    }
+
+    nblocks = 1 + (uint64_t)nimag;
+
+    if (nblocks > (uint64_t)INT64_MAX / sizeof(coeff_t)){
+        return DN_ERR_MEMORY;
+    }
+
+    // lz = nblocks * (product of the nonzero extents) bounds the element product nz (nblocks >= 1), so
+    // its byte bound covers both descriptors (S alone and (nblocks, *S)) and the buffer's byte count.
+    lz = nblocks;
+
+    for (d = 0; d < S->sdim; d++){
+
+        if (S->ext[d] > (uint64_t)INT64_MAX){
+            return DN_ERR_MEMORY;
+        }
+
+        if (S->ext[d] == 0){
+
+            empty = 1;
+            continue;
+
+        }
+
+        if (dnob_shape_size(lz, S->ext[d], &lz) != DN_OK || lz > (uint64_t)INT64_MAX / sizeof(coeff_t)){
+            return DN_ERR_MEMORY;
+        }
+
+        nz *= S->ext[d];
+
+    }
+
+    if (budget && !empty && dnsm_budget(lz) != DN_OK){
+        return DN_ERR_MEMORY;
+    }
+
+    *p_nblocks = nblocks;
+    *p_size    = empty ? 0 : nz;
+    *p_n       = empty ? 0 : (size_t)lz;
+
+    return DN_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // Number of direction blocks (the real one included) of the layout (k, trc).
 static inline uint64_t dnob_nblocks(bases_t k, ord_t trc){
 
@@ -568,7 +652,7 @@ static int dnob_relayout(oarr_t* arr, size_t grow, size_t keep, bases_t nact, or
 static int dnob_result_shape_s(oarr_t* res, bases_t nact, const dnob_shape_t* S, ord_t trc,
                                size_t* p_n){
 
-    uint64_t size;
+    uint64_t size, nblocks;
     size_t need, have;
     bases_t cap;
     dnob_shape_t Sr = *S;
@@ -601,8 +685,9 @@ static int dnob_result_shape_s(oarr_t* res, bases_t nact, const dnob_shape_t* S,
         return OTI_ERR_BUSY;
     }
 
-    if (dnob_shape_size_s(S, &size) != DN_OK || dnob_nreals(nact, trc, size, &need) != DN_OK
-        || dnob_layout_ok(dnob_nblocks(nact, trc), S) != DN_OK){
+    // One size pass; a new buffer's byte budget is checked by its allocator (nd_alloc_extra()), an
+    // owned one's here, before the layout transaction (so DN_ERR_MEMORY still precedes OTI_ERR_BUSY).
+    if (dnob_layout_size(nact, trc, S, oarr_owns(res), &nblocks, &size, &need) != DN_OK){
         return DN_ERR_MEMORY;
     }
 
@@ -641,7 +726,7 @@ static int dnob_result_shape_s(oarr_t* res, bases_t nact, const dnob_shape_t* S,
     }
 
     res->cap = cap;
-    dnob_set_layout(res, dnob_nblocks(nact, trc), &Sr);
+    dnob_set_layout(res, nblocks, &Sr);
 
     if (p_n != NULL){
         *p_n = need;
@@ -667,34 +752,29 @@ static int dnob_result_shape(oarr_t* res, bases_t nact, uint64_t nrows, uint64_t
 
 
 // *******************************************************************************************************
-// Sets the layout (nact, trc) of an owning array whose buffer already holds it (after oarr_reserve()),
-// keeping its element shape: a layout transaction without growth. cap is unchanged.
-static int dnob_set_nact_trc(oarr_t* arr, bases_t nact, ord_t trc){
+// Copies the fields of `src` that an array reads into `res` (the first ndim extents and strides only,
+// as the kernels do; nd_init_empty()), without releasing or resetting anything: the body of a move.
+static inline void dnob_take(const oarr_t* src, oarr_t* res){
 
-    dnob_shape_t S = dnob_shape_of(arr);
-    int status;
+    int32_t d;
 
-    if (oarr_nact(arr) == nact && oarr_trc_order(arr) == trc){
-        return DN_OK;
+    res->blocks.data     = src->blocks.data;
+    res->blocks.ndim     = src->blocks.ndim;
+    res->blocks.dtype    = src->blocks.dtype;
+    res->blocks.flags    = src->blocks.flags;
+    res->blocks.reserved = src->blocks.reserved;
+    res->blocks.buf      = src->blocks.buf;
+
+    for (d = 0; d < src->blocks.ndim; d++){
+
+        res->blocks.shape[d]   = src->blocks.shape[d];
+        res->blocks.strides[d] = src->blocks.strides[d];
+
     }
 
-    if (dnob_is_view(arr)){
-        return OTI_ERR_BUSY;
-    }
-
-    if (dnob_layout_ok(dnob_nblocks(nact, trc), &S) != DN_OK){
-        return DN_ERR_MEMORY;
-    }
-
-    status = dnob_relayout(arr, 0, 0, nact, trc);
-
-    if (status != DN_OK){
-        return status;
-    }
-
-    dnob_set_layout(arr, dnob_nblocks(nact, trc), &S);
-
-    return DN_OK;
+    res->meta  = src->meta;
+    res->cap   = src->cap;
+    res->flags = src->flags;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -722,8 +802,8 @@ static void dnob_move(oarr_t* src, oarr_t* res){
     gauss = (res->flags & OARR_GAUSS) && S.sdim == 3;
 
     oarr_free(res);
-    *res = *src;
-    *src = oarr_init();
+    dnob_take(src, res);
+    oarr_init_empty(src);
 
     if (res->blocks.ndim != 1 + S.sdim){
         dnob_set_layout(res, (uint64_t)res->blocks.shape[0], &S);
@@ -1016,12 +1096,12 @@ static int dnob_call_begin(dnob_call_t* c, int32_t n, const oarr_t* const* x, oa
 
     c->res      = res;
     c->redirect = 0;
-    c->out      = oarr_init();
+    oarr_init_empty(&c->out);
 
     for (i = 0; i < DNOB_MAX_IN; i++){
 
-        c->in[i]  = (i < n) ? x[i] : NULL;
-        c->tmp[i] = oarr_init();
+        c->in[i] = (i < n) ? x[i] : NULL;
+        oarr_init_empty(&c->tmp[i]);
 
     }
 
@@ -1035,8 +1115,7 @@ static int dnob_call_begin(dnob_call_t* c, int32_t n, const oarr_t* const* x, oa
             continue;
         }
 
-        Si        = bcast ? S : dnob_shape_of(x[i]);
-        Si.layout = ND_LAYOUT_F;
+        Si        = bcast ? S : dnob_shape_f(x[i]);
         status    = dnob_pack(x[i], &Si, &c->tmp[i]);
 
         if (status != DN_OK){
@@ -1144,20 +1223,19 @@ static int dnob_call_end(dnob_call_t* c, int status, oarr_t* res){
 // dnob_call_end() stores it back into `arr` (it must fit, contracts 7.3).
 static int dnob_call_inplace(dnob_call_t* c, oarr_t* arr){
 
-    dnob_shape_t S = dnob_shape_of(arr);
+    dnob_shape_t S = dnob_shape_f(arr);
     int32_t i;
 
     for (i = 0; i < DNOB_MAX_IN; i++){
 
-        c->in[i]  = NULL;
-        c->tmp[i] = oarr_init();
+        c->in[i] = NULL;
+        oarr_init_empty(&c->tmp[i]);
 
     }
 
-    c->out      = oarr_init();
+    oarr_init_empty(&c->out);
     c->res      = &c->out;
     c->redirect = 1;
-    S.layout    = ND_LAYOUT_F;
 
     return dnob_pack(arr, &S, &c->out);
 
@@ -1227,12 +1305,21 @@ oarr_t oarr_init(void){
 
     oarr_t arr;
 
-    dnob_empty_blocks(&arr.blocks, 2);
-    arr.meta  = NULL;
-    arr.cap   = 0;
-    arr.flags = 0;
+    oarr_init_empty(&arr);
 
     return arr;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+void oarr_init_empty(oarr_t* arr){
+
+    dnob_empty_blocks(&arr->blocks, 2);
+    arr->meta  = NULL;
+    arr->cap   = 0;
+    arr->flags = 0;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1779,7 +1866,8 @@ double oarr_density(const oarr_t* arr){
 
     if (!dnob_canon(arr)){
 
-        oarr_t t = oarr_init();
+        oarr_t t;
+        oarr_init_empty(&t);
         dnob_shape_t S = dnob_shape_of(arr);
         double d = 0.0;
 
@@ -1920,7 +2008,8 @@ arrso_t oarr_to_arrso(const oarr_t* arr, dhelpl_t dhl){
 
     if (!dnob_canon(arr)){
 
-        oarr_t t = oarr_init();
+        oarr_t t;
+        oarr_init_empty(&t);
         dnob_shape_t S = dnob_shape_of(arr);
         arrso_t r;
 
@@ -2498,8 +2587,9 @@ static void dnob_raise_act(oarr_t* a, ord_t act){
 
 // *******************************************************************************************************
 // Writes num into the element at offset `off` of `dst`, whose layout holds num's (the caller grew it):
-// the directions num lacks are zeroed, act_order is raised.
-static void dnob_put_elem(oarr_t* dst, int64_t off, const otinum_t* num){
+// the directions num lacks are zeroed. act_order is left alone (the meta is not written: safe from the
+// workers of a batched call, each on its own elements).
+static inline void dnob_put_num(oarr_t* dst, int64_t off, const otinum_t* num){
 
     bases_t kd = oarr_nact(dst);
     uint64_t b, nb = dnob_nblocks(kd, oarr_trc_order(dst));
@@ -2525,7 +2615,16 @@ static void dnob_put_elem(oarr_t* dst, int64_t off, const otinum_t* num){
 
     }
 
-    dnob_raise_act(dst, top);
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// dnob_put_num(), then act_order raised to the number's (both inlined: the assembly fast path).
+static inline void dnob_put_elem(oarr_t* dst, int64_t off, const otinum_t* num){
+
+    dnob_put_num(dst, off, num);
+    dnob_raise_act(dst, (num->act_order < num->trc_order) ? num->act_order : num->trc_order);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -2637,7 +2736,8 @@ int oarr_assign_to(const oarr_t* src, oarr_t* dst){
 
     bases_t ks, kd;
     ord_t ts, td, as, p;
-    oarr_t snap = oarr_init();
+    oarr_t snap;
+    oarr_init_empty(&snap);
     dnob_shape_t S;
     ndarr_t sd, dd;
     int status;
@@ -2741,7 +2841,8 @@ int oarr_assign_to(const oarr_t* src, oarr_t* dst){
 // src->blocks): one more reference on the buffer and on the meta. What `res` held is released.
 static int dnob_view_finish(const oarr_t* src, const ndarr_t* v, oarr_t* res){
 
-    oarr_t r = oarr_init();
+    oarr_t r;
+    oarr_init_empty(&r);
     int status = nd_view_retain(v, &r.blocks);
 
     if (status != OTI_OK){
@@ -3037,7 +3138,8 @@ int oarr_reshape_copy_to(const oarr_t* src, int32_t ndim, const int64_t* shape, 
 
     int64_t full[OTI_ND_MAXDIM];
     dnob_shape_t S, S2;
-    oarr_t r = oarr_init();
+    oarr_t r;
+    oarr_init_empty(&r);
     int32_t d;
     int status;
 
@@ -3082,7 +3184,9 @@ int oarr_index_get_to(const oarr_t* src, int32_t nidx, const nd_index_t* idx, oa
     nd_index_t items[DNOB_MAX_KEY + 2];
     int32_t perm[OTI_ND_MAXDIM], n, d, sdim;
     ndarr_t last, got;
-    oarr_t wrap = oarr_init(), r = oarr_init();
+    oarr_t wrap, r;
+    oarr_init_empty(&wrap);
+    oarr_init_empty(&r);
     dnob_shape_t S;
     int status;
 
@@ -3162,7 +3266,8 @@ static int dnob_key_advanced(int32_t nidx, const nd_index_t* idx){
 int oarr_index_set(oarr_t* dst, int32_t nidx, const nd_index_t* idx, const oarr_t* src){
 
     nd_index_t items[DNOB_MAX_KEY + 2];
-    oarr_t T, V = oarr_init();
+    oarr_t T, V;
+    oarr_init_empty(&V);
     dnob_shape_t S;
     ndarr_t D, Vl;
     int32_t n, e, lead;
@@ -3325,7 +3430,7 @@ int oarr_from_oti_to(const otinum_t* num, oarr_t* res){
 // *******************************************************************************************************
 int oarr_index_set_o(oarr_t* dst, int32_t nidx, const nd_index_t* idx, const otinum_t* num){
 
-    oarr_t t = oarr_init();
+    oarr_t t;
     int64_t off;
     int is_elem, status;
 
@@ -3355,6 +3460,8 @@ int oarr_index_set_o(oarr_t* dst, int32_t nidx, const nd_index_t* idx, const oti
 
     }
 
+    // Any other key: the value as a 0-D array, assigned (the array is set up only on this path).
+    oarr_init_empty(&t);
     status = oarr_from_oti_to(num, &t);
 
     if (status == DN_OK){

@@ -393,7 +393,7 @@ cdef oarrss _csr_matmul(csr_matrix K, object other):
 
     if x._ndim == 0:
 
-        raise ValueError("matmul: an input operand does not have enough dimensions (0-D array)")
+        raise ValueError(_ndmsg("matmul_zero_d", 1))
 
     # end if
 

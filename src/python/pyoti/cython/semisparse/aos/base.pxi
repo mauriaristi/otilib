@@ -1205,7 +1205,7 @@ cdef class arrss:
 
         if left._ndim == 0 or right._ndim == 0:
 
-            raise ValueError("matmul: an input operand does not have enough dimensions (0-D array)")
+            raise ValueError(_ndmsg("matmul_zero_d", 0 if left._ndim == 0 else 1))
 
         # end if
 
@@ -1220,8 +1220,8 @@ cdef class arrss:
 
         if left.arr.ncols != right.arr.nrows:
 
-            raise ValueError("matmul: mismatch in the core dimension: shapes {} and {}".format(
-                self.shape, other.shape))
+            raise ValueError(_ndmsg("not_aligned", self.shape, other.shape, left.arr.ncols,
+                                    0 if self._ndim == 1 else 1, right.arr.nrows, 0))
 
         # end if
 

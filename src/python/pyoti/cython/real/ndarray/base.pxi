@@ -174,7 +174,7 @@ cdef int _nd_status(str operation, int status, const ndarr_t* subject = NULL) ex
 
     if status > 0:
 
-        raise np.linalg.LinAlgError("{}: LAPACK info = {}".format(operation, status))
+        raise np.linalg.LinAlgError(_ndmsg("linalg_singular"))
 
     # end if
 

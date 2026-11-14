@@ -19,12 +19,8 @@ import warnings as _warnings
 from cpython.long cimport PyLong_AsLongLongAndOverflow
 
 
-# The messages of a bad key or assignment value, the same texts as pyoti.real.key2d (sparse, semi-sparse,
-# dmat) and NumPy (W4 fix round 2, F9). A bad boolean mask or index array keeps NumPy's own text.
-_KEY_BOUNDS = "index {} is out of bounds for axis {} with size {}"
-_KEY_TOO_MANY = "too many indices for array: array is {}-dimensional, but {} were indexed"
-_KEY_ELLIPSIS = "an index can only have a single ellipsis ('...')"
-_ASSIGN_SHAPE = "slice assignment: could not broadcast input array from shape {} into shape {}"
+# The messages of a bad key or assignment value come from the one table of the four algebras
+# (real/ndarray/messages.pxi: NumPy's texts). A bad boolean mask or index array keeps NumPy's own text.
 
 # Saturation of an integer key component (C3): 2**62 is beyond every extent, so a huge slice bound or
 # step selects what NumPy's clipping selects and a huge index stays out of range.
@@ -68,7 +64,7 @@ cdef tuple _shape_of(object shape):
 
     if len(dims) > OTI_ND_MAXDIM - 1:
 
-        raise ValueError("dense arrays have at most {} dimensions".format(OTI_ND_MAXDIM - 1))
+        raise ValueError(_ndmsg("rank_limit", "pyoti.dense", OTI_ND_MAXDIM - 1))
 
     # end if
 
@@ -76,7 +72,7 @@ cdef tuple _shape_of(object shape):
 
         if x < 0:
 
-            raise ValueError("negative dimensions are not allowed")
+            raise ValueError(_ndmsg("negative_dims"))
 
         # end if
 
@@ -112,7 +108,7 @@ cdef object _deprecated_dim(tuple shape, int axis):
         For an array of more than two dimensions (use ``shape``).
     """
 
-    _warnings.warn("nrows / ncols are deprecated since pyoti 2.0.0; use shape", DeprecationWarning,
+    _warnings.warn(_ndmsg("deprecated_shape", "nrows" if axis == 0 else "ncols"), DeprecationWarning,
                    stacklevel=3)
 
     if len(shape) > 2:
@@ -243,7 +239,7 @@ cdef omat _soa_from_numpy(object data, ord_t order, int32_t layout=ND_LAYOUT_F):
 
     if ndim > OTI_ND_MAXDIM - 1:
 
-        raise ValueError("dense arrays have at most {} dimensions".format(OTI_ND_MAXDIM - 1))
+        raise ValueError(_ndmsg("rank_limit", "pyoti.dense", OTI_ND_MAXDIM - 1))
 
     # end if
 
@@ -534,13 +530,13 @@ cdef int _key_check(tuple shape, object key, bint arrays=True) except -1:
 
     if nell > 1:
 
-        raise IndexError(_KEY_ELLIPSIS)
+        raise IndexError(_ndmsg("ellipsis"))
 
     # end if
 
     if used > nd:
 
-        raise IndexError(_KEY_TOO_MANY.format(nd, used))
+        raise IndexError(_ndmsg("too_many", nd, used))
 
     # end if
 
@@ -568,7 +564,7 @@ cdef int _key_check(tuple shape, object key, bint arrays=True) except -1:
 
             if index < -shape[ax] or index >= shape[ax]:
 
-                raise IndexError(_KEY_BOUNDS.format(index, ax, shape[ax]))
+                raise IndexError(_ndmsg("index_oob", index, ax, shape[ax]))
 
             # end if
 
@@ -646,7 +642,7 @@ cdef int _assign_fail(tuple shape, object key, tuple vshape, int status) except 
     elif status == DN_ERR_SIZE or status == OTI_ERR_SHAPE:
 
         _key_check(shape, key)
-        raise ValueError(_ASSIGN_SHAPE.format(vshape, np.shape(_key_stand(shape)[key])))
+        raise ValueError(_ndmsg("assign_bcast", tuple(vshape), tuple(np.shape(_key_stand(shape)[key]))))
 
     # end if
 
@@ -841,7 +837,7 @@ cdef int32_t _parse_key(object key, nd_index_t* items, list holders, int* flags)
 
                     if item.step == 0:
 
-                        raise ValueError("slice step cannot be zero")
+                        raise ValueError(_ndmsg("step_zero"))
 
                     # end if
 
@@ -875,8 +871,7 @@ cdef int32_t _parse_key(object key, nd_index_t* items, list holders, int* flags)
 
             except TypeError:
 
-                raise IndexError("only integers, slices (`:`), ellipsis (`...`), numpy.newaxis (`None`) "
-                                 "and integer or boolean arrays are valid indices")
+                raise IndexError(_ndmsg("key_type_nd"))
 
             # end try
 
@@ -1089,7 +1084,7 @@ cdef int _soa_setitem(omat a, object key, object value) except -1:
 
     if not a.FLAGS & 1:
 
-        raise ValueError("this array is a view of another object and cannot be modified")
+        raise ValueError(_ndmsg("read_only"))
 
     # end if
 
@@ -1311,6 +1306,65 @@ def _soa_iter(omat a):
 
 
 # ********************************************************************************************************
+cdef int _reshape_check(omat a, tuple target) except -1:
+    """
+    Check a reshape target against the size of the array, with NumPy's messages (one -1 allowed).
+
+    Parameters
+    ----------
+    a : omat
+        Array.
+    target : tuple of int
+        New shape.
+
+    Returns
+    -------
+    int
+        0.
+    """
+
+    cdef int64_t known = 1
+    cdef int64_t size = oarr_size(&a.arr)
+    cdef int32_t unknown = 0
+    cdef object extent
+
+    for extent in target:
+
+        if extent == -1:
+
+            unknown += 1
+
+        elif extent < 0:
+
+            raise ValueError(_ndmsg("negative_dims"))
+
+        else:
+
+            known *= extent
+
+        # end if
+
+    # end for
+
+    if unknown > 1:
+
+        raise ValueError(_ndmsg("reshape_unknown"))
+
+    # end if
+
+    if (unknown == 1 and (known == 0 or size % known != 0)) or (unknown == 0 and known != size):
+
+        raise ValueError(_ndmsg("reshape_size", size, target))
+
+    # end if
+
+    return 0
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
 cdef omat _soa_reshape(omat a, object shape, object order):
     """
     ``A.reshape(shape)``: a view when the strides allow it, else a copy (contracts 11.4).
@@ -1350,9 +1404,11 @@ cdef omat _soa_reshape(omat a, object shape, object order):
 
     if ndim > OTI_ND_MAXDIM - 1:
 
-        raise ValueError("dense arrays have at most {} dimensions".format(OTI_ND_MAXDIM - 1))
+        raise ValueError(_ndmsg("rank_limit", "pyoti.dense", OTI_ND_MAXDIM - 1))
 
     # end if
+
+    _reshape_check(a, target)
 
     for d in range(ndim):
 
@@ -1412,119 +1468,6 @@ cdef int _soa_relabel(omat a, tuple shape) except -1:
 
 
 # ********************************************************************************************************
-cdef tuple _batch_index(tuple index, tuple shape):
-    """
-    The index of one batch item of an operand that broadcasts to the batch (NumPy rules).
-
-    Parameters
-    ----------
-    index : tuple of int
-        Index in the broadcast batch.
-    shape : tuple of int
-        The operand's batch shape.
-
-    Returns
-    -------
-    tuple of int
-        Index into the operand's batch axes (0 on its axes of extent 1).
-    """
-
-    cdef Py_ssize_t skip = len(index) - len(shape)
-
-    return tuple([0 if shape[d] == 1 else index[skip + d] for d in range(len(shape))])
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef omat _soa_batched(object fn, omat a, omat b, Py_ssize_t ka, Py_ssize_t kb, tuple tail):
-    """
-    Apply a 2-D product or solve over broadcast batch axes (an explicit loop over the batch).
-
-    Parameters
-    ----------
-    fn : callable
-        fn(a2d, b2d) -> omat of shape ``tail``.
-    a, b : omat
-        Operands with ``ka`` / ``kb`` trailing core axes.
-    ka, kb : int
-        Number of core axes of a and b.
-    tail : tuple of int
-        Shape of one result item.
-
-    Returns
-    -------
-    omat
-        Result of shape batch + tail.
-    """
-
-    cdef tuple abatch = a.shape[:a.ndim - ka]
-    cdef tuple bbatch = b.shape[:b.ndim - kb]
-    cdef tuple batch = tuple(np.broadcast_shapes(abatch, bbatch))
-    cdef list items = []
-    cdef bases_t k = 0
-    cdef ord_t trc = 0
-    cdef omat out, item
-
-    for index in np.ndindex(batch):
-
-        item = fn(a[_batch_index(index, abatch) + (Ellipsis,)],
-                  b[_batch_index(index, bbatch) + (Ellipsis,)])
-        k = max(k, oarr_nact(&item.arr))
-        trc = max(trc, oarr_trc_order(&item.arr))
-        items.append((index, item))
-
-    # end for
-
-    out = _soa_zeros_nd(batch + tail, k, trc)
-
-    for index, item in items:
-
-        out[index + (Ellipsis,)] = item
-
-    # end for
-
-    return out
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-def _soa_matmul2(omat a, omat b):
-    """
-    Product of two 2-D arrays (the C kernel).
-
-    Parameters
-    ----------
-    a, b : omat
-        Matrices with a.shape[1] == b.shape[0].
-
-    Returns
-    -------
-    omat
-        Product.
-    """
-
-    cdef omat result
-
-    if oarr_shape(&a.arr, 1) != oarr_shape(&b.arr, 0):
-
-        raise ValueError("matmul: mismatch in the contracted dimension ({} is different from {})".format(
-            oarr_shape(&a.arr, 1), oarr_shape(&b.arr, 0)))
-
-    # end if
-
-    result = omat.__new__(omat)
-    _soa_ok("matmul", oarr_matmul_OO_to(&a.arr, &b.arr, &result.arr, _dhl), &result.arr)
-    return result
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
 cdef object _soa_matmul(omat a, omat b, bint dot_rules):
     """
     ``a @ b`` with numpy.matmul's rules (contracts 11.3 I3): a 1-D left operand is a row, a 1-D right
@@ -1545,8 +1488,8 @@ cdef object _soa_matmul(omat a, omat b, bint dot_rules):
     """
 
     cdef int32_t na = oarr_ndim(&a.arr), nb = oarr_ndim(&b.arr)
-    cdef omat A, B, r
-    cdef tuple shape
+    cdef int64_t ka, kb
+    cdef omat r
 
     if na == 0 or nb == 0:
 
@@ -1556,7 +1499,7 @@ cdef object _soa_matmul(omat a, omat b, bint dot_rules):
 
         # end if
 
-        raise ValueError("matmul: an operand has no dimensions (use *)")
+        raise ValueError(_ndmsg("matmul_zero_d", 0 if na == 0 else 1))
 
     # end if
 
@@ -1566,79 +1509,36 @@ cdef object _soa_matmul(omat a, omat b, bint dot_rules):
 
     # end if
 
-    A = a[None, :] if na == 1 else a
-    B = b[:, None] if nb == 1 else b
+    # The inner extents of the promoted operands (a 1-D a is a row, a 1-D b a column), read in C.
+    ka = oarr_shape(&a.arr, na - 1)
+    kb = oarr_shape(&b.arr, 0 if nb == 1 else nb - 2)
 
-    if A.ndim == 2 and B.ndim == 2:
+    # The shapes the caller passed, not the promoted ones (NumPy's message).
+    if ka != kb:
 
-        r = _soa_matmul2(A, B)
-
-    else:
-
-        if A.shape[-1] != B.shape[-2]:
-
-            raise ValueError("matmul: mismatch in the contracted dimension")
-
-        # end if
-
-        r = _soa_batched(_soa_matmul2, A, B, 2, 2, (A.shape[-2], B.shape[-1]))
+        raise ValueError(_ndmsg("not_aligned", tuple(a.shape), tuple(b.shape), ka, na - 1, kb,
+                                0 if nb == 1 else nb - 2))
 
     # end if
 
+    # Batch axes broadcast as in NumPy (its error text), then one C call over the whole batch (7c).
+    if na > 2 or nb > 2:
+
+        np.broadcast_shapes(tuple(a.shape)[:-2] if na > 1 else (), tuple(b.shape)[:-2] if nb > 1 else ())
+
+    # end if
+
+    r = omat.__new__(omat)
+    _soa_ok("matmul", oarr_matmul_OO_to(&a.arr, &b.arr, &r.arr, _dhl), &r.arr)
+
+    # 1-D @ 1-D: the C result is 0-D; NumPy gives a scalar.
     if na == 1 and nb == 1:
 
-        return r[(0,) * r.ndim]
-
-    # end if
-
-    if na == 1:
-
-        shape = r.shape[:-2] + (r.shape[-1],)
-        _soa_relabel(r, shape)
-
-    elif nb == 1:
-
-        _soa_relabel(r, r.shape[:-1])
+        return r[()]
 
     # end if
 
     return r
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-def _soa_solve2(omat K, omat b):
-    """
-    Solve one square system with 2-D right-hand sides (the C solver).
-
-    Parameters
-    ----------
-    K : omat
-        Square matrix.
-    b : omat
-        Right-hand sides (n, k).
-
-    Returns
-    -------
-    omat
-        Solution (n, k).
-    """
-
-    cdef omat result
-
-    # Shapes read in C (no Python property reads per call).
-    if (oarr_ndim(&K.arr) != 2 or oarr_ndim(&b.arr) != 2 or oarr_shape(&K.arr, 0) != oarr_shape(&K.arr, 1)
-            or oarr_shape(&b.arr, 0) != oarr_shape(&K.arr, 0)):
-
-        raise ValueError("solve: matrix must be square and match the right-hand-side rows")
-
-    # end if
-
-    result = omat.__new__(omat)
-    _soa_ok("solve", oarr_solve_to(&K.arr, &b.arr, &result.arr, _dhl), &result.arr)
-    return result
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -1667,19 +1567,17 @@ cdef omat _soa_solve(omat K, omat b):
     cdef int32_t kd = oarr_ndim(&K.arr), bd = oarr_ndim(&b.arr)
     cdef bint vector = bd == 1
     cdef int64_t n
-    cdef oarr_t col
-    cdef omat B, r
-    cdef int status
+    cdef omat r
 
     if kd < 2 or oarr_shape(&K.arr, kd - 1) != oarr_shape(&K.arr, kd - 2):
 
-        raise ValueError("solve: the matrix must be square in its last two dimensions")
+        raise np.linalg.LinAlgError(_ndmsg("linalg_square"))
 
     # end if
 
     if bd == 0:
 
-        raise ValueError("solve: the right-hand side needs at least one dimension")
+        raise ValueError(_ndmsg("solve_zero_d"))
 
     # end if
 
@@ -1690,59 +1588,37 @@ cdef omat _soa_solve(omat K, omat b):
 
         if oarr_shape(&b.arr, 0) != n:
 
-            raise ValueError("solve: matrix must be square and match the right-hand-side rows")
+            raise ValueError(_ndmsg("not_aligned", tuple(K.shape), tuple(b.shape), n, kd - 1,
+                                    oarr_shape(&b.arr, 0), 0))
 
         # end if
 
+        # A 1-D b is one vector (NumPy 2): the C solve keeps its shape, so the result is (n,).
         r = omat.__new__(omat)
-
-        if not vector:
-
-            _soa_ok("solve", oarr_solve_to(&K.arr, &b.arr, &r.arr, _dhl), &r.arr)
-            return r
-
-        # end if
-
-        # A 1-D b through an n x 1 temporary matrix view of it (no reference taken; b canonical), the
-        # (n, 1) result relabelled (n,) in place. A strided 1-D view takes the general path below.
-        col = oarr_init()
-
-        if oarr_view_matrix(&b.arr, <uint64_t>n, 1, &col) == DN_OK:
-
-            status = oarr_solve_to(&K.arr, &col, &r.arr, _dhl)
-            oarr_free(&col)
-
-            if status == DN_OK:
-
-                status = oarr_reshape_root(&r.arr, 1, &n)
-
-            # end if
-
-            _soa_ok("solve", status, &r.arr)
-            return r
-
-        # end if
+        _soa_ok("solve", oarr_solve_to(&K.arr, &b.arr, &r.arr, _dhl), &r.arr)
+        return r
 
     # end if
 
-    B = b[:, None] if vector else b
+    # Stacks (7c): one C call, batched over whole matrices. The rows are checked here for NumPy's
+    # message, the batch axes by NumPy's own broadcast (its text) before the C call.
+    n = oarr_shape(&K.arr, kd - 1)
 
-    if K.ndim == 2 and B.ndim == 2:
+    if oarr_shape(&b.arr, 0 if vector else bd - 2) != n:
 
-        r = _soa_solve2(K, B)
-
-    else:
-
-        r = _soa_batched(_soa_solve2, K, B, 2, 2, (K.shape[-1], B.shape[-1]))
-
-    # end if
-
-    if vector:
-
-        _soa_relabel(r, r.shape[:-1])
+        raise ValueError(_ndmsg("not_aligned", tuple(K.shape), tuple(b.shape), n, kd - 1,
+                                oarr_shape(&b.arr, 0 if vector else bd - 2), 0 if vector else bd - 2))
 
     # end if
 
+    if not vector:
+
+        np.broadcast_shapes(tuple(K.shape)[:-2], tuple(b.shape)[:-2])
+
+    # end if
+
+    r = omat.__new__(omat)
+    _soa_ok("solve", oarr_solve_to(&K.arr, &b.arr, &r.arr, _dhl), &r.arr)
     return r
 
 # end function
@@ -1813,7 +1689,7 @@ cdef int64_t _aos_flat(arro a, object key) except -2:
 
         if i < 0 or i >= n:
 
-            raise IndexError(_KEY_BOUNDS.format(parts[d], d, n))
+            raise IndexError(_ndmsg("index_oob", parts[d], d, n))
 
         # end if
 
@@ -1897,6 +1773,123 @@ cdef object _aos_grid(arro a):
 # --------------------------------------------------------------------------------------------------------
 
 
+# A one-byte buffer under the stride-only index grid of _aos_positions() (its memory is never read).
+_AOS_FAKE = np.zeros(1, dtype=np.int8)
+
+
+# ********************************************************************************************************
+cdef bint _aos_basic(object key):
+    """
+    Tell whether a key is basic (integers, slices, ``None``, ``...``): no index arrays, masks or bools.
+
+    Parameters
+    ----------
+    key : object
+        Index key.
+
+    Returns
+    -------
+    bool
+        True for a basic key.
+    """
+
+    cdef tuple parts = key if type(key) is tuple else (key,)
+
+    for part in parts:
+
+        if part is None or part is Ellipsis or type(part) is slice or type(part) is int:
+
+            continue
+
+        # end if
+
+        if isinstance(part, np.integer):
+
+            continue
+
+        # end if
+
+        return False
+
+    # end for
+
+    return True
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef object _aos_positions(arro a, object key):
+    """
+    The flat (row-major) positions an index key selects in an AoS array, NumPy's rules and errors.
+
+    A basic key costs the size of its result (critic W4 finding 15): NumPy applies it to a stride-only
+    grid (a one-byte buffer with the array's row-major strides in positions, never read), and the
+    positions are the view's offset plus its strides. Other keys select from the full index grid.
+
+    Parameters
+    ----------
+    a : arro
+        Array.
+    key : object
+        Index key.
+
+    Returns
+    -------
+    numpy.ndarray or int
+        Positions in the result's shape, or one position for a scalar result.
+    """
+
+    cdef tuple shape = tuple(a.shape)
+    cdef tuple parts
+    cdef list strides = []
+    cdef int64_t step = 1, base
+    cdef int32_t d
+    cdef bint ellipsis
+
+    if not _aos_basic(key):
+
+        return _aos_grid(a)[key]
+
+    # end if
+
+    for d in range(len(shape) - 1, -1, -1):
+
+        strides.insert(0, step)
+        step *= shape[d]
+
+    # end for
+
+    parts = key if type(key) is tuple else (key,)
+    ellipsis = any(part is Ellipsis for part in parts)
+    grid = np.lib.stride_tricks.as_strided(_AOS_FAKE, shape=shape, strides=tuple(strides),
+                                           writeable=False)
+
+    # An Ellipsis keeps a full integer key a 0-d view (NumPy would give a scalar otherwise).
+    view = grid[key if ellipsis else parts + (Ellipsis,)]
+    base = view.__array_interface__["data"][0] - _AOS_FAKE.__array_interface__["data"][0]
+
+    if view.ndim == 0 and not ellipsis:
+
+        return base
+
+    # end if
+
+    positions = np.full((), base, dtype=np.int64)
+
+    for d in range(view.ndim):
+
+        positions = positions[..., None] + np.arange(view.shape[d], dtype=np.int64) * view.strides[d]
+
+    # end for
+
+    return positions
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
 # ********************************************************************************************************
 cdef object _aos_getitem(arro a, object key):
     """
@@ -1929,7 +1922,7 @@ cdef object _aos_getitem(arro a, object key):
 
     try:
 
-        positions = _aos_grid(a)[key]
+        positions = _aos_positions(a, key)
 
     except (TypeError, ValueError, OverflowError, IndexError) as error:
 
@@ -1982,7 +1975,7 @@ cdef int _aos_setitem(arro a, object key, object value) except -1:
 
     if not a.FLAGS & 1:
 
-        raise ValueError("this array is a view of another object and cannot be modified")
+        raise ValueError(_ndmsg("read_only"))
 
     # end if
 
@@ -2001,7 +1994,7 @@ cdef int _aos_setitem(arro a, object key, object value) except -1:
 
     try:
 
-        positions = np.asarray(_aos_grid(a)[key])
+        positions = np.asarray(_aos_positions(a, key))
 
     except (TypeError, ValueError, OverflowError, IndexError) as error:
 
@@ -2046,7 +2039,7 @@ cdef int _aos_setitem(arro a, object key, object value) except -1:
 
     except ValueError:
 
-        raise ValueError(_ASSIGN_SHAPE.format(source.shape, positions.shape))
+        raise ValueError(_ndmsg("assign_bcast", tuple(source.shape), tuple(positions.shape)))
 
     # end try
 

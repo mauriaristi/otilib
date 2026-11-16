@@ -549,6 +549,12 @@ cdef object _fe_store(object result, object out):
     """
     Move a result into a caller-provided output object (the out= argument of module functions).
 
+    An ``omat`` holder follows ``_soa_store_out`` (contracts 7.3, 11.5, 11.6 G1.3: the result's shape,
+    then in place when the holder is shared). A Gauss holder nobody shares takes the result whatever
+    its previous shape (unchanged from 1.x); one with live views or exports (``G.real``,
+    ``get_block``) is written in place, so the result must have its shape and points (else
+    ``ValueError``) and fit its layout (else ``BufferError``).
+
     Parameters
     ----------
     result : object
@@ -563,7 +569,6 @@ cdef object _fe_store(object result, object out):
     """
 
     cdef _dnfe gres, gout
-    cdef omat ares, aout
     cdef otinum sres, sout
 
     if out is None:
@@ -575,7 +580,7 @@ cdef object _fe_store(object result, object out):
     if isinstance(result, _dnfe) and isinstance(out, _dnfe):
 
         # An otife holder cannot take a matrix (nor an omatfe a scalar kind): the object would be
-        # corrupt. An omatfe holder takes an omatfe result whatever its previous shape.
+        # corrupt.
         if type(out) is not type(result):
 
             raise TypeError("out= has type {} but the result is {}".format(
@@ -585,27 +590,33 @@ cdef object _fe_store(object result, object out):
 
         gres = result
         gout = out
-        fearr_free(&gout.fe)
-        gout.fe = gres.fe
-        fearr_init_empty(&gres.fe)
 
-    elif isinstance(result, omat) and isinstance(out, omat):
+        if oarr_is_shared(&gout.fe.arr):
 
-        # Like semi-sparse, the holder takes the result whatever its previous shape.
-        ares = result
-        aout = out
+            # Its live exports keep seeing it: written in place, the same shape and points (shown as
+            # (nip, *shape)), the layout fitting.
+            if (fearr_nrows(&gout.fe) != fearr_nrows(&gres.fe)
+                    or fearr_ncols(&gout.fe) != fearr_ncols(&gres.fe)
+                    or fearr_nip(&gout.fe) != fearr_nip(&gres.fe)):
 
-        if not aout.FLAGS & 1:
+                raise ValueError(_ndmsg("out_shape", (fearr_nip(&gout.fe),) + tuple(out.shape),
+                                        (fearr_nip(&gres.fe),) + tuple(result.shape)))
 
-            raise ValueError("out is a view of another object and cannot receive a result")
+            # end if
+
+            _status("out", oarr_assign_to(&gres.fe.arr, &gout.fe.arr))
+
+        else:
+
+            fearr_free(&gout.fe)
+            gout.fe = gres.fe
+            fearr_init_empty(&gres.fe)
 
         # end if
 
-        # Freeing the holder's buffer would leave its live block views dangling.
-        _check_no_block_views(aout)
-        oarr_free(&aout.arr)
-        aout.arr = ares.arr
-        oarr_init_empty(&ares.arr)
+    elif isinstance(result, omat) and isinstance(out, omat):
+
+        _soa_store_out(<omat>out, <omat>result)
 
     elif isinstance(result, otinum) and isinstance(out, otinum):
 

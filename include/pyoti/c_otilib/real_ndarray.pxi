@@ -164,6 +164,9 @@ cdef extern from "oti/real/ndarray.h" nogil:
         ND_STATE_EXPORTS_SHIFT
         ND_ALLOC_ZERO
         ND_ALLOC_GROWABLE
+        ND_ALLOC_SCRATCH
+        ND_EXTRA_ALIGN
+        ND_EXTRA_MAX_BYTES
         ND_V_SPAN
         ND_V_OUTPUT
         ND_SHARE_NONE
@@ -184,6 +187,7 @@ cdef extern from "oti/real/ndarray.h" nogil:
     uint64_t ND_STATE_GROWABLE
     uint64_t ND_STATE_WRITEABLE
     uint64_t ND_STATE_GROWING
+    uint64_t ND_STATE_SCRATCH
 
     ctypedef struct nd_srctype_t:
         int32_t kind
@@ -208,6 +212,9 @@ cdef extern from "oti/real/ndarray.h" nogil:
                  int32_t alloc_flags, ndarr_t* res)
     int nd_alloc_strided(oti_ctx* ctx, int32_t dtype, int32_t ndim, const int64_t* shape,
                          const int64_t* strides, int32_t alloc_flags, ndarr_t* res)
+    int nd_alloc_extra(oti_ctx* ctx, int32_t dtype, int32_t ndim, const int64_t* shape,
+                       const int64_t* strides, int32_t layout, int32_t alloc_flags, int64_t extra_bytes,
+                       void** extra, ndarr_t* res)
     int nd_wrap(oti_ctx* ctx, const ndarr_t* desc, const void* span_lo, int64_t span_nbytes,
                 nd_release_fn release, void* release_ctx, ndarr_t* res)
     int nd_wrap_trusted(void* data, int32_t dtype, int32_t ndim, const int64_t* shape,
@@ -225,6 +232,9 @@ cdef extern from "oti/real/ndarray.h" nogil:
     int64_t nd_buffer_exports(const nd_buffer_t* buf)
     const void* nd_buffer_base(const nd_buffer_t* buf)
     int64_t nd_buffer_nbytes(const nd_buffer_t* buf)
+    void* nd_buffer_extra(const nd_buffer_t* buf)
+    int64_t nd_buffer_extra_bytes(const nd_buffer_t* buf)
+    int nd_scratch_release()
     int nd_buffer_lock_layout(nd_buffer_t* buf)
     void nd_buffer_unlock_layout(nd_buffer_t* buf)
     int nd_validate(const ndarr_t* a, const void* span_lo, const void* span_hi, int32_t vflags)

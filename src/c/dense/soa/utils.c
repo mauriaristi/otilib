@@ -694,6 +694,34 @@ int oarr_get_all_ims_to(const oarr_t* arr, bases_t nbasis, ord_t order, int deri
 
     DNOB_IN1(arr, NULL, oarr_get_all_ims_to(c_.in[0], nbasis, order, derivs, out));
 
+    // Ranks above 2: out is C-ordered (ndir, *S). Read through a C-order copy relabelled as a vector
+    // (its flat order is out's element order; a canonical array is column-major), as arro_from_oarr().
+    if (oarr_ndim(arr) > 2){
+
+        oarr_t t;
+        oarr_init_empty(&t);
+        dnob_shape_t S = dnob_shape_of(arr), V;
+        int st;
+
+        S.layout = ND_LAYOUT_C;
+        V.sdim   = 1;
+        V.layout = ND_LAYOUT_F;
+        V.ext[0] = oarr_size(arr);
+        st       = dnob_pack(arr, &S, &t);
+
+        if (st == DN_OK){
+
+            dnob_set_layout(&t, (uint64_t)t.blocks.shape[0], &V);
+            st = oarr_get_all_ims_to(&t, nbasis, order, derivs, out);
+
+        }
+
+        oarr_free(&t);
+
+        return st;
+
+    }
+
     bases_t k = oarr_nact(arr), kk = (oarr_nact(arr) < nbasis) ? oarr_nact(arr) : nbasis, u[256];
     uint64_t m = oarr_size(arr), nr = oarr_nrows(arr), nc = oarr_ncols(arr), bs, d0;
     ord_t top = (k == 0) ? 0 : dnou_top(arr), p;
@@ -798,6 +826,12 @@ bases_t oarr_order_max_base(ord_t p, const oarr_t* arr){
 // *******************************************************************************************************
 int oarr_get_order_im_array_to(ord_t p, const oarr_t* arr, ndir_t width, coeff_t* out){
 
+    // The side-by-side layout (nrows, ncols * width) is 2-D: rank 0 and 1 are their n x 1 matricization;
+    // a rank above 2 has no such layout (refused before anything is written).
+    if (arr != NULL && oarr_ndim(arr) > 2){
+        return OTI_ERR_SHAPE;
+    }
+
     DNOB_IN1(arr, NULL, oarr_get_order_im_array_to(p, c_.in[0], width, out));
 
     bases_t k = oarr_nact(arr);
@@ -845,6 +879,11 @@ int oarr_get_order_im_array_to(ord_t p, const oarr_t* arr, ndir_t width, coeff_t
 
 // *******************************************************************************************************
 int oarr_add_order_im_array(ord_t p, const coeff_t* vals, ndir_t width, oarr_t* arr){
+
+    // The layout of oarr_get_order_im_array_to(): a rank above 2 is refused, the array unchanged.
+    if (arr != NULL && oarr_ndim(arr) > 2){
+        return OTI_ERR_SHAPE;
+    }
 
     DNOB_INPLACE(arr, oarr_add_order_im_array(p, vals, width, c_.res));
 
@@ -898,12 +937,9 @@ int oarr_add_order_im_array(ord_t p, const coeff_t* vals, ndir_t width, oarr_t* 
 
     k = (gl[p - 1] > oarr_nact(arr)) ? gl[p - 1] : oarr_nact(arr);
 
-    // The sparse sum takes the larger truncation order; capacity for the new layout first.
-    status = oarr_reserve(arr, k, nr, nc, p);
-
-    if (status == DN_OK){
-        status = oarr_add_bases(k, arr);
-    }
+    // The sparse sum takes the larger truncation order. Grown in its own shape (a 1-D or 0-D array is
+    // not relabelled n x 1), the values kept and the new slots zero.
+    status = oarr_grow_layout(arr, k, p);
 
     if (status != DN_OK){
         return status;

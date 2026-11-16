@@ -175,6 +175,14 @@ static inline int dnok_all_zero(const coeff_t* x, uint64_t n){
 // the propagation of a non-finite B (0 * inf), does not depend on how the elements are chunked: the
 // result is that of one call over all elements (1.x at one thread) for every worker count. With anz
 // NULL the run itself is tested (oarr_kernel_mul_acc()).
+//
+// The zero-skip stays (decision 2026-11-14 (3)), with its IEEE consequence for non-finite values: an A
+// block that is all zero over the array (or the run) is skipped as a whole, so 0 * inf and 0 * NaN give
+// 0 there, never NaN (likewise a broadcast A coefficient that is 0). Whether a block is skipped depends
+// on the block's other elements and on which operand is A, so a non-finite coefficient beside a zero
+// block need not make the product NaN, and A * B and B * A can then differ (0 in one, NaN in the
+// other). Finite inputs are not affected (the skipped terms are exact zeros). Non-finite inputs are
+// outside the determinism rule (contracts 5.4).
 static void dnok_mul_acc(const coeff_t* A, int64_t sa, bases_t ka, int a_bcast, ord_t alo, ord_t ahi,
                          const coeff_t* B, int64_t sb, bases_t kb, ord_t blo, ord_t bhi, coeff_t* R,
                          int64_t sr, bases_t k, ord_t trc, int64_t n, const uint8_t* anz, dhelpl_t dhl){

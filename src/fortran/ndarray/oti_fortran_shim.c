@@ -57,6 +57,7 @@ typedef struct {
     double  v0, v1, v2;
     int64_t shape[OTI_FORTRAN_MAXRANK];
     ndarr_t in[2];
+    const void* base[2];   // base_addr of each input's descriptor (in[i].data is NULL when empty)
 } otif_req_t;
 
 OTI_ND_STATIC_ASSERT(sizeof(otif_req_t) <= 8 * OTIF_REQ_WORDS, "type(otif_req) is too small");
@@ -104,7 +105,7 @@ int oti_fortran_is_contiguous(const CFI_cdesc_t* d){
     int64_t expect;
     int k;
 
-    if (d == NULL || d->rank > OTI_FORTRAN_MAXRANK){
+    if (d == NULL || d->rank < 0 || d->rank > OTI_FORTRAN_MAXRANK){
         return OTI_ERR_ARGUMENT;
     }
     for (k = 0; k < d->rank; k++){
@@ -144,8 +145,8 @@ static int otif_check_header(const CFI_cdesc_t* d, int attr, const char* where){
         return otif_fail(OTI_ERR_DTYPE, where,
                          "not a real(c_double) descriptor (or a shim built for another vendor)");
     }
-    if (d->rank > OTI_FORTRAN_MAXRANK){
-        return otif_fail(OTI_ERR_SHAPE, where, "rank above 15");
+    if (d->rank < 0 || d->rank > OTI_FORTRAN_MAXRANK){
+        return otif_fail(OTI_ERR_SHAPE, where, "rank outside 0 .. 15");
     }
     if (d->attribute != CFI_attribute_other && d->attribute != CFI_attribute_allocatable &&
         d->attribute != CFI_attribute_pointer){
@@ -252,18 +253,44 @@ int oti_fortran_wrap(const CFI_cdesc_t* d, int32_t writeable, ndarr_t* out){
 
 
 // *******************************************************************************************************
-// Wraps one input of a request: an ordinary (attribute other) real(c_double) dummy, read-only.
-static int otif_input(const CFI_cdesc_t* d, ndarr_t* out, const char* where){
+// Wraps input i of a request into req->in[i]: an ordinary (attribute other) real(c_double) dummy,
+// read-only. Records the descriptor's base_addr in req->base[i] first (otif_req_reads).
+static int otif_input(const CFI_cdesc_t* d, otif_req_t* req, int32_t i, const char* where){
 
+    ndarr_t* out = &req->in[i];
     int st;
 
     nd_init_empty(out);
+    req->base[i] = (d != NULL) ? d->base_addr : NULL;
     st = otif_check_header(d, CFI_attribute_other, where);
     if (st != OTI_OK){
         return st;
     }
 
     return otif_wrap_desc(d, 0, 0, out, where);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Wraps the two operands of a request into in[0] and in[1]. b is wrapped even when a fails, so that
+// otif_req_reads() still sees it: a failing call keeps a result that aliases b (deliver). The status
+// and the recorded last error stay those of the first failure.
+static int otif_input2(const CFI_cdesc_t* a, const CFI_cdesc_t* b, otif_req_t* req, const char* where){
+
+    const char *ew = NULL, *em = NULL;
+    int st = otif_input(a, req, 0, where), est;
+
+    if (st == OTI_OK){
+        return otif_input(b, req, 1, where);
+    }
+    est = oti_ctx_last_error(NULL, &ew, &em);
+    if (otif_input(b, req, 1, where) != OTI_OK){
+        oti_ctx_set_error(NULL, est, ew, em);
+    }
+
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -310,10 +337,7 @@ int otif_prep_binary(otif_req_t* req, int32_t op, const CFI_cdesc_t* a, const CF
         return st;
     }
     req->code = op;
-    st = otif_input(a, &req->in[0], "otif_prep_binary");
-    if (st == OTI_OK){
-        st = otif_input(b, &req->in[1], "otif_prep_binary");
-    }
+    st = otif_input2(a, b, req, "otif_prep_binary");
 
     return otif_req_done(req, st);
 
@@ -331,7 +355,7 @@ int otif_prep_unary(otif_req_t* req, int32_t fn, const CFI_cdesc_t* a){
         return st;
     }
     req->code = fn;
-    st = otif_input(a, &req->in[0], "otif_prep_unary");
+    st = otif_input(a, req, 0, "otif_prep_unary");
 
     return otif_req_done(req, st);
 
@@ -352,7 +376,7 @@ int otif_prep_reduce(otif_req_t* req, int32_t op, const CFI_cdesc_t* a, int32_t 
     req->code = op;
     req->keepdims = keepdims != 0;
     req->ddof = ddof;
-    st = otif_input(a, &req->in[0], "otif_prep_reduce");
+    st = otif_input(a, req, 0, "otif_prep_reduce");
     if (st == OTI_OK && (dim < 0 || dim > req->in[0].ndim)){
         st = otif_fail(OTI_ERR_INDEX, "otif_prep_reduce", "dim outside 1 .. rank(array)");
     }
@@ -373,10 +397,7 @@ int otif_prep_matmul(otif_req_t* req, const CFI_cdesc_t* a, const CFI_cdesc_t* b
     if (st != OTI_OK){
         return st;
     }
-    st = otif_input(a, &req->in[0], "otif_prep_matmul");
-    if (st == OTI_OK){
-        st = otif_input(b, &req->in[1], "otif_prep_matmul");
-    }
+    st = otif_input2(a, b, req, "otif_prep_matmul");
 
     return otif_req_done(req, st);
 
@@ -393,10 +414,7 @@ int otif_prep_solve(otif_req_t* req, const CFI_cdesc_t* a, const CFI_cdesc_t* b)
     if (st != OTI_OK){
         return st;
     }
-    st = otif_input(a, &req->in[0], "otif_prep_solve");
-    if (st == OTI_OK){
-        st = otif_input(b, &req->in[1], "otif_prep_solve");
-    }
+    st = otif_input2(a, b, req, "otif_prep_solve");
 
     return otif_req_done(req, st);
 
@@ -416,7 +434,7 @@ int otif_prep_matrix(otif_req_t* req, int32_t kind, const CFI_cdesc_t* a){
     if (kind != 0 && kind != 1){
         return otif_req_done(req, otif_fail(OTI_ERR_ARGUMENT, "otif_prep_matrix", "unknown kind"));
     }
-    st = otif_input(a, &req->in[0], "otif_prep_matrix");
+    st = otif_input(a, req, 0, "otif_prep_matrix");
 
     return otif_req_done(req, st);
 
@@ -885,6 +903,54 @@ int otif_run_into(const otif_req_t* req, CFI_cdesc_t* out, int32_t nthreads){
     nd_release(&res);
 
     return otif_mirror_error(&ctx, st);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// 1 when the allocated result array r (a compact allocatable) shares memory with an operand of req,
+// or, when r is empty, is the same array as an operand (same base_addr); else 0 (also for an
+// unallocated r). The module's deliver uses it after a failing run: an r
+// that is also an operand (call nd_add(x, bad, x)) is left as it was instead of being deallocated.
+// Both operands are wrapped even when the first fails (otif_input2). A byte count that overflows
+// answers 1 (keep r).
+int otif_req_reads(const otif_req_t* req, const CFI_cdesc_t* r){
+
+    uintptr_t lo, hi, alo, ahi;
+    int64_t nbytes = (int64_t)sizeof(double), elo, ehi;
+    int32_t i, k;
+
+    if (req == NULL || r == NULL || r->base_addr == NULL || r->rank < 0 ||
+        r->rank > OTI_FORTRAN_MAXRANK){
+        return 0;
+    }
+    for (k = 0; k < r->rank; k++){
+        // An allocated empty r reads and is read by nothing: it is an operand only when it is the
+        // same array, i.e. an input descriptor has its base_addr.
+        if (r->dim[k].extent <= 0){
+            return r->base_addr == req->base[0] || r->base_addr == req->base[1];
+        }
+        if (otif_mul_overflows(nbytes, (int64_t)r->dim[k].extent, &nbytes)){
+            return 1;
+        }
+    }
+    lo = (uintptr_t)r->base_addr;
+    hi = lo + (uintptr_t)nbytes;
+    for (i = 0; i < 2; i++){
+        const ndarr_t* a = &req->in[i];
+        // nd_extent fails on an empty operand (no element is read).
+        if (nd_extent(a, &elo, &ehi) != OTI_OK){
+            continue;
+        }
+        alo = (uintptr_t)a->data + (uintptr_t)(elo * nd_itemsize(a->dtype));
+        ahi = (uintptr_t)a->data + (uintptr_t)((ehi + 1) * nd_itemsize(a->dtype));
+        if (alo < hi && lo < ahi){
+            return 1;
+        }
+    }
+
+    return 0;
 
 }
 // -------------------------------------------------------------------------------------------------------

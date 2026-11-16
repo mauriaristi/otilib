@@ -138,9 +138,9 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
     TypeError
         If the operands are not two arrays of the same dense layout.
     ValueError
-        If the matrix is not square or does not match the right-hand side.
+        If the right-hand side does not match the matrix.
     numpy.linalg.LinAlgError
-        If the real part of the matrix is singular.
+        If the matrix is not square (a ValueError, as in NumPy) or its real part is singular.
     """
 
     cdef arro_t aos_result
@@ -176,16 +176,33 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
 
         aos_matrix = K_in
         aos_rhs = b_in
-        aos_result = arro_init()
 
-        if arro_nrows(&aos_matrix.arr) != arro_ncols(&aos_matrix.arr) or (
-            arro_nrows(&aos_matrix.arr) != arro_nrows(&aos_rhs.arr)
-        ):
+        # Stacks go through the SoA path (as inv; AoS linear algebra is computed in SoA anyway).
+        if arro_ndim(&aos_matrix.arr) > 2 or arro_ndim(&aos_rhs.arr) > 2:
 
-            raise ValueError("solve: matrix must be square and match the right-hand-side rows")
+            return _to_aos(_soa_solve(_to_soa(K_in), _to_soa(b_in)))
 
         # end if
 
+        # The checks and exceptions of the SoA path (_soa_solve): LinAlgError for a matrix that is
+        # not 2-D and square, ValueError for the right-hand side.
+        _square_check("solve", arro_ndim(&aos_matrix.arr), arro_nrows(&aos_matrix.arr),
+                      arro_ncols(&aos_matrix.arr))
+
+        if arro_ndim(&aos_rhs.arr) == 0:
+
+            raise ValueError(_ndmsg("solve_zero_d"))
+
+        # end if
+
+        if arro_nrows(&aos_rhs.arr) != arro_nrows(&aos_matrix.arr):
+
+            raise ValueError(_ndmsg("not_aligned", tuple(K_in.shape), tuple(b_in.shape),
+                                    arro_nrows(&aos_matrix.arr), 1, arro_nrows(&aos_rhs.arr), 0))
+
+        # end if
+
+        aos_result = arro_init()
         _aos_ok("solve", arro_solve_to(&aos_matrix.arr, &aos_rhs.arr, &aos_result, _dhl),
                 &aos_result)
         return arro.wrap(aos_result)

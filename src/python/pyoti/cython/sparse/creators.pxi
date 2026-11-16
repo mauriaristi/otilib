@@ -31,6 +31,8 @@ cpdef e( object hum_dir, bases_t nbases = 0 , ord_t order = 0, uint64_t nip = 0)
 
   global dhl
 
+  _chk_order(order)
+
   cdef imdir_t indx_hd
   cdef ord_t order_hd, order_res
   cdef bases_t bases_hd
@@ -38,7 +40,7 @@ cpdef e( object hum_dir, bases_t nbases = 0 , ord_t order = 0, uint64_t nip = 0)
   cdef sotinum_t ores
   cdef sotife fres
   
-  [indx_hd, order_hd] = imdir(hum_dir)
+  [indx_hd, order_hd] = _chk_dir(imdir(hum_dir))
 
   order_res = max( order, order_hd )
 
@@ -90,6 +92,8 @@ cpdef zero( bases_t nbases = 0 , ord_t order = 0, uint64_t nip = 0):
 
   global dhl
 
+  _chk_order(order)
+
   cdef object     res
   cdef sotinum_t ores
   cdef sotife    fres
@@ -136,6 +140,8 @@ cpdef one( bases_t nbases = 0 , ord_t order = 0, uint64_t nip = 0):
   
 
   global dhl
+
+  _chk_order(order)
 
   cdef object     res
   cdef sotinum_t ores
@@ -187,6 +193,8 @@ cpdef number( coeff_t num, bases_t nbases = 0 , ord_t order = 0, uint64_t nip = 
 
   global dhl
 
+  _chk_order(order)
+
   cdef object     res
   cdef sotinum_t ores
   cdef sotife    fres
@@ -232,6 +240,8 @@ cpdef eye(uint64_t size, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
 
   """
   global dhl
+
+  _chk_order(order)
 
   cdef arrso_t   Ores
   cdef fearrso_t Fres
@@ -289,6 +299,8 @@ cpdef array( object arr, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
   """
   global dhl
 
+  _chk_order(order)
+
   cdef uint64_t ncols, nrows, i, j, k 
   cdef arrso_t   Oarr
   cdef fearrso_t Farr
@@ -297,12 +309,28 @@ cpdef array( object arr, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
   cdef object res
   cdef np.ndarray np_arr
 
-  tin = type(array)
+  tin = type(arr)
   
-  if (tin is matso) or (tin is matsofe):
+  if ((tin is matso and nip == 0 and order <= arr.order)
+      or (tin is matsofe and (nip == 0 or nip == arr.nip) and order <= arr.order)):
 
-    # check if neccesary
+    # A copy keeps the order and the nip of arr: any larger order= or another nip= (contracts 11.7)
+    # takes the generic path below.
     return arr.copy()
+
+  elif tin is matsofe and (nip == 0 or nip == arr.nip):
+
+    # A larger order= on a matsofe: a matsofe of that order (and the nip of arr) that receives arr.
+    Farr = fearrso_zeros_bases( arr.shape[0], arr.shape[1], arr.nip, nbases, max(order, arr.order), dhl)
+    res = matsofe.create(&Farr)
+    for i in range(arr.shape[0]):
+      for j in range(arr.shape[1]):
+        res[i,j] = arr[i,j]
+    return res
+
+  elif tin is matsofe:
+
+    raise ValueError(_ndmsg("array_nip", nip, arr.nip))
 
   else:
 
@@ -434,6 +462,8 @@ cpdef zeros( object shape_in, bases_t nbases = 0, ord_t order = 0, uint64_t nip 
 
   """
   global dhl
+
+  _chk_order(order)
   cdef uint64_t ncols, nrows
   cdef uint8_t kind
   cdef arrso_t Ores
@@ -465,6 +495,8 @@ cpdef ones( object shape_in, bases_t nbases = 0, ord_t order = 0, uint64_t nip =
 
   """
   global dhl
+
+  _chk_order(order)
   cdef uint64_t ncols, nrows
   cdef uint8_t kind
   cdef arrso_t Ores

@@ -460,8 +460,9 @@ int oarr_get_elem_to(const oarr_t* arr, int32_t n, const int64_t* index, otinum_
  * @param[in]     nact      Required active bases.
  * @param[in]     trc_order Required truncation order.
  *
- * @return DN_OK (also when nothing grows); OTI_ERR_BUSY for a view, or a root with live views or
- *         exports, when the layout would change; DN_ERR_INDEX; DN_ERR_MEMORY.
+ * @return DN_OK (also when nothing grows); OTI_ERR_READONLY for a read-only array and OTI_ERR_BUSY for
+ *         a view, or a root with live views or exports, when the layout would change; DN_ERR_INDEX;
+ *         DN_ERR_MEMORY.
  */
 int oarr_grow_layout(oarr_t* arr, bases_t nact, ord_t trc_order);
 

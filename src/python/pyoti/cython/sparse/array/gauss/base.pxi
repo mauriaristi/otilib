@@ -29,6 +29,7 @@ cdef class matsofe:
     cdef uint64_t i,j
     cdef ord_t ordi
 
+    _chk_order(order)
     #
     if (isinstance(shape, tuple)):
 
@@ -1612,7 +1613,7 @@ cdef class matsofe:
     cdef ord_t  order
     cdef fearrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fearrso_truncate_im( indx, order, &self.arr, dhl) 
 
@@ -1671,7 +1672,7 @@ cdef class matsofe:
     cdef ord_t  order
     cdef fearrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fearrso_extract_im( indx, order, &self.arr, dhl) 
 
@@ -1692,7 +1693,7 @@ cdef class matsofe:
     cdef ord_t  order
     cdef fearrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fearrso_extract_deriv( indx, order, &self.arr, dhl) 
 
@@ -1713,7 +1714,7 @@ cdef class matsofe:
     cdef ord_t  order
     cdef fearrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fearrso_get_im( indx, order, &self.arr, dhl) 
 
@@ -1738,7 +1739,7 @@ cdef class matsofe:
 
     # end if  
 
-    if (ip > self.nip or ip < 0 ):
+    if (ip >= self.nip or ip < 0 ):
 
       raise IndexError("Index out of bounds for ip ({0:d}) and nip ({1:d}).".format(ip,self.nip))
 
@@ -1788,7 +1789,7 @@ cdef class matsofe:
     cdef ord_t  order
     cdef fearrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fearrso_get_deriv( indx, order, &self.arr, dhl) 
 

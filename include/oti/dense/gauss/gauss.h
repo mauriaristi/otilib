@@ -21,6 +21,12 @@
 // A Gauss scalar (feotinum_t) is a 1 x 1 feoarr_t. Every function that can fail returns a status and
 // never exits: DN_OK, info > 0 from dgetrf when the real part of a point's matrix is singular, or a
 // DN_ERR_* code (< 0; DN_ERR_SIZE for incompatible shapes).
+//
+// The res of a `_to` function (contracts 3.4, 7.3, 11.6): a res nobody shares takes the result whatever
+// it held (its buffer is replaced, as in 1.x); a read-only res (ND_WRITEABLE clear) is OTI_ERR_READONLY;
+// a res with live views or exports (an nd_export() of its blocks, a Python .real) receives the values in
+// place when the result has its shape and fits its layout (nact, truncation order), else OTI_ERR_BUSY.
+// In every refusal res is unchanged. fearr_move() is an explicit move and replaces res in every case.
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     STRUCTURE     ---------------------------------------------
@@ -127,7 +133,8 @@ void fearr_move(feoarr_t* src, feoarr_t* res);
  * @param[in,out] res       Gauss array; its buffer is reused when large enough. Caller releases it
  *                          with fearr_free().
  *
- * @return DN_OK, DN_ERR_INDEX (trc above _MAXORDER_OTI), or DN_ERR_MEMORY.
+ * @return DN_OK, DN_ERR_INDEX (trc above _MAXORDER_OTI), or DN_ERR_MEMORY; a read-only or shared
+ *         @p res follows the `res` rule of the file notes (OTI_ERR_READONLY, in place or OTI_ERR_BUSY).
  */
 int fearr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, uint64_t nip, ord_t trc_order,
                    feoarr_t* res);
@@ -165,7 +172,8 @@ int fearr_copy_to(const feoarr_t* fe, feoarr_t* res);
  * @param[in]     trc_order Minimum truncation order.
  * @param[in,out] fe        Gauss array to grow.
  *
- * @return DN_OK, DN_ERR_INDEX (trc above _MAXORDER_OTI), or DN_ERR_MEMORY.
+ * @return DN_OK, DN_ERR_INDEX (trc above _MAXORDER_OTI), DN_ERR_MEMORY, OTI_ERR_READONLY (a growth of a
+ *         read-only array; a request it already satisfies is DN_OK) or OTI_ERR_BUSY (shared).
  */
 int fearr_grow(bases_t nact, ord_t trc_order, feoarr_t* fe);
 // -------------------------------------------------------------------------------------------------------
@@ -457,10 +465,13 @@ int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhel
 /**
  * @brief Determinant at every point, with the singular= rule of oarr_det_ex_to().
  *
- * Closed forms for n <= 3 (batched over the points; exact whatever the real part, both modes); for
- * n >= 4 the batched determinant over the points (oarr_det_nd_to(), no per-point copies): the LU path
- * with OARR_DET_ERROR (info > 0 for the first point, in order, whose real part is singular), Bird's
- * algorithm with OARR_DET_EXACT. n = 0 gives 1 at every point.
+ * Closed forms for n <= 3 (batched over the points; exact whatever the real part, both modes): with
+ * OARR_DET_ERROR a point whose real determinant is exactly 0 takes the LU's test, so an exactly singular
+ * real part (an exactly zero pivot) gives dgetrf's info > 0 and @p res untouched, and an underflowed
+ * determinant keeps its value; with OARR_DET_EXACT the value. For n >= 4 the batched determinant
+ * over the points (oarr_det_nd_to(), no per-point copies): the LU path with OARR_DET_ERROR (info > 0
+ * for the first point, in order, whose real part is singular), Bird's algorithm with OARR_DET_EXACT.
+ * n = 0 gives 1 at every point.
  *
  * @param[in]  fe       Gauss array n x n.
  * @param[in]  singular OARR_DET_ERROR or OARR_DET_EXACT.
@@ -478,7 +489,7 @@ int fearr_det_ex_to(const feoarr_t* fe, int32_t singular, feoarr_t* res, dhelpl_
  * @param[out] res Gauss scalar (may alias @p fe).
  * @param[in]  dhl Direction helper.
  *
- * @return Status (n > 3: singular real part of some point, or a size error).
+ * @return Status (info > 0: an exactly singular real part at some point; or a size error).
  */
 int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl);
 

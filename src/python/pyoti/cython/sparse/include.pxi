@@ -13,11 +13,12 @@ cimport cython                      #
 
 
 import scipy.sparse as sci_spr
+from scipy.linalg.lapack import dgetrf as _dgetrf
 
 
 from libc.stdlib cimport malloc,free      # import memory managment functions.
 from libc.stdlib cimport realloc          #    "              "
-from libc.string cimport memset, memcpy
+from libc.string cimport memset, memcpy, memcmp
 
 
 from pyoti.core import   number_types, dHelp, imdir, print_capabilities
@@ -50,3 +51,23 @@ cdef dHelp h = get_cython_dHelp()
 cdef dhelpl_t dhl = h.dhl
 
 # set_python_error_function(error_function)
+
+
+# The C stack tuples hold _MAXORDER_OTI + 1 orders: the limit of every order and direction order.
+cdef extern from "oti/comm.h":
+
+  cdef enum:
+    _MAXORDER_OTI
+
+
+cdef int _chk_order(object order) except -1:
+  # Raise ValueError when an order is outside 0.._MAXORDER_OTI.
+  if order < 0 or order > _MAXORDER_OTI:
+    raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
+  return 0
+
+
+cdef object _chk_dir(object pair):
+  # Check the order of a parsed direction (imdir result) and return the pair.
+  _chk_order(pair[1])
+  return pair

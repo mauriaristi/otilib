@@ -186,21 +186,20 @@ void nd_update_flags(ndarr_t* a){
         expect = 1;
         for (k = a->ndim - 1; k >= 0; k--){
             if (a->shape[k] != 1){
-                if (a->strides[k] != expect){
+                // A product that overflows int64 cannot be the stride of a later axis: not contiguous.
+                if (a->strides[k] != expect || oti_ckd_mul_i64(expect, a->shape[k], &expect)){
                     c = 0;
                     break;
                 }
-                expect *= a->shape[k];
             }
         }
         expect = 1;
         for (k = 0; k < a->ndim; k++){
             if (a->shape[k] != 1){
-                if (a->strides[k] != expect){
+                if (a->strides[k] != expect || oti_ckd_mul_i64(expect, a->shape[k], &expect)){
                     f = 0;
                     break;
                 }
-                expect *= a->shape[k];
             }
         }
     }
@@ -235,7 +234,7 @@ int nd_extent(const ndarr_t* a, int64_t* lo, int64_t* hi){
 // *******************************************************************************************************
 int nd_internal_overlap(const ndarr_t* a){
 
-    int64_t ext[OTI_ND_MAXDIM], str[OTI_ND_MAXDIM], span = 0;
+    int64_t ext[OTI_ND_MAXDIM], str[OTI_ND_MAXDIM], span = 0, d;
     int32_t k, j, n = 0;
 
     if (a == NULL || ndv_is_empty(a)){
@@ -243,7 +242,12 @@ int nd_internal_overlap(const ndarr_t* a){
     }
     for (k = 0; k < a->ndim; k++){
         if (a->shape[k] > 1){
-            int64_t s = a->strides[k] < 0 ? -a->strides[k] : a->strides[k];
+            int64_t s;
+            // |INT64_MIN| is not representable (and no well-formed array has it): not proven injective.
+            if (a->strides[k] == INT64_MIN){
+                return 1;
+            }
+            s = a->strides[k] < 0 ? -a->strides[k] : a->strides[k];
             if (s == 0){
                 return 1;
             }
@@ -261,7 +265,10 @@ int nd_internal_overlap(const ndarr_t* a){
         if (str[k] <= span){
             return 1;
         }
-        span += (ext[k] - 1) * str[k];
+        // A span that overflows int64 (only a malformed descriptor): not proven injective.
+        if (oti_ckd_mul_i64(ext[k] - 1, str[k], &d) || oti_ckd_add_i64(span, d, &span)){
+            return 1;
+        }
     }
 
     return 0;

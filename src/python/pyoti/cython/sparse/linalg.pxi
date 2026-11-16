@@ -462,6 +462,28 @@ cpdef dot(object lhs, object rhs, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, lhs, rhs, 0):
+    # The refusals of the disjoint path (a 0-d operand, the inner product of two 1-d operands), with
+    # the same text: two dmat go to real.dot ("matrix" / "matrices"), the rest to _dot_nd ("array").
+    if type(lhs) is dmat and type(rhs) is dmat:
+      if _lkind(lhs) == 2 or _lkind(rhs) == 2:
+        raise ValueError("out= is not supported for the product with a 0-d matrix")
+      # end if
+      if _lkind(lhs) == 1 and _lkind(rhs) == 1:
+        raise ValueError("out= is not supported for the inner product of two 1-d matrices")
+      # end if
+    elif type(lhs) is not matsofe and type(rhs) is not matsofe:
+      if _lkind(lhs) == 2 or _lkind(rhs) == 2:
+        raise ValueError("out= is not supported for the product with a 0-d array")
+      # end if
+      if _lkind(lhs) == 1 and _lkind(rhs) == 1:
+        raise ValueError("out= is not supported for the inner product of two 1-d arrays")
+      # end if
+    # end if
+    return _sp_store("dot", out, dot(lhs, rhs))
+  # end if
+
   if _lkind(lhs) == 0 and _lkind(rhs) == 0:
 
     return _dot2d(lhs, rhs, out)
@@ -777,6 +799,11 @@ cpdef transpose(object arr, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, arr, None, 0):
+    return _sp_store("transpose", out, transpose(arr))
+  # end if
+
   cdef matso      O, Ores
   cdef arrso_t   cOres
   cdef dmat       R, Rres
@@ -797,6 +824,8 @@ cpdef transpose(object arr, object out = None):
     if out is None:
       return arr.copy()
     # end if
+    # The result has the shape of arr: another shape of out is an error, not a broadcast.
+    _check_out_shape("transpose", out, shape)
     out.set(arr)
     return out
   # end if
@@ -896,6 +925,30 @@ cdef object _raise_linalg_status(str op, int status):
 
 
 #*****************************************************************************************************
+cdef int _sp_real_singular(arrso_t* a) except -1:
+  """
+  PURPOSE:  True when the real part of the n x n array a has an exactly zero pivot in its partial
+            pivoting LU factorization (the test LAPACK's dgetrf makes). The closed forms of det (n <= 3)
+            call it only when their real determinant is exactly 0, so that "exactly singular" means
+            the same at every n (one rule, as in dense).
+  """
+  #***************************************************************************************************
+
+  cdef uint64_t n = a.ncols
+  cdef uint64_t i
+
+  cdef np.ndarray m = np.empty(n*n)
+
+  for i in range(n*n):
+    m[i] = a.p_data[i].re
+  # end for
+
+  return _dgetrf(m.reshape(n, n))[2] > 0
+
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
 cpdef det(object arr, object out = None):
   """
   det(arr, out = None)
@@ -908,8 +961,9 @@ cpdef det(object arr, object out = None):
   :param arr: Square ``matso``, ``matsofe`` or ``dmat`` array.
   :param out: Optional result holder (``sotinum`` for ``matso``, ``sotife`` for ``matsofe``).
 
-  :raises numpy.linalg.LinAlgError: an OTI array larger than 3x3 whose real part is singular (known
-    limitation: the determinant exists but is not computed).
+  :raises numpy.linalg.LinAlgError: an OTI array whose real part is exactly singular (an exactly zero
+    pivot of the LU of the real part, at every n; for n <= 3 it is tested when the closed form's real
+    determinant is 0).
   """
   #***************************************************************************************************
 
@@ -921,6 +975,7 @@ cpdef det(object arr, object out = None):
   cdef sotife     fres
   cdef sotinum    ores
   cdef int       status
+  cdef uint64_t  i
 
   cdef object res
 
@@ -939,24 +994,31 @@ cpdef det(object arr, object out = None):
     
     F = arr
     if out is not None:
-      fres = out
-    else:
-      cfres = fesoti_createEmpty_bases( F.arr.nip, 0, 0, dhl)
-      fres = sotife.create(&cfres)
-    # end if 
+      fres = out   # the type check of out; the result is computed in a fresh holder (see below)
+    # end if
+    cfres = fesoti_createEmpty_bases( F.arr.nip, 0, 0, dhl)
+    fres = sotife.create(&cfres)
     status = fearrso_det_to( &F.arr, &fres.num, dhl)
+    if status == 0 and 1 <= F.arr.ncols <= 3:
+      # The closed forms: a real determinant of exactly 0 is singular only with an exactly zero pivot.
+      for i in range(F.arr.nip):
+        if fres.num.p_data[i].re == 0.0 and _sp_real_singular(&F.arr.p_data[i]):
+          status = 1
+          break
     res = fres
 
   elif tarr is matso:
     
     O = arr
     if out is not None:
-      ores = out
-    else:
-      cores = soti_init()
-      ores = sotinum.create(&cores)
-    # end if    
+      ores = out   # the type check of out; the result is computed in a fresh holder (see below)
+    # end if
+    cores = soti_init()
+    ores = sotinum.create(&cores)
     status = arrso_det_to( &O.arr, &ores.num, dhl)
+    if status == 0 and 1 <= O.arr.ncols <= 3 and ores.num.re == 0.0 and _sp_real_singular(&O.arr):
+      # The closed forms: a real determinant of exactly 0 is singular only with an exactly zero pivot.
+      status = 1
     res = ores
 
   elif tarr is dmat:
@@ -978,6 +1040,9 @@ cpdef det(object arr, object out = None):
   if out is None:
     return res
   # end if 
+
+  # A failing det leaves out as it was: it receives the result only once the status is known.
+  out.set(res)
 
   return out
 
@@ -1087,6 +1152,11 @@ cpdef inv(object arr, object out = None):
   :raises numpy.linalg.LinAlgError: the real part of the array is singular.
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, arr, None, 0):
+    return _sp_store("inv", out, inv(arr))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -1273,7 +1343,16 @@ cpdef solve(object K_in, matso b_in, matso out = None, solver = 'SuperLU', solve
     raise ValueError(_ndmsg("solve_zero_d"))
   # end if
 
+  # The result has the logical shape of the right-hand side (the message prints it as NumPy does).
+  _check_out_shape("solve", out, _array_shape(b_in))
+
   _check_matmul("solve", K_in, b_in, out)
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary (both solvers read b_in's
+  # imaginary orders after they have written the real solution).
+  if out is not None and _sp_overlap(out, K_in, b_in, 0):
+    return _sp_store("solve", out, solve(K_in, b_in, None, solver, solver_args))
+  # end if
 
   if out is None:
     res_flag = 0
@@ -1749,6 +1828,8 @@ cpdef get_order_im_array(ord_t ordi, matso tmp):
   cdef imdir_t maxidx = 0
   cdef uint64_t i,j,k
 
+  _chk_order(ordi)
+
   for i in range(tmp.size):    
     otmp = tmp.arr.p_data[i]
 
@@ -1815,6 +1896,8 @@ cpdef set_order_im_from_array(ord_t ordi, np.ndarray arr, matso tmp):
   cdef uint64_t i,j,k
   cdef sotinum_t ores
   cdef sotinum acc
+
+  _chk_order(ordi)
 
   nnz = arr.shape[1] // tmp.arr.ncols
 

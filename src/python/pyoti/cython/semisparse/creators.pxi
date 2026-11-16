@@ -70,7 +70,7 @@ cdef void _check_creation(object nbases, object order, object nip) except *:
     nbases : int
         Capacity hint of the sparse API; must be nonnegative.
     order : int
-        Truncation order, 0 to 255.
+        Truncation order, 0 to 150 (_MAXORDER_OTI).
     nip : int
         Number of integration points, nonnegative.
     """
@@ -81,9 +81,9 @@ cdef void _check_creation(object nbases, object order, object nip) except *:
 
     # end if
 
-    if order < 0 or order > 255:
+    if order < 0 or order > _MAXORDER_OTI:
 
-        raise ValueError("order must be between 0 and 255")
+        raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
     # end if
 
@@ -271,7 +271,7 @@ def zeros(shape_in, nbases=0, order=0, nip=0, bases=()):
         dims = <tuple>shape_in
 
         if type(dims[0]) is int and type(dims[1]) is int and (
-            dims[0] >= 0 and dims[1] >= 0 and 0 <= order <= 255 and nbases == 0
+            dims[0] >= 0 and dims[1] >= 0 and 0 <= order <= _MAXORDER_OTI and nbases == 0
         ):
 
             return oarrss.wrap(oarrss_zeros(NULL, 0, dims[0], dims[1], order))
@@ -441,7 +441,7 @@ def array(arr, nbases=0, order=0, nip=0):
 
     _check_creation(nbases, order, nip)
 
-    if nip == 0 and nbases >= 0 and 0 <= order <= 255:
+    if nip == 0 and nbases >= 0 and 0 <= order <= _MAXORDER_OTI:
 
         result = _array_from_lists(arr, order)
 

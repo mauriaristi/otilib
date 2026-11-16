@@ -299,6 +299,16 @@ cpdef dot(object lhs, object rhs, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, lhs, rhs, 0):
+    # The refusal of the disjoint path for a 0-d operand (the inner product is refused by _out_store).
+    if (tlhs is dmat and (<dmat>lhs)._lk == 2) or (trhs is dmat and (<dmat>rhs)._lk == 2):
+      raise ValueError("out= is not supported for the product with a 0-d matrix")
+    # end if
+    _out_store(out, dot(lhs, rhs))
+    return out
+  # end if
+
   # supported types:
   #    -  matso
   #    -  dmatfe
@@ -393,6 +403,12 @@ cpdef transpose(object arr, object out = None):
     res_flag = 0
 
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, arr, None, 0):
+    _out_store(out, transpose(arr))
+    return out
+  # end if
 
   # supported types:
   #    -  matso
@@ -651,6 +667,12 @@ cpdef inv(object arr, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, arr, None, 0):
+    _out_store(out, inv(arr))
+    return out
+  # end if
+
   # supported types:
   #    -  matso
   #    -  dmatfe
@@ -798,7 +820,9 @@ cdef solve_dense(dmat K_in, dmat b_in, dmat out = None, solver = 'SuperLU', solv
   # end if
 
   if res_flag:
-    Rres = out
+    # The result has the shape of the right-hand side: a holder of another shape is an error (it was
+    # broadcast into before).
+    Rres = _dmat_out_shape(out, b_in.shape)
     Rres._check_out()
   else:
     Rres = zeros(b_in.shape)
@@ -871,7 +895,7 @@ cdef solve_sparse(object K_in, dmat b_in, dmat out = None, solver = 'SuperLU', s
   # end if      
   
   if res_flag:
-    Rres = out
+    Rres = _dmat_out_shape(out, b_in.shape)
     Rres._check_out()
   else:
     Rres = zeros(b_in.shape)

@@ -415,6 +415,30 @@ static int dnaa_check_unshared(const arro_t* arr){
 
 
 // *******************************************************************************************************
+// Tells whether an array has exactly the element shape (ndim, shape).
+static int dnaa_has_shape(const arro_t* arr, int32_t ndim, const int64_t* shape){
+
+    int32_t d;
+
+    if (arr->elems.ndim != ndim){
+        return 0;
+    }
+
+    for (d = 0; d < ndim; d++){
+
+        if (arr->elems.shape[d] != shape[d]){
+            return 0;
+        }
+
+    }
+
+    return 1;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 arro_t arro_init(void){
 
     arro_t arr;
@@ -456,6 +480,11 @@ int arro_resize(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* arr){
     ndarr_t d;
     int status;
 
+    // Every AoS result is sized here (or in dnaa_resize_nd()): a read-only array is refused unchanged.
+    if (!(arr->elems.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
     if (nrows != 0 && size / nrows != ncols){
         return DN_ERR_MEMORY;
     }
@@ -466,8 +495,10 @@ int arro_resize(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* arr){
 
     old = owns ? arro_size(arr) : 0;
 
-    // The same shape: nothing changes.
-    if (nrows == arro_nrows(arr) && ncols == arro_ncols(arr) && (owns || size == 0)){
+    // The same shape: nothing changes. An array of another rank with the same matricization is not the
+    // same shape: it becomes the 2-D (nrows, ncols) array below (a relabel).
+    if (arro_ndim(arr) == 2 && nrows == arro_nrows(arr) && ncols == arro_ncols(arr)
+        && (owns || size == 0)){
         return DN_OK;
     }
 
@@ -546,6 +577,7 @@ int arro_reshape(int32_t ndim, const int64_t* shape, arro_t* arr){
 
     uint64_t size = 1;
     int32_t d;
+    int status;
 
     if (arr == NULL || ndim < 0 || ndim > OTI_ND_MAXDIM - 1 || (ndim > 0 && shape == NULL)){
         return DN_ERR_SIZE;
@@ -565,6 +597,17 @@ int arro_reshape(int32_t ndim, const int64_t* shape, arro_t* arr){
         return DN_ERR_SIZE;
     }
 
+    if (dnaa_has_shape(arr, ndim, shape)){
+        return DN_OK;
+    }
+
+    // A shape change is a layout change: refused while the store is shared (contracts 7.2).
+    status = dnaa_check_unshared(arr);
+
+    if (status != DN_OK){
+        return status;
+    }
+
     dnaa_set_shape(&arr->elems, ndim, shape);
 
     return DN_OK;
@@ -574,13 +617,33 @@ int arro_reshape(int32_t ndim, const int64_t* shape, arro_t* arr){
 
 
 // *******************************************************************************************************
-// The result of an elementwise function of arr1: res resized to arr1's size, then given arr1's shape.
-static int dnaa_resize_like(const arro_t* arr1, ord_t trc_order, arro_t* res){
+// res sized to the element shape (ndim, shape) for a result written element by element (a valid shape:
+// the caller has checked it). A res that already has exactly that shape is left as it is (a same-layout
+// write, allowed while exports live); otherwise arro_resize() to the matricization, then arro_reshape()
+// (both refuse while the store is shared). A read-only res is refused (OTI_ERR_READONLY).
+static int dnaa_resize_nd(int32_t ndim, const int64_t* shape, ord_t trc_order, arro_t* res){
 
-    int status = arro_resize(arro_nrows(arr1), arro_ncols(arr1), trc_order, res);
+    uint64_t nr = (ndim >= 1) ? (uint64_t)shape[0] : 1, nc = 1;
+    int32_t d;
+    int status;
 
-    if (status == DN_OK && arro_ndim(arr1) != 2){
-        dnaa_set_shape(&res->elems, arro_ndim(arr1), arr1->elems.shape);
+    if (!(res->elems.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
+    if (dnaa_has_shape(res, ndim, shape)
+        && ((res->elems.flags & ND_RETAINED) || arro_size(res) == 0)){
+        return DN_OK;
+    }
+
+    for (d = 1; d < ndim; d++){
+        nc *= (uint64_t)shape[d];
+    }
+
+    status = arro_resize(nr, nc, trc_order, res);
+
+    if (status == DN_OK && ndim != 2){
+        status = arro_reshape(ndim, shape, res);
     }
 
     return status;
@@ -590,15 +653,22 @@ static int dnaa_resize_like(const arro_t* arr1, ord_t trc_order, arro_t* res){
 
 
 // *******************************************************************************************************
-int arro_zeros_to(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* res){
+// The result of an elementwise function of arr1: res given arr1's shape (dnaa_resize_nd()).
+static int dnaa_resize_like(const arro_t* arr1, ord_t trc_order, arro_t* res){
+
+    return dnaa_resize_nd(arro_ndim(arr1), arr1->elems.shape, trc_order, res);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Every element of a sized res becomes a real zero of truncation order trc_order.
+static int dnaa_fill_zeros(ord_t trc_order, arro_t* res){
 
     uint64_t e, n;
     otinum_t* d;
-    int status = arro_resize(nrows, ncols, trc_order, res);
-
-    if (status != DN_OK){
-        return status;
-    }
+    int status;
 
     // Size and data read once: the loop calls a function the compiler cannot see through.
     n = arro_size(res);
@@ -615,6 +685,17 @@ int arro_zeros_to(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* res){
     } // end for
 
     return DN_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int arro_zeros_to(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* res){
+
+    int status = arro_resize(nrows, ncols, trc_order, res);
+
+    return (status == DN_OK) ? dnaa_fill_zeros(trc_order, res) : status;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -672,6 +753,10 @@ const otinum_t* arro_get_item_ptr(uint64_t i, uint64_t j, const arro_t* arr1){
 // *******************************************************************************************************
 int arro_set_item(const otinum_t* num, uint64_t i, uint64_t j, arro_t* arr1){
 
+    if (!(arr1->elems.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
     if (i >= arro_nrows(arr1) || j >= arro_ncols(arr1)){
         return DN_ERR_INDEX;
     }
@@ -684,6 +769,10 @@ int arro_set_item(const otinum_t* num, uint64_t i, uint64_t j, arro_t* arr1){
 
 // *******************************************************************************************************
 int arro_set_item_r(coeff_t val, uint64_t i, uint64_t j, arro_t* arr1){
+
+    if (!(arr1->elems.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
 
     if (i >= arro_nrows(arr1) || j >= arro_ncols(arr1)){
         return DN_ERR_INDEX;
@@ -760,7 +849,7 @@ arrso_t arro_to_arrso(const arro_t* arr1, dhelpl_t dhl){
 // *******************************************************************************************************
 int arro_zeros_nd_to(int32_t ndim, const int64_t* shape, ord_t trc_order, arro_t* res){
 
-    uint64_t nr = 1, nc = 1;
+    uint64_t nc = 1;
     int32_t d;
     int status;
 
@@ -768,25 +857,26 @@ int arro_zeros_nd_to(int32_t ndim, const int64_t* shape, ord_t trc_order, arro_t
         return DN_ERR_SIZE;
     }
 
+    // Valid extents, and a matricization (shape[0], prod(shape[1..])) that fits.
     for (d = 0; d < ndim; d++){
 
         if (shape[d] < 0){
             return DN_ERR_SIZE;
         }
 
-        if (d == 0){
-            nr = (uint64_t)shape[0];
-        } else if (shape[d] != 0 && nc > (uint64_t)INT64_MAX / (uint64_t)shape[d]){
+        if (d > 0 && shape[d] != 0 && nc > (uint64_t)INT64_MAX / (uint64_t)shape[d]){
             return DN_ERR_MEMORY;
-        } else {
+        }
+
+        if (d > 0){
             nc *= (uint64_t)shape[d];
         }
 
     }
 
-    status = arro_zeros_to(nr, nc, trc_order, res);
+    status = dnaa_resize_nd(ndim, shape, trc_order, res);
 
-    return (status == DN_OK) ? arro_reshape(ndim, shape, res) : status;
+    return (status == DN_OK) ? dnaa_fill_zeros(trc_order, res) : status;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -869,57 +959,14 @@ int arro_to_oarr(const arro_t* arr1, oarr_t* res){
 
 
 // *******************************************************************************************************
-int arro_from_oarr(const oarr_t* arr1, arro_t* res){
-
-    DNOB_IN1(arr1, NULL, arro_from_oarr(c_.in[0], res));
-
-    // Ranks above 2: read through a C-order copy relabelled as a vector (its flat order is the AoS
-    // row-major order; a canonical array is column-major), then given the shape back.
-    if (oarr_ndim(arr1) > 2){
-
-        oarr_t t;
-        oarr_init_empty(&t);
-        dnob_shape_t S = dnob_shape_of(arr1), V;
-        int st;
-
-        S.layout = ND_LAYOUT_C;
-        V.sdim   = 1;
-        V.layout = ND_LAYOUT_F;
-        V.ext[0] = oarr_size(arr1);
-        st       = dnob_pack(arr1, &S, &t);
-
-        if (st == DN_OK){
-
-            dnob_set_layout(&t, (uint64_t)t.blocks.shape[0], &V);
-            st = arro_from_oarr(&t, res);
-
-        }
-
-        if (st == DN_OK){
-            st = arro_reshape(oarr_ndim(arr1), arr1->blocks.shape + 1, res);
-        }
-
-        oarr_free(&t);
-
-        return st;
-
-    }
+// The elements of res (sized to oarr_size(arr1)) from a canonical array arr1 of rank <= 2: element e in
+// row-major order of the matricization is (e / ncols, e % ncols).
+static int dnaa_fill_from_oarr(const oarr_t* arr1, arro_t* res){
 
     uint64_t e, i, j, s, size = oarr_size(arr1), bp[_MAXORDER_OTI + 1];
     ord_t p, trc = oarr_trc_order(arr1);
     ndir_t np, idx, off;
     int status;
-
-    status = arro_resize(oarr_nrows(arr1), oarr_ncols(arr1), trc, res);
-
-    // Ranks 0 and 1 keep their shape (the matricization is n x 1 / 1 x 1, the same flat order).
-    if (status == DN_OK && oarr_ndim(arr1) != 2){
-        status = arro_reshape(oarr_ndim(arr1), arr1->blocks.shape + 1, res);
-    }
-
-    if (status != DN_OK){
-        return status;
-    }
 
     for (p = 1; p <= trc; p++){
         bp[p] = 1 + sshelp_order_offset(oarr_nact(arr1), p);
@@ -963,6 +1010,46 @@ int arro_from_oarr(const oarr_t* arr1, arro_t* res){
     } // end for
 
     return DN_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int arro_from_oarr(const oarr_t* arr1, arro_t* res){
+
+    DNOB_IN1(arr1, NULL, arro_from_oarr(c_.in[0], res));
+
+    // res takes arr1's shape once (dnaa_resize_nd(): kept when it has it already); ranks 0 and 1 keep
+    // their shape (the matricization is n x 1 / 1 x 1, the same flat order).
+    int status = dnaa_resize_nd(oarr_ndim(arr1), arr1->blocks.shape + 1, oarr_trc_order(arr1), res);
+
+    if (status != DN_OK || oarr_ndim(arr1) <= 2){
+        return (status == DN_OK) ? dnaa_fill_from_oarr(arr1, res) : status;
+    }
+
+    // Ranks above 2: read through a C-order copy relabelled as a vector (its flat order is the AoS
+    // row-major order; a canonical array is column-major).
+    oarr_t t;
+    oarr_init_empty(&t);
+    dnob_shape_t S = dnob_shape_of(arr1), V;
+
+    S.layout = ND_LAYOUT_C;
+    V.sdim   = 1;
+    V.layout = ND_LAYOUT_F;
+    V.ext[0] = oarr_size(arr1);
+    status   = dnob_pack(arr1, &S, &t);
+
+    if (status == DN_OK){
+
+        dnob_set_layout(&t, (uint64_t)t.blocks.shape[0], &V);
+        status = dnaa_fill_from_oarr(&t, res);
+
+    }
+
+    oarr_free(&t);
+
+    return status;
 
 }
 // -------------------------------------------------------------------------------------------------------

@@ -28,12 +28,6 @@ import pyoti.dense as dn
 sympy = pytest.importorskip("sympy")
 from sympy.polys.matrices import DomainMatrix  # noqa: E402
 
-# ********************************************************************************************************
-# Marker of the rows that depend on the open n <= 3 default-mode det question (lead.md).
-# --------------------------------------------------------------------------------------------------------
-
-_N3_DECISION = pytest.mark.xfail(strict=False, reason="maintainer decision: det n <= 3 default mode")
-
 _SIZES = (1, 2, 3, 4, 5)
 _ORDERS = (1, 2, 3)
 _NBASES = (2, 3)
@@ -429,7 +423,7 @@ def test_det_exact_singular_vs_sympy(n, order, nbases, kind):
 
 
 # ********************************************************************************************************
-@pytest.mark.parametrize("n", [pytest.param(k, marks=_N3_DECISION) if k <= 3 else k for k in _SIZES])
+@pytest.mark.parametrize("n", list(_SIZES))
 def test_det_singular_default_raises(n):
     """
     The default mode raises LinAlgError on an exactly singular real part, at every size.
@@ -448,7 +442,7 @@ def test_det_singular_default_raises(n):
 
 
 # ********************************************************************************************************
-@pytest.mark.parametrize("n", [pytest.param(k, marks=_N3_DECISION) if k <= 3 else k for k in _SIZES])
+@pytest.mark.parametrize("n", list(_SIZES))
 def test_det_singular_error_mode_raises(n):
     """
     ``singular='error'`` is the default behaviour spelled out.
@@ -484,10 +478,9 @@ def test_det_diag_e1_one_is_e1():
 
 
 # ********************************************************************************************************
-@_N3_DECISION
 def test_det_diag_e1_default_mode_raises():
     """
-    The default mode reports the singular real part of ``diag(e1, 1)`` (n = 2: the open n <= 3 question).
+    The default mode reports the singular real part of ``diag(e1, 1)`` (n = 2; decision 2026-11-14).
     """
 
     arr = dn.array([[dn.e(1, order=2), 0.0], [0.0, 1.0]])
@@ -870,7 +863,6 @@ def test_batched_det_strided_reversed_and_broadcast_shapes():
 
 
 # ********************************************************************************************************
-@_N3_DECISION
 def test_batched_singular_member_decides_status():
     """
     The first singular matrix (in C order) of a batch raises under the default mode.

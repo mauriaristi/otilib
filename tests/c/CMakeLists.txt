@@ -65,6 +65,13 @@ foreach(dn_test scalar soa linalg aos utils io gauss csr review 7c)
     endif()
 endforeach()
 
+# Regression tests for the 2026-11-14 review (W5b), written by the oracle agent. Each case runs in a
+# forked child; under a sanitizer build UBSan must stop at the first report.
+add_executable(test_c_review_w5b test_review_w5b.c)
+target_link_libraries(test_c_review_w5b oti oticwrap ${LINK_TARGET_OMP_C})
+add_test(NAME c_review_w5b_test COMMAND test_c_review_w5b)
+set_tests_properties(c_review_w5b_test PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
 # n-dimensional real arrays (PLAN-ndarray.md, contracts section 10), written by the oracle agent:
 #   core   descriptors, state word, ownership, validator, overlap, statuses;
 #   views  basic indexing and view functions;     iter   the multi-operand iterator;

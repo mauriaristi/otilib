@@ -1569,11 +1569,9 @@ cdef omat _soa_solve(omat K, omat b):
     cdef int64_t n
     cdef omat r
 
-    if kd < 2 or oarr_shape(&K.arr, kd - 1) != oarr_shape(&K.arr, kd - 2):
-
-        raise np.linalg.LinAlgError(_ndmsg("linalg_square"))
-
-    # end if
+    # NumPy's LinAlgError texts (inv's checks): fewer than two dimensions, or not square.
+    _square_check("solve", kd, oarr_shape(&K.arr, kd - 2) if kd >= 2 else 0,
+                  oarr_shape(&K.arr, kd - 1) if kd >= 2 else 0)
 
     if bd == 0:
 

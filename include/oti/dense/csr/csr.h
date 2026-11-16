@@ -14,9 +14,10 @@
 // zero). lilo_to_csr() sorts the entries by row and column and lays them out over the largest nact
 // and the largest truncation order of the entries. Nothing here calls exit(). These functions return
 // CSRO_* codes: a DN_ERR_* from an inner call is mapped (DN_ERR_SIZE -> CSRO_ERR_SIZE,
-// DN_ERR_MEMORY -> CSRO_ERR_MEMORY, DN_ERR_INDEX -> CSRO_ERR_INDEX). The one exception is
-// OTI_ERR_BUSY, returned unchanged when the result is a view or an array shared with views or exports
-// (contracts 7.3; never the case in 7a).
+// DN_ERR_MEMORY -> CSRO_ERR_MEMORY, DN_ERR_INDEX -> CSRO_ERR_INDEX). The exceptions are OTI_ERR_BUSY,
+// returned unchanged when the result is a view or an array shared with views or exports (contracts 7.3;
+// never the case in 7a), OTI_ERR_READONLY for a read-only result (or u of csro_solve_rhs()), and
+// OTI_ERR_LAYOUT for a non-canonical u of csro_solve_rhs().
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     STATUS CODES     ------------------------------------------
@@ -309,11 +310,13 @@ int csro_solve_init(const csro_t* K, const oarr_t* b, oarr_t* u);
  * are formed.
  *
  * @param[in]     K   Matrix, n x n; its nact must not exceed u's.
- * @param[in,out] u   Solution in progress (from csro_solve_init()).
+ * @param[in,out] u   Solution in progress (from csro_solve_init()): writeable and canonical (F order,
+ *                    compact), written in place.
  * @param[in]     n   Order, 1 <= n <= u->trc_order.
  * @param[in]     dhl Direction helper list.
  *
- * @return CSRO_OK, CSRO_ERR_SIZE, CSRO_ERR_NACT, CSRO_ERR_ORDER or CSRO_ERR_MEMORY.
+ * @return CSRO_OK, CSRO_ERR_SIZE, CSRO_ERR_NACT, CSRO_ERR_ORDER or CSRO_ERR_MEMORY; OTI_ERR_READONLY
+ *         (u not writeable) or OTI_ERR_LAYOUT (u not canonical), u unchanged.
  */
 int csro_solve_rhs(const csro_t* K, oarr_t* u, ord_t n, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------

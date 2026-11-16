@@ -500,6 +500,12 @@ cdef class dmat:
 
     # end if
 
+    if not (self.nd.flags & ND_WRITEABLE):
+
+      raise ValueError(_ndmsg("read_only"))
+
+    # end if
+
     return 0
 
   #---------------------------------------------------------------------------------------------------
@@ -1531,5 +1537,96 @@ cdef dmat _dmat_out(object out, dmat like):
   #***************************************************************************************************
 
   return _dmat_out_shape(out, like.shape)
+
+#-----------------------------------------------------------------------------------------------------
+
+# *****************************************************************************************************
+cdef int _out_overlap(object out, object a, object b, bint exact_ok) except -1:
+  """
+  PURPOSE:      True when an out= dmat must receive its result through a temporary (contracts 3.4):
+                out shares memory with the dmat operand a or b and the sharing is partial, or it is
+                exact and the operation cannot run in place (exact_ok = 0: dot, matmul, transpose,
+                inv). An exact alias of an elementwise operation runs in place. Anything that is not
+                a dmat holder is left to the normal path, which raises.
+  """
+  #***************************************************************************************************
+
+  if type(out) is not dmat:
+
+    return 0
+
+  # end if
+
+  # The temporary path takes exactly the checks of the disjoint path on out (contiguous, writeable).
+  if _out_overlap_any(out, a, b, exact_ok):
+
+    (<dmat>out)._check_out()
+    return 1
+
+  # end if
+
+  return 0
+
+#-----------------------------------------------------------------------------------------------------
+
+# *****************************************************************************************************
+cdef int _out_overlap_any(object out, object a, object b, bint exact_ok) except -1:
+  """
+  PURPOSE:      The overlap test of _out_overlap, for an out that is a dmat (no checks on out).
+  """
+  #***************************************************************************************************
+
+  cdef int share
+
+  if type(a) is dmat:
+
+    share = nd_may_share_memory(&(<dmat>out).nd, &(<dmat>a).nd)
+
+    if share == ND_SHARE_MAYBE or (share == ND_SHARE_EXACT and not exact_ok):
+
+      return 1
+
+    # end if
+
+  # end if
+
+  if type(b) is dmat:
+
+    share = nd_may_share_memory(&(<dmat>out).nd, &(<dmat>b).nd)
+
+    if share == ND_SHARE_MAYBE or (share == ND_SHARE_EXACT and not exact_ok):
+
+      return 1
+
+    # end if
+
+  # end if
+
+  return 0
+
+#-----------------------------------------------------------------------------------------------------
+
+# *****************************************************************************************************
+cdef object _out_store(object out, object res):
+  """
+  PURPOSE:      Copy the result `res`, computed in a temporary, into the out= dmat (the holder of the
+                result's shape, as _dmat_out_shape). Returns out.
+  """
+  #***************************************************************************************************
+
+  cdef dmat holder
+
+  if type(res) is not dmat:
+
+    # Only the inner product of two 1-d matrices is not a dmat: out= has no meaning for a number.
+    raise ValueError("out= is not supported for the inner product of two 1-d matrices")
+
+  # end if
+
+  holder = _dmat_out_shape(out, (<dmat>res).shape)
+
+  holder.set(res)
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------

@@ -32,12 +32,58 @@ static inline ord_t dngs_act(const oarr_t* a){
 
 
 // *******************************************************************************************************
-// Replaces *res by *tmp (moving its buffers) and resets *tmp.
+// Replaces *res by *tmp (moving its buffers) and resets *tmp: fearr_move(), and dngs_store() for a res
+// nobody shares.
 static void dngs_move(feoarr_t* tmp, feoarr_t* res){
 
     fearr_free(res);
     dnob_take(&tmp->arr, &res->arr);
     fearr_init_empty(tmp);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Tells whether the result of a `_to` function may be written straight into res: writeable, and no view,
+// export or other reference holds its buffer or meta. Otherwise the result is built in a call-local
+// array and stored by dngs_store().
+static inline int dngs_res_direct(const feoarr_t* res){
+
+    return (res->arr.blocks.flags & ND_WRITEABLE) && !oarr_is_shared(&res->arr);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Stores the call-local result tmp of a `_to` function into res (contracts 3.4, 7.3, 11.6): a read-only
+// res is OTI_ERR_READONLY; a res with live views or exports receives the values in place
+// (oarr_assign_to()) when tmp has its shape and fits its layout, else OTI_ERR_BUSY, res unchanged; any
+// other res takes tmp's buffer (dngs_move(), the swap, no copy). tmp is empty afterwards.
+static int dngs_store(feoarr_t* tmp, feoarr_t* res){
+
+    int status;
+
+    if (!(res->arr.blocks.flags & ND_WRITEABLE)){
+
+        status = OTI_ERR_READONLY;
+
+    } else if (oarr_is_shared(&res->arr)){
+
+        status = dnob_same_shape(&tmp->arr, &res->arr) ? oarr_assign_to(&tmp->arr, &res->arr)
+                                                        : OTI_ERR_BUSY;
+
+    } else {
+
+        dngs_move(tmp, res);
+        return DN_OK;
+
+    }
+
+    fearr_free(tmp);
+
+    return status;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -239,7 +285,14 @@ static int dngs_scatter(const oarr_t* src, const uint64_t* src_cols, const uint6
     ord_t p, act = dngs_act(src);
     const coeff_t* S;
     coeff_t* D;
-    int status = dngs_grow_arr(oarr_nact(src), oarr_trc_order(src), dst);
+    int status;
+
+    // A read-only destination is refused before it grows (contracts 3.3, 3.4).
+    if (!(dst->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
+    status = dngs_grow_arr(oarr_nact(src), oarr_trc_order(src), dst);
 
     if (status != DN_OK){
         return status;
@@ -341,6 +394,9 @@ int fearr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, uint64_t nip, o
 
     uint64_t m;
     ndir_t nimag;
+    feoarr_t tmp;
+    fearr_init_empty(&tmp);
+    feoarr_t* out;
     int status;
 
     if (trc_order > _MAXORDER_OTI){
@@ -353,15 +409,21 @@ int fearr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, uint64_t nip, o
         return DN_ERR_MEMORY;
     }
 
-    status = oarr_zeros_to(nact, nip, m, trc_order, &res->arr);
+    // Straight into a plain res; a read-only or shared one through dngs_store(), as every Gauss result.
+    out    = dngs_res_direct(res) ? res : &tmp;
+    status = oarr_zeros_to(nact, nip, m, trc_order, &out->arr);
 
-    if (status != DN_OK){
-        return status;
+    if (status == DN_OK){
+        dngs_label(out, nrows, ncols, nip);
     }
 
-    dngs_label(res, nrows, ncols, nip);
+    if (status == DN_OK && out == &tmp){
+        status = dngs_store(&tmp, res);
+    }
 
-    return DN_OK;
+    fearr_free(&tmp);
+
+    return status;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -393,6 +455,12 @@ int fearr_copy_to(const feoarr_t* fe, feoarr_t* res){
 
 // *******************************************************************************************************
 int fearr_grow(bases_t nact, ord_t trc_order, feoarr_t* fe){
+
+    // A read-only array is not grown (a request its layout already satisfies changes nothing).
+    if (!(fe->arr.blocks.flags & ND_WRITEABLE)
+        && (nact > oarr_nact(&fe->arr) || trc_order > oarr_trc_order(&fe->arr))){
+        return OTI_ERR_READONLY;
+    }
 
     return dngs_grow_arr(nact, trc_order, &fe->arr);
 
@@ -524,12 +592,17 @@ int fearr_get_slice_to(const feoarr_t* fe, uint64_t i0, uint64_t ni, int64_t ist
                        uint64_t j0, uint64_t nj, int64_t jstep, feoarr_t* res){
 
     uint64_t* cols;
+    feoarr_t tmp;
+    fearr_init_empty(&tmp);
+    feoarr_t* out;
     int status;
 
     if (res == fe){
         return DN_ERR_ARGUMENT;
     }
 
+    // Straight into a plain res; a read-only or shared one through dngs_store().
+    out    = dngs_res_direct(res) ? res : &tmp;
     status = dngs_block_cols(fearr_nrows(fe), fearr_ncols(fe), i0, ni, istep, j0, nj, jstep, &cols);
 
     // The ranges first (DN_ERR_INDEX, as 1.x), then the representability of the result shape (an
@@ -539,13 +612,18 @@ int fearr_get_slice_to(const feoarr_t* fe, uint64_t i0, uint64_t ni, int64_t ist
     }
 
     if (status == DN_OK){
-        status = dngs_gather_cols(&fe->arr, cols, ni * nj, &res->arr);
+        status = dngs_gather_cols(&fe->arr, cols, ni * nj, &out->arr);
     }
 
     if (status == DN_OK){
-        dngs_label(res, ni, nj, fearr_nip(fe));
+        dngs_label(out, ni, nj, fearr_nip(fe));
     }
 
+    if (status == DN_OK && out == &tmp){
+        status = dngs_store(&tmp, res);
+    }
+
+    fearr_free(&tmp);
     free(cols);
 
     return status;
@@ -654,7 +732,7 @@ int fearr_from_oarr_to(const oarr_t* arr, uint64_t nip, feoarr_t* res){
     uint64_t nb = dngs_nblocks(arr), m = oarr_size(arr), d, e, t;
     feoarr_t tmp;
     fearr_init_empty(&tmp);
-    feoarr_t* out = (arr == &res->arr) ? &tmp : res;
+    feoarr_t* out = (arr == &res->arr || !dngs_res_direct(res)) ? &tmp : res;
     const coeff_t* S;
     coeff_t* D;
     size_t nreal;
@@ -687,11 +765,7 @@ int fearr_from_oarr_to(const oarr_t* arr, uint64_t nip, feoarr_t* res){
 
     dngs_label(out, oarr_nrows(arr), oarr_ncols(arr), nip);
 
-    if (out == &tmp){
-        dngs_move(&tmp, res);
-    }
-
-    return DN_OK;
+    return (out == &tmp) ? dngs_store(&tmp, res) : DN_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -701,6 +775,9 @@ int fearr_from_oarr_to(const oarr_t* arr, uint64_t nip, feoarr_t* res){
 int fearr_bcast_to(const feoarr_t* num, uint64_t nrows, uint64_t ncols, feoarr_t* res){
 
     uint64_t n;
+    feoarr_t tmp;
+    fearr_init_empty(&tmp);
+    feoarr_t* out;
     int status;
 
     if (num == res){
@@ -715,11 +792,19 @@ int fearr_bcast_to(const feoarr_t* num, uint64_t nrows, uint64_t ncols, feoarr_t
         return DN_ERR_MEMORY;
     }
 
-    status = dngs_gather_cols(&num->arr, NULL, n, &res->arr);
+    // Straight into a plain res; a read-only or shared one through dngs_store().
+    out    = dngs_res_direct(res) ? res : &tmp;
+    status = dngs_gather_cols(&num->arr, NULL, n, &out->arr);
 
     if (status == DN_OK){
-        dngs_label(res, nrows, ncols, fearr_nip(num));
+        dngs_label(out, nrows, ncols, fearr_nip(num));
     }
+
+    if (status == DN_OK && out == &tmp){
+        status = dngs_store(&tmp, res);
+    }
+
+    fearr_free(&tmp);
 
     return status;
 
@@ -764,7 +849,7 @@ int fearr_transpose_to(const feoarr_t* fe, feoarr_t* res){
     if (status == DN_OK){
 
         dngs_label(&tmp, m, n, fearr_nip(fe));
-        dngs_move(&tmp, res);
+        status = dngs_store(&tmp, res);
 
     }
 
@@ -823,7 +908,7 @@ int fearr_matmul_FF_to(const feoarr_t* a, const feoarr_t* b, feoarr_t* res, dhel
     unsigned act;
     feoarr_t tmp;
     fearr_init_empty(&tmp);
-    feoarr_t* out = (res == a || res == b) ? &tmp : res;
+    feoarr_t* out = (res == a || res == b || !dngs_res_direct(res)) ? &tmp : res;
     dnok_pairsrc_t src;
     size_t nreal;
     int status;
@@ -900,11 +985,7 @@ int fearr_matmul_FF_to(const feoarr_t* a, const feoarr_t* b, feoarr_t* res, dhel
     oarr_set_act_order(&out->arr, (k == 0) ? 0 : (ord_t)((act < trc) ? act : trc));
     dngs_label(out, n, m, nip);
 
-    if (out == &tmp){
-        dngs_move(&tmp, res);
-    }
-
-    return DN_OK;
+    return (out == &tmp) ? dngs_store(&tmp, res) : DN_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -947,9 +1028,7 @@ int fearr_matmul_FO_to(const feoarr_t* a, const oarr_t* b, feoarr_t* res, dhelpl
     // The (nip*n) x m product is the nip x (n*m) layout of the per-point results.
     dngs_label(&out, n, m, nip);
 
-    dngs_move(&out, res);
-
-    return DN_OK;
+    return dngs_store(&out, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1033,9 +1112,8 @@ int fearr_dot_product_FO_to(const feoarr_t* a, const oarr_t* b, feoarr_t* res,
     }
 
     dngs_label(&out, 1, 1, fearr_nip(a));
-    dngs_move(&out, res);
 
-    return DN_OK;
+    return dngs_store(&out, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1102,10 +1180,10 @@ int fearr_dot_product_FF_to(const feoarr_t* a, const feoarr_t* b, feoarr_t* res,
 
     }
 
-    dngs_move(&out, res);
+    status = dngs_store(&out, res);
     fearr_free(&prod);
 
-    return DN_OK;
+    return status;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1179,8 +1257,12 @@ static int dngs_cross2(const oarr_t* x, const oarr_t* y, const oarr_t* u, const 
 
 // *******************************************************************************************************
 // Closed-form det (and, with inv != NULL, inverse) for 1 <= n <= 3, batched over the points: every
-// entry is an nip x 1 array and the cofactors are products and differences of them.
-static int dngs_closed_form(const feoarr_t* fe, feoarr_t* det, feoarr_t* inv, dhelpl_t dhl){
+// entry is an nip x 1 array and the cofactors are products and differences of them. With `check` set
+// (det with OARR_DET_ERROR) a point whose real determinant, already in block 0 of d, is exactly 0 takes
+// the LU's test (dnol_small_info() on that point's real part): an exactly singular one gives the LU's
+// info > 0 with nothing written (decision 2026-11-14 (1)), an underflowed one keeps its value. The
+// inverse keeps inf / nan.
+static int dngs_closed_form(const feoarr_t* fe, feoarr_t* det, feoarr_t* inv, int check, dhelpl_t dhl){
 
     uint64_t n = fearr_nrows(fe), r, c, r1, r2, c1, c2, col, nip = fearr_nip(fe);
     oarr_t E[9], C[9], d, rd, t;
@@ -1265,6 +1347,15 @@ static int dngs_closed_form(const feoarr_t* fe, feoarr_t* det, feoarr_t* inv, dh
 
     }
 
+    for (r = 0; check && status == DN_OK && r < nip; r++){
+
+        // Point r's real part: entry col of fe at oarr_data(&fe->arr)[r + col nip].
+        if (oarr_data(&d)[r] == 0.0){
+            status = dnol_small_info(oarr_data(&fe->arr) + r, (int64_t)nip, n);
+        }
+
+    }
+
     if (status == DN_OK && det != NULL){
 
         status = oarr_copy_to(&d, &out.arr);
@@ -1275,7 +1366,7 @@ static int dngs_closed_form(const feoarr_t* fe, feoarr_t* det, feoarr_t* inv, dh
             // tighter product bound of the cofactor expansion.
             oarr_set_act_order(&out.arr, (oarr_nact(&out.arr) == 0) ? 0 : oarr_trc_order(&out.arr));
             dngs_label(&out, 1, 1, nip);
-            dngs_move(&out, det);
+            status = dngs_store(&out, det);
 
         }
 
@@ -1305,7 +1396,7 @@ static int dngs_closed_form(const feoarr_t* fe, feoarr_t* det, feoarr_t* inv, dh
         }
 
         if (status == DN_OK){
-            dngs_move(&out, inv);
+            status = dngs_store(&out, inv);
         }
 
     }
@@ -1358,9 +1449,10 @@ int fearr_det_ex_to(const feoarr_t* fe, int32_t singular, feoarr_t* res, dhelpl_
         return DN_ERR_SIZE;
     }
 
-    // The closed forms are exact whatever the real part: both modes (PLAN-ndarray.md, det semantics).
+    // The closed forms are exact whatever the real part, so both modes use them; OARR_DET_ERROR refuses
+    // an exactly singular real part at a point (PLAN-ndarray.md, det semantics).
     if (n >= 1 && n <= 3){
-        return dngs_closed_form(fe, res, NULL, dhl);
+        return dngs_closed_form(fe, res, NULL, singular == OARR_DET_ERROR, dhl);
     }
 
     fearr_init_empty(&out);
@@ -1389,7 +1481,7 @@ int fearr_det_ex_to(const feoarr_t* fe, int32_t singular, feoarr_t* res, dhelpl_
     if (status == DN_OK){
 
         dngs_label(&out, 1, 1, fearr_nip(fe));
-        dngs_move(&out, res);
+        status = dngs_store(&out, res);
 
     }
 
@@ -1423,7 +1515,7 @@ int fearr_inv_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
     }
 
     if (n >= 1 && n <= 3){
-        return dngs_closed_form(fe, NULL, res, dhl);
+        return dngs_closed_form(fe, NULL, res, 0, dhl);
     }
 
     // n = 0 or n >= 4: the batched inverse over the points, (nip, n, n), already the Gauss layout. The
@@ -1440,7 +1532,7 @@ int fearr_inv_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
     if (status == DN_OK){
 
         dngs_label(&out, n, n, fearr_nip(fe));
-        dngs_move(&out, res);
+        status = dngs_store(&out, res);
 
     }
 
@@ -1473,7 +1565,7 @@ int fearr_solve_to(const feoarr_t* K, const feoarr_t* b, feoarr_t* x, dhelpl_t d
     if (status == DN_OK){
 
         dngs_label(&out, n, m, nip);
-        dngs_move(&out, x);
+        status = dngs_store(&out, x);
 
     }
 

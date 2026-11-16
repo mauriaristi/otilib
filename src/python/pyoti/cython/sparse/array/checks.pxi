@@ -394,3 +394,103 @@ cdef sotinum _vec_item(matso a, uint64_t i):
   return sotinum.create(&ores, FLAGS = 0).copy()
 
 #-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cdef int _sp_shares(object out, object a, bint exact_ok) except -1:
+  """
+  PURPOSE:  True when out is, or shares memory with, the operand a (contracts 3.4). A dmat out shares
+            through the memory of its descriptor (partial sharing always; exact sharing when the
+            operation cannot run in place, exact_ok = 0); a matso or matsofe out through its element
+            array. Exact sharing of an elementwise operation runs in place.
+  """
+  #***************************************************************************************************
+
+  cdef int share
+
+  if type(out) is dmat:
+
+    if type(a) is dmat:
+
+      share = nd_may_share_memory(&(<dmat>out).nd, &(<dmat>a).nd)
+
+      return share == ND_SHARE_MAYBE or (share == ND_SHARE_EXACT and not exact_ok)
+
+    # end if
+
+  elif type(out) is matso:
+
+    return (not exact_ok) and type(a) is matso and (<matso>out).arr.p_data == (<matso>a).arr.p_data
+
+  elif type(out) is matsofe:
+
+    return (not exact_ok) and type(a) is matsofe and (<matsofe>out).arr.p_data == (<matsofe>a).arr.p_data
+
+  # end if
+
+  return 0
+
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cdef int _sp_overlap(object out, object a, object b, bint exact_ok) except -1:
+  """
+  PURPOSE:  True when out= must receive its result through a temporary (contracts 3.4): out shares
+            memory with an operand. A dmat out takes the checks of the disjoint path (contiguous,
+            writeable) first.
+  """
+  #***************************************************************************************************
+
+  if out is None:
+
+    return 0
+
+  # end if
+
+  if _sp_shares(out, a, exact_ok) or _sp_shares(out, b, exact_ok):
+
+    if type(out) is dmat:
+
+      (<dmat>out)._check_out()
+
+    # end if
+
+    return 1
+
+  # end if
+
+  return 0
+
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cdef object _sp_store(str op, object out, object res):
+  """
+  PURPOSE:  Copy the result res, computed in a temporary, into out= (its shape is checked as the
+            disjoint path does). Returns out.
+  """
+  #***************************************************************************************************
+
+  if _array_shape(res) is None:
+
+    raise ValueError("out= is not supported for the inner product of two 1-d matrices")
+
+  # end if
+
+  _check_out_shape(op, out, _array_shape(res))
+
+  if type(out) is dmat:
+
+    _dmat_out_shape(out, (<dmat>res).shape).set(res)
+
+  else:
+
+    out.set(res)
+
+  # end if
+
+  return out
+
+#-----------------------------------------------------------------------------------------------------

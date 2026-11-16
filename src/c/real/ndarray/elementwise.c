@@ -266,16 +266,19 @@ static int nde_same_layout(const ndarr_t* a, const ndarr_t* o){
 // output is writeable, non-empty and dense (nde_dense_up), and every input has the output's layout
 // (nde_same_layout) or is a single element broadcast with step 0; an input may be the output itself
 // (same data and dtype: in place), any other byte-range overlap leaves the case to the general path
-// (and its temporary). Returns 1 with *status set when it ran, 0 when the general path must run
-// (which also produces every error status).
+// (and its temporary). bcast_out != 0 (computations, contracts 3.4): the output must have exactly the
+// broadcast shape of the inputs, so when every input is a single element the output must be one
+// too, of their largest rank; bcast_out == 0 (assignment, copy, fill): the inputs broadcast to the
+// output. Returns 1 with *status set when it ran, 0 when the general path must run (which also
+// produces every error status).
 static int nde_try_flat(oti_ctx* ctx, nd_inner_fn fn, void* arg, double ns, int32_t nop,
-                        const ndarr_t* const* ops, int32_t io, int* status){
+                        const ndarr_t* const* ops, int32_t io, int32_t bcast_out, int* status){
 
     const ndarr_t* o = ops[io];
     nde_flat_t f;
     uintptr_t olo, ohi;
     int64_t size;
-    int32_t i;
+    int32_t i, full = 0, maxnd = 0;
 
     if (!(o->flags & ND_WRITEABLE)){
         return 0;
@@ -306,6 +309,7 @@ static int nde_try_flat(oti_ctx* ctx, nd_inner_fn fn, void* arg, double ns, int3
         if (nde_same_layout(a, o)){
 
             f.step[i] = isz;
+            full      = 1;
 
             if (a->data == o->data && a->dtype == o->dtype){
                 continue;                               // exact alias: in place.
@@ -317,6 +321,7 @@ static int nde_try_flat(oti_ctx* ctx, nd_inner_fn fn, void* arg, double ns, int3
 
             f.step[i] = 0;
             hi = lo + (uintptr_t)isz;
+            maxnd = a->ndim > maxnd ? a->ndim : maxnd;
 
         } else {
             return 0;
@@ -326,6 +331,11 @@ static int nde_try_flat(oti_ctx* ctx, nd_inner_fn fn, void* arg, double ns, int3
             return 0;
         }
 
+    }
+
+    // Only single-element inputs: their broadcast shape is (1,) * maxnd (the general path's check).
+    if (bcast_out && !full && nop > 1 && (size != 1 || maxnd != o->ndim)){
+        return 0;
     }
 
     f.fn   = fn;
@@ -692,7 +702,7 @@ static int nde_copy_into(oti_ctx* ctx, const ndarr_t* src, ndarr_t* dst){
     ops[0] = dst;
     ops[1] = src;
 
-    if (nde_try_flat(ctx, fn, &k, NDE_NS_ARITH, 2, ops, 0, &status)){
+    if (nde_try_flat(ctx, fn, &k, NDE_NS_ARITH, 2, ops, 0, 0, &status)){
         return status;
     }
 
@@ -731,7 +741,7 @@ static int nde_apply_to(oti_ctx* ctx, nd_inner_fn fn, double ns, int32_t nin, co
     ops[1] = in0;
     ops[2] = in1;
 
-    if (nde_try_flat(ctx, fn, &k, ns, 1 + nin, ops, 0, &status)){
+    if (nde_try_flat(ctx, fn, &k, ns, 1 + nin, ops, 0, 1, &status)){
         return status;
     }
 
@@ -758,7 +768,7 @@ static int nde_apply_to(oti_ctx* ctx, nd_inner_fn fn, double ns, int32_t nin, co
 
     ops[0] = &tmp;
 
-    if (!nde_try_flat(ctx, fn, &k, ns, 1 + nin, ops, 0, &status)){
+    if (!nde_try_flat(ctx, fn, &k, ns, 1 + nin, ops, 0, 1, &status)){
 
         status = nd_iter_init(&it, 1 + nin, ops, flags, ND_ITER_ORDER_K);
 
@@ -821,7 +831,7 @@ static int nde_apply_new(oti_ctx* ctx, nd_inner_fn fn, double ns, int32_t odt, i
     k.i0       = swap ? 1 : 0;
     k.i1       = (nin == 1) ? 0 : (swap ? 0 : 1);
 
-    if (!nde_try_flat(ctx, fn, &k, ns, nin + 1, ops, nin, &status)){
+    if (!nde_try_flat(ctx, fn, &k, ns, nin + 1, ops, nin, 1, &status)){
 
         status = nd_iter_init(&it, nin + 1, ops, flags, ND_ITER_ORDER_K);
 
@@ -1221,7 +1231,7 @@ static int nde_assign(oti_ctx* ctx, const ndarr_t* src, ndarr_t* dst){
     ops[0] = dst;
     ops[1] = src;
 
-    if (nde_try_flat(ctx, fn, &k, NDE_NS_ARITH, 2, ops, 0, &status)){
+    if (nde_try_flat(ctx, fn, &k, NDE_NS_ARITH, 2, ops, 0, 0, &status)){
         return status;
     }
 
@@ -1337,7 +1347,7 @@ int nd_fill(oti_ctx* ctx, ndarr_t* dst, double value){
         ops[0] = dst;
         k.s    = value;
 
-        if (!nde_try_flat(ctx, nde_k_fill, &k, NDE_NS_ARITH, 1, ops, 0, &status)){
+        if (!nde_try_flat(ctx, nde_k_fill, &k, NDE_NS_ARITH, 1, ops, 0, 0, &status)){
 
             status = nd_iter_init(&it, 1, ops, flags, ND_ITER_ORDER_K);
 

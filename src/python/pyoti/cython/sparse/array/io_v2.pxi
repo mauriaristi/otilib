@@ -19,6 +19,7 @@
 #    8   8   payload size in bytes (uint64)
 #   16   8   nrows of the 2-D struct (uint64)
 #   24   8   ncols of the 2-D struct (uint64)
+#   32   8   reserved (zero in both versions)
 #   40   4   version 2: ndim of the logical shape (uint32; zero in v1)
 #   44   1   layout flag, version 2: 1 = F, 2 = C (zero in v1; byte 9 is inside the payload size, so
 #            the flag takes byte 44, as in 'OTS')
@@ -223,6 +224,17 @@ def _io_read_any( path, str display ):
 
     # end if
 
+    # Bytes 32-39 are reserved too (the header table of contracts 11.12); the writer zeroes them.
+    for k in range(32, 40):
+
+      if buf[k] != 0:
+
+        raise ValueError("corrupt matso file (header): '%s'" % display)
+
+      # end if
+
+    # end for
+
     for k in range(45, 64):
 
       if buf[k] != 0:
@@ -337,7 +349,7 @@ def _io_read_any( path, str display ):
     act = buf[off + 9]
     off += 10
 
-    if trc > dhl.ndh or act > trc:
+    if trc > dhl.ndh or trc > _MAXORDER_OTI or act > trc:
 
       raise ValueError("corrupt matso file (orders): '%s'" % display)
 

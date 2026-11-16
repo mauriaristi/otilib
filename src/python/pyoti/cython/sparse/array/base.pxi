@@ -38,6 +38,7 @@ cdef class matso:
     cdef ord_t ordi
     cdef coeff_t val 
 
+    _chk_order(order)
 
     if isinstance( realArray, np.ndarray):
       
@@ -1238,7 +1239,7 @@ cdef class matso:
 
     # cdef np.ndarray[coeff_t, ndim=3] res
     cdef double[:,:,:] res
-    cdef ndir_t ndir
+    cdef ndir_t ndir, nord
     cdef ord_t ordi
     cdef sotinum_t num
     cdef imdir_t idx, imdir
@@ -1267,8 +1268,15 @@ cdef class matso:
         # Set number imaginary directions
         for ordi in range(min(num.act_order,order)):
           
+          nord = dhelp_ndirOrder(nbasis, ordi+1)
+
           for idx in range(num.p_nnz[ordi]):
             imdir = num.p_idx[ordi][idx]
+
+            # A direction over a base beyond nbasis is not part of the layout: skip it.
+            if imdir >= nord:
+              continue
+            # end if
             
             res[count+imdir,i,j] = num.p_im[ordi][idx]
 
@@ -1327,7 +1335,7 @@ cdef class matso:
     # cdef np.ndarray[coeff_t, ndim=3] res
     cdef double[:,:,:] res
     cdef coeff_t factor = 1
-    cdef ndir_t ndir
+    cdef ndir_t ndir, nord
     cdef ord_t ordi
     cdef sotinum_t num
     cdef imdir_t idx, imdir
@@ -1356,8 +1364,16 @@ cdef class matso:
         # Set number imaginary directions
         for ordi in range(min(num.act_order,order)):
           
+          nord = dhelp_ndirOrder(nbasis, ordi+1)
+
           for idx in range(num.p_nnz[ordi]):
             imdir = num.p_idx[ordi][idx]
+
+            # A direction over a base beyond nbasis is not part of the layout: skip it.
+            if imdir >= nord:
+              continue
+            # end if
+
             factor = dhelp_get_deriv_factor(imdir, ordi+1, dhl)
             
             res[count+imdir,i,j] = factor*num.p_im[ordi][idx]
@@ -1382,7 +1398,7 @@ cdef class matso:
     #***************************************************************************
     global dhl
 
-    cdef list item = imdir(hum_dir)
+    cdef list item = _chk_dir(imdir(hum_dir))
     cdef np.ndarray tmp
     cdef coeff_t factor = 1
     tmp = self.get_im(hum_dir)
@@ -1401,7 +1417,7 @@ cdef class matso:
     #***************************************************************************
     global dhl
     
-    cdef list item = imdir(hum_dir)
+    cdef list item = _chk_dir(imdir(hum_dir))
     cdef darr_t res_darr
     cdef dmat res_dmat
     cdef uint64_t i,j, k
@@ -1441,7 +1457,7 @@ cdef class matso:
     #***************************************************************************
     global dhl
     
-    cdef list item = imdir(hum_dir)
+    cdef list item = _chk_dir(imdir(hum_dir))
     cdef arrso_t res
     
 
@@ -1459,7 +1475,7 @@ cdef class matso:
     #***************************************************************************
     global dhl
     
-    cdef list item = imdir(hum_dir)
+    cdef list item = _chk_dir(imdir(hum_dir))
     cdef arrso_t res
     
     res = arrso_extract_deriv( item[ZERO],  item[ONE], &self.arr,  dhl)
@@ -1499,7 +1515,7 @@ cdef class matso:
     cdef ord_t  order
     cdef arrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = arrso_truncate_im( indx, order, &self.arr, dhl) 
 

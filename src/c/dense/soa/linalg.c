@@ -897,11 +897,36 @@ static int dnol_det_store(const coeff_t* d, bases_t k, ord_t trc, ord_t atop, ot
 
 
 // *******************************************************************************************************
+// The singular test of the n <= 3 closed forms, taken only when their real determinant is exactly 0 (an
+// underflow or a cancellation as well as a singular real part): dgetrf on a copy of the n x n real part,
+// element (r, c) at a[(r + c n) step], the test the LU path makes (an exactly zero pivot). Returns its
+// info: 0 when the real part is not singular (the closed form's value stands), else the 1-based pivot.
+static int dnol_small_info(const coeff_t* a, int64_t step, uint64_t n){
+
+    coeff_t lu[9];
+    int ipiv[3], info = 0;
+    uint64_t e;
+
+    for (e = 0; e < n * n; e++){
+        lu[e] = a[(int64_t)e * step];
+    }
+
+    oti_dgetrf((int)n, (int)n, lu, (int)n, ipiv, &info);
+
+    return info;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // det of a canonical n x n matrix, 1 <= n <= 3, by the division-free closed forms (the cofactor
-// expansion along the first row): defined for a singular real part too. n = 2 is one pass of
+// expansion along the first row), for OARR_DET_ERROR (its only caller). n = 2 is one pass of
 // dnol_products() (a00 a11 - a01 a10); n = 3 two: the three minors C_c = a1c1 a2c2 - a1c2 a2c1
 // (c1 = c + 1, c2 = c + 2 mod 3), then det = sum_c a0c C_c. Scratch on the stack up to DNOL_DET_STACK
-// blocks.
+// blocks. An exactly singular real part is the LU's info > 0 with res untouched, as at n >= 4
+// (decision 2026-11-14 (1)): when the closed form's real determinant is exactly 0, dnol_small_info()
+// decides; a nonsingular real part whose determinant underflowed (diag(1e-200, 1e-200)) keeps its value.
 static int dnol_det_closed(const oarr_t* A, otinum_t* res, dhelpl_t dhl){
 
     uint64_t n = oarr_nrows(A), nb, b;
@@ -969,7 +994,11 @@ static int dnol_det_closed(const oarr_t* A, otinum_t* res, dhelpl_t dhl){
 
     }
 
-    status = dnol_det_store(buf, k, trc, atop, res);
+    // buf[0] is det(A_re), already computed: one comparison; only an exact 0 takes the LU's test, whose
+    // info > 0 leaves res untouched.
+    if (buf[0] != 0.0 || (status = dnol_small_info(a, 1, n)) == 0){
+        status = dnol_det_store(buf, k, trc, atop, res);
+    }
 
     if (buf != stack){
         free(buf);

@@ -158,6 +158,37 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
 - `dmat.T` is a view; `str` of a semi-sparse array begins with its class name (`oarrss<`, `arrss<`).
 - Small contiguous arrays (at most 4 KiB of data, no context budgets) take a fast allocation path; dense
   results are laid out in one size and budget pass.
+- `pyoti.dense.det` in the default mode (`singular='error'`) raises `LinAlgError` for an exactly
+  singular real part at every size, n <= 3 included (Gauss values too, at the first such point), as 1.x;
+  `singular='exact'` returns the value. In C, `oarr_det_ex_to`, `oarr_det_nd_to` and `fearr_det_ex_to`
+  return `info > 0` from the n <= 3 closed forms. "Exactly singular" means an exactly zero pivot of the
+  real part's LU, as at n >= 4: a nonsingular real part whose determinant underflows does not raise.
+  At n <= 3 the pivot test runs only when the closed-form real determinant is exactly 0, so NaN or inf
+  entries return a value there.
+- Dense `out=`: an `omat` holder of a Gauss operation (`gauss_integrate`, `elm_help.get_local`) must
+  have the result's shape (`ValueError`; 1.x reshaped it); a Gauss holder with a live `.real` or
+  `get_block` is written in place.
+- `get_all_ims` of a dense array of rank above 2 returns `(ndir, *shape)`; `get_order_im_array` and
+  `set_order_im_from_array` refuse rank above 2 (`ValueError`).
+- `pyoti.dense.solve` with `arro` operands raises `LinAlgError` for a matrix that is not 2-D and square
+  and accepts stacks; `omat.reserve(nbases=K)` with K > 65535 raises `MemoryError`.
+- Semi-sparse truncation orders and direction orders are limited to 150 in Python, the C limit
+  (`ValueError`), as dense.
+- `pyoti.sparse` `get_all_ims` / `get_all_derivs` skip directions beyond `nbasis`.
+- `pyoti.sparse.det` in the default mode raises `LinAlgError` for an exactly singular real part at
+  n <= 3 too (it returned the closed-form value); a failing `det(..., out=)` leaves `out` unchanged.
+- `pyoti.sparse` truncation orders and direction orders are limited to 150 in Python, the C limit
+  (`ValueError`); the `'OTS'` and `'OTI'` readers refuse files with a larger order.
+- A failing Fortran ndarray call leaves a result that is also an operand as it was (any other result is
+  deallocated, as before).
+- `'OTI'` v2 files with a nonzero reserved byte at offsets 32-39 are rejected.
+- ndarray elementwise `_to` functions reject a contiguous `out` larger than the inputs' broadcast shape
+  (`(1,) + scalar` into `(5,)`) with `OTI_ERR_SHAPE`, as the strided path already did.
+- Products of dense arrays skip a coefficient block of the left operand that is zero over a chunk of
+  elements (up to 4096 at a time), as in 1.x: `0 * inf` and `0 * nan` in such a block give `0`, a
+  product involving `inf` or `nan` can differ between `A * B` and `B * A`, and a neighbouring element
+  of the same chunk can change which of the two a non-finite product gives. Results with finite values
+  are not affected. This is now documented.
 
 ### Removed
 
@@ -185,6 +216,39 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
 - `zeros((-1,))` is a `ValueError` and `zeros((2.5,))` a `TypeError` in `pyoti.sparse` and `pyoti.real`;
   `csr @ numpy_array` (1-D) in `pyoti.sparse`; an empty sparse or semi-sparse array printed a `Column 0`
   header.
+- Fixes from the independent review of 2026-11-14:
+  - Fortran ndarray: a result argument that is also an operand (`call nd_neg(x, x)`) was freed before
+    the kernel read it.
+  - Crashes reachable from Python: `pyoti.real.abs(A, out=<not a dmat>)` (now `TypeError`); `.indptr`
+    of an empty `csr_matrix` (now zeros); `get_ip(nip)` of a sparse Gauss array (now `IndexError`);
+    semi-sparse orders above the C limit of 150 (now `ValueError`).
+  - `pyoti.real.mul` / `div` of two numbers returned the sum / the difference; `pyoti.real.logb` and
+    `pyoti.sparse.logb` of two numbers raised `AttributeError`.
+  - `pyoti.real` `out=` that overlaps an operand (`sum`, `dot`, `transpose`) gave wrong values; it is
+    staged through a temporary.
+  - Dense C functions wrote into read-only arrays (`oarr_index_set_o`, `csro_solve_rhs`,
+    `arro_set_item`); they return `OTI_ERR_READONLY` and change nothing. `arro_reshape` of a shared
+    array is `OTI_ERR_BUSY`.
+  - `dn.sin(G, out=G)` detached a live `G.real` view; `dmatfe[...] = A.T` read stale data.
+  - `oarr_sum_OO_to` / `oarr_sub_OO_to` dereferenced a NULL operand (now `DN_ERR_ARGUMENT`); reshapes
+    whose extents overflow `int64` aborted (now a status); `nd_internal_overlap` negated `INT64_MIN`.
+  - `pyoti.sparse`: `trunc_sub` without `out` returned `None`; `get_deriv` of a `csr_matrix` failed;
+    `transpose(out=)` ignored a wrong shape. `pyoti.real.solve` broadcast into a wrong-shape `out`.
+    `set(scalar)` of a 1-D semi-sparse array raised `IndexError`.
+  - Semi-sparse `'OTS'` files with a truncation order above 150 were read and then overflowed a stack
+    buffer in the first function call; `pyoti.sparse` creators with an order above 150 ended the
+    process.
+  - `pyoti.sparse` `out=` that is an operand (`dot`, `transpose`, `sum`, `neg`, and
+    `solve(K, b, out=b)` with a CSR `K`, which zeroed the derivatives of the solution) gave wrong
+    values; it is staged through a temporary.
+  - `real.array(dmatfe)` and `sparse.array(matsofe)` raised `IndexError`; `sparse.array(matso,
+    order=P)` now applies `order=`.
+  - C Gauss functions replaced a read-only or exported result (`fearr_det_to`, `fearr_matmul_FF_to`,
+    `fearr_transpose_to`, `fearr_zeros_to` and the others): read-only is `OTI_ERR_READONLY`, a shared
+    result is written in place or `OTI_ERR_BUSY`. `fearr_grow` / `oarr_grow_layout` grew a read-only
+    array. Six more scalar-array functions (`oarr_sum_oO_to`, ...) dereferenced a NULL operand.
+  - `oti_exec_plan` returned 0 workers when the estimated serial time overflowed; a negative rank
+    passed the Fortran descriptor checks; `dmat.__dlpack__(copy=<not None/True/False>)` was accepted.
 
 ## [1.3.1] - 2026-11-02
 

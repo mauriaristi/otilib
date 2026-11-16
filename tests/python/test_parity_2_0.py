@@ -160,6 +160,7 @@ class _NpNs:
     neg = staticmethod(np.negative)
     abs = staticmethod(np.abs)
     e = staticmethod(lambda k, order=1: 0.0)
+    logb = staticmethod(lambda x, base: np.log(x) / np.log(base))
 
     # ****************************************************************************************************
     @staticmethod
@@ -741,6 +742,10 @@ _case("assign/set-block", lambda ns: _set(ns, lambda n: _a(n, np.ones((2, 2)))),
 _case("assign/set-one-by-one", lambda ns: _set(ns, lambda n: _a(n, [[2.0]])))
 _case("assign/set-vector-row", lambda ns: _set(ns, lambda n: _a(n, _ramp(4))))
 _case("assign/set-scalar", lambda ns: _set(ns, 6.0))
+_case("assign/set-scalar-1d", lambda ns: _set(ns, 6.0, data=_ramp(4)))
+_case("assign/set-scalar-1d-length-one", lambda ns: _set(ns, 6.0, data=_ramp(1)))
+_case("assign/set-vector-1d", lambda ns: _set(ns, lambda n: _a(n, _ramp(4) * 2.0), data=_ramp(4)))
+_case("assign/set-scalar-0d", lambda ns: _set(ns, 6.0, data=2.5))
 _case("assign/set-same-shape", lambda ns: _set(ns, lambda n: _a(n, M34 * 2.0)))
 _case("assign/adv-list", lambda ns: _assign(ns, [0, 2], 1.0), xf=_ADV)
 _MASK4 = np.array([True, False, True, False])
@@ -777,7 +782,7 @@ def _snapshot(ns, left, right):
 
 
 # ********************************************************************************************************
-def _set(ns, value):
+def _set(ns, value, data=M34):
     """
     Call ``A.set(value)`` (S1c: it is ``A[...] = value``) and return the array.
 
@@ -787,6 +792,8 @@ def _set(ns, value):
         Namespace.
     value : callable or object
         Value, or ``value(ns)`` for a callable.
+    data : array_like, optional
+        Real values of the target (default the (3, 4) matrix).
 
     Returns
     -------
@@ -794,7 +801,7 @@ def _set(ns, value):
         The mutated array.
     """
 
-    target = _a(ns, M34)
+    target = _a(ns, data)
     val = value(ns) if callable(value) else value
 
     if ns.is_np:
@@ -937,6 +944,13 @@ _case("elem/sub-function", lambda ns: ns.sub(_a(ns, _ramp(4)), _a(ns, _ramp(4) *
 _case("elem/mul-function", lambda ns: ns.mul(_a(ns, _ramp(4)), _a(ns, _ramp(4))))
 _case("elem/div-function", lambda ns: ns.div(_a(ns, _ramp(4)), _a(ns, _ramp(4) * 2)))
 _case("elem/neg-function", lambda ns: ns.neg(_a(ns, M34)))
+_case("elem/sum-two-numbers", lambda ns: ns.sum(3.0, 4.0))
+_case("elem/sub-two-numbers", lambda ns: ns.sub(3.0, 4.0))
+_case("elem/mul-two-numbers", lambda ns: ns.mul(3.0, 4.0))
+_case("elem/div-two-numbers", lambda ns: ns.div(6.0, 2.0))
+_case("elem/mul-two-ints", lambda ns: ns.mul(7, 2))
+_case("elem/logb-two-numbers", lambda ns: ns.logb(8.0, 2.0))
+_case("elem/logb-array", lambda ns: ns.logb(_a(ns, _ramp(4) + 1.0), 3.0))
 _case("elem/sum-single-element", lambda ns: ns.sum(_a(ns, _ramp(4)), _a(ns, [[2.0]])))
 _case("elem/norm", lambda ns: ns.norm(_a(ns, _ramp(4))))
 _case("elem/dot-product", lambda ns: ns.dot_product(_a(ns, _ramp(4)), _a(ns, _ramp(4))))
@@ -994,6 +1008,18 @@ _case("out/neg-leading-unit-axis", lambda ns: _unary_out(ns, "neg", (4,), (1, 4)
 _case("out/matmul-vector", lambda ns: _matmul_out(ns, (3,)))
 _case("out/matmul-vector-unit-axis", lambda ns: _matmul_out(ns, (1, 3)))
 _case("out/dot-vector", lambda ns: _matmul_out(ns, (3,), "dot"))
+_case("out/transpose-wrong-shape-1d", lambda ns: ns.transpose(
+    _a(ns, _ramp(3)), out=_a(ns, np.zeros((2, 3)))), want_exc=ValueError)
+_case("out/transpose-wrong-shape-2d", lambda ns: ns.transpose(
+    _a(ns, M34), out=_a(ns, np.zeros((3, 5)))), want_exc=ValueError)
+_case("out/transpose-right-shape", lambda ns: (np.transpose(M34) if ns.is_np else ns.transpose(
+    _a(ns, M34), out=_a(ns, np.zeros((4, 3))))), native=False)
+_case("out/solve-wrong-shape-vector", lambda ns: ns.solve(
+    _a(ns, SQ3), _a(ns, _ramp(3)), out=_a(ns, np.zeros((3, 3)))), want_exc=ValueError)
+_case("out/solve-wrong-shape-column", lambda ns: ns.solve(
+    _a(ns, SQ3), _a(ns, _ramp(3).reshape(3, 1)), out=_a(ns, np.zeros((4, 1)))), want_exc=ValueError)
+_case("out/solve-wrong-length-vector", lambda ns: ns.solve(
+    _a(ns, SQ3), _a(ns, _ramp(3)), out=_a(ns, np.zeros(4))), want_exc=ValueError)
 _case("out/reduction-unit-axis-norm", lambda ns: ns.norm(_a(ns, M34), out=_a(ns, [0.0])),
       want_exc=TypeError, exc_ok=(TypeError, ValueError), nocross=True)
 _case("out/reduction-unit-axis-dot-product", lambda ns: ns.dot_product(
@@ -1112,6 +1138,9 @@ _case("lin/solve-0d-rhs", lambda ns: ns.solve(_A33(ns), _Z0(ns)), exc_ok=(ValueE
 _case("lin/solve-wrong-rows", lambda ns: ns.solve(_A33(ns), _a(ns, _ramp(4))))
 _case("lin/solve-singular", lambda ns: ns.solve(_a(ns, np.ones((3, 3))), _X3(ns)))
 _case("lin/solve-non-square", lambda ns: ns.solve(_A34(ns), _X3(ns)))
+_case("lin/solve-non-square-column-rhs", lambda ns: ns.solve(_A34(ns), _a(ns, _ramp(3).reshape(3, 1))))
+_case("lin/solve-wide-matrix", lambda ns: ns.solve(_a(ns, M34.T), _a(ns, _ramp(4).reshape(4, 1))))
+_case("lin/solve-1d-matrix", lambda ns: ns.solve(_X3(ns), _X3(ns)))
 _case("lin/solve-stacked-vector", lambda ns: ns.solve(_a(ns, _STACK), _X3(ns)), xf=_STACK_XF)
 _case("lin/solve-stacked-matrices", lambda ns: ns.solve(_a(ns, _STACK), _a(ns, _STACK_B)), xf=_STACK_XF)
 _case("lin/solve-stacked-broadcast-b", lambda ns: ns.solve(_a(ns, _STACK), _a(ns, _STACK_B[0])),
@@ -1135,6 +1164,23 @@ _case("lin/det-non-square", lambda ns: ns.det(_A34(ns)))
 _case("lin/det-singular-n4-default-raises", lambda ns: ns.det(_a(ns, SING4)), want_exc=LINALG_ERROR,
       xf={"real": "real det is a plain real determinant: a singular matrix has det 0, no error (NumPy's "
                   "det); singular='error' is the OTI default (PLAN-ndarray.md, det semantics)"})
+_DET_DEFAULT_XF = {
+    "real": "real det is a plain real determinant: a singular matrix has det 0, no error (NumPy's det); "
+            "singular='error' is the OTI default (PLAN-ndarray.md, det semantics)"}
+_DET_EXACT_XF = {"sparse": "singular= is a dense 7c option (Phase 9 for sparse)",
+                 "semisparse": "singular= arrives through Phase U",
+                 "real": "singular= is an OTI option; real det has none"}
+_SING1 = np.zeros((1, 1))
+_SING2 = np.array([[1.0, 2.0], [2.0, 4.0]])
+for _n, _mat in ((1, _SING1), (2, _SING2), (3, SING3)):
+    _case("lin/det-singular-n%d-default-raises" % _n, lambda ns, m=_mat: ns.det(_a(ns, m)),
+          want_exc=LINALG_ERROR, xf=_DET_DEFAULT_XF)
+    _case("lin/det-singular-n%d-error-mode-raises" % _n, lambda ns, m=_mat: ns.det(
+        _a(ns, m), singular="error"), want_exc=LINALG_ERROR, xf=_DET_EXACT_XF)
+_case("lin/det-singular-exact-n1", lambda ns: ns.det(_a(ns, _SING1)) if ns.is_np else ns.det(
+    _a(ns, _SING1), singular="exact"), xf=_DET_EXACT_XF)
+_case("lin/det-singular-exact-n2", lambda ns: ns.det(_a(ns, _SING2)) if ns.is_np else ns.det(
+    _a(ns, _SING2), singular="exact"), xf=_DET_EXACT_XF)
 _case("lin/det-5x5", lambda ns: ns.det(_a(ns, np.arange(25.0).reshape(5, 5) ** 1.5 + 3.0 * np.eye(5))))
 _case("lin/det-stacked", lambda ns: ns.det(_a(ns, _STACK)), xf=_STACK_XF)
 _case("lin/det-singular-exact-n4", lambda ns: ns.det(_a(ns, SING4)) if ns.is_np else ns.det(

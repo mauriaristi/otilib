@@ -48,9 +48,9 @@ cdef class ssotinum:
 
         elif isinstance(value, Real):
 
-            if order < 0 or order > 255:
+            if order < 0 or order > _MAXORDER_OTI:
 
-                raise ValueError("order must be between 0 and 255")
+                raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
             # end if
 

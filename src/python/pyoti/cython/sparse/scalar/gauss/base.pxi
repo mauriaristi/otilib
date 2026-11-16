@@ -772,7 +772,7 @@ cdef class sotife:
     cdef ord_t  order
     cdef fesoti_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fesoti_truncate_im( indx, order, &self.num, dhl) 
 
@@ -830,7 +830,7 @@ cdef class sotife:
     cdef ord_t  order
     cdef fesoti_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fesoti_extract_deriv( indx, order, &self.num, dhl) 
 
@@ -851,7 +851,7 @@ cdef class sotife:
     cdef ord_t  order
     cdef fesoti_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fesoti_extract_im( indx, order, &self.num, dhl) 
 
@@ -872,7 +872,7 @@ cdef class sotife:
     cdef ord_t  order
     cdef fesoti_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fesoti_get_im( indx, order, &self.num, dhl) 
 
@@ -893,7 +893,7 @@ cdef class sotife:
     cdef ord_t  order
     cdef fesoti_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fesoti_get_deriv( indx, order, &self.num, dhl) 
 

@@ -84,9 +84,9 @@ cdef class oarrss:
         cdef bases_t *ptr = NULL
         cdef tuple dims = _creator_dims(shape)
 
-        if order < 0 or order > 255:
+        if order < 0 or order > _MAXORDER_OTI:
 
-            raise ValueError("order must be between 0 and 255")
+            raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
         # end if
 
@@ -156,9 +156,9 @@ cdef class oarrss:
 
         data = np.asfortranarray(source.reshape(source.shape + (1,) * (2 - ndim)))
 
-        if order < 0 or order > 255:
+        if order < 0 or order > _MAXORDER_OTI:
 
-            raise ValueError("order must be between 0 and 255")
+            raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
         # end if
 
@@ -616,9 +616,9 @@ cdef class oarrss:
 
         if order is not None:
 
-            if order < 0 or order > 255:
+            if order < 0 or order > _MAXORDER_OTI:
 
-                raise ValueError("order must be between 0 and 255")
+                raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
             # end if
 
@@ -728,7 +728,7 @@ cdef class oarrss:
             New value; the truncation order rises to the value's when it is larger.
         """
 
-        self[:, :] = rhs
+        self[...] = rhs
 
     # end function
     # ----------------------------------------------------------------------------------------------------

@@ -180,10 +180,20 @@ cdef class csr_matrix:
         self.nrows, self.ncols = arg1
         self.size = self.nrows * self.ncols
 
+        # An empty matrix: no indices, and an indptr of nrows + 1 zeros (as SciPy).
         self.p_indices = NULL
-        self.p_indptr  = NULL
+        self.p_indptr  = <uint64_t*>malloc( (self.nrows+1)*sizeof( uint64_t ) )
+
+        if not self.p_indptr:
+          raise MemoryError("Could not allocate arrays for sparse matrix.")
+        # end if
+
+        for i in range(self.nrows+1):
+          self.p_indptr[i] = 0
+        # end for
+
         self.arr    = arrso_init()
-        
+
 
 
       elif len(arg1) == 2 and type(arg1[1]) == tuple:
@@ -474,7 +484,8 @@ cdef class csr_matrix:
     res.p_indices = <uint64_t*>malloc(       self.nnz*sizeof( uint64_t ) )
     res.p_indptr  = <uint64_t*>malloc( (self.nrows+1)*sizeof( uint64_t ) )
     
-    if (not self.p_indices) or (not self.p_indptr):
+    # An empty matrix (nnz == 0) has no indices.
+    if ((not res.p_indices) and self.nnz > 0) or (not res.p_indptr):
       raise MemoryError("Could not allocate arrays for sparse matrix.")
     # end if
 
@@ -482,7 +493,9 @@ cdef class csr_matrix:
     res.ncols   = self.ncols
     res.size    = self.size
 
-    memcpy(res.p_indices, self.p_indices, self.nnz*sizeof(uint64_t) )
+    if self.nnz > 0:
+      memcpy(res.p_indices, self.p_indices, self.nnz*sizeof(uint64_t) )
+    # end if
     memcpy(res.p_indptr, self.p_indptr,  (self.nrows+1)*sizeof(uint64_t) )
 
     arrso_copy_to( &self.arr, &res.arr, dhl)
@@ -834,7 +847,8 @@ cdef class csr_matrix:
     res.p_indices = <uint64_t*>malloc(       self.nnz*sizeof( uint64_t ) )
     res.p_indptr  = <uint64_t*>malloc( (self.nrows+1)*sizeof( uint64_t ) )
     
-    if (not self.p_indices) or (not self.p_indptr):
+    # An empty matrix (nnz == 0) has no indices.
+    if ((not res.p_indices) and self.nnz > 0) or (not res.p_indptr):
       raise MemoryError("Could not allocate arrays for sparse matrix.")
     # end if
 
@@ -842,7 +856,9 @@ cdef class csr_matrix:
     res.ncols   = self.ncols
     res.size    = self.size
 
-    memcpy(res.p_indices, self.p_indices, self.nnz*sizeof(uint64_t) )
+    if self.nnz > 0:
+      memcpy(res.p_indices, self.p_indices, self.nnz*sizeof(uint64_t) )
+    # end if
     memcpy(res.p_indptr, self.p_indptr,  (self.nrows+1)*sizeof(uint64_t) )
 
     return res
@@ -880,10 +896,13 @@ cdef class csr_matrix:
     cdef uint64_t i
     cdef csr_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
     
-    arrso_get_deriv_to( indx, order, &self.arr, &res.arr, dhl)
+    # An empty matrix has no entries to differentiate.
+    if self.nnz > 0:
+      arrso_get_deriv_to( indx, order, &self.arr, &res.arr, dhl)
+    # end if
 
     return res 
 
@@ -902,7 +921,7 @@ cdef class csr_matrix:
     cdef uint64_t i, j, k
     cdef csr_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
   
     arrso_get_im_to( indx, order, &self.arr, &res.arr, dhl)
@@ -924,7 +943,7 @@ cdef class csr_matrix:
     cdef uint64_t i, j, k
     cdef csr_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     arrso_extract_im_to( indx, order, &self.arr, &res.arr, dhl)
@@ -946,7 +965,7 @@ cdef class csr_matrix:
     cdef uint64_t i, j, k
     cdef csr_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     arrso_extract_deriv_to( indx, order, &self.arr, &res.arr, dhl)
@@ -988,7 +1007,7 @@ cdef class csr_matrix:
     cdef uint64_t i, j, k
     cdef csr_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     arrso_truncate_im_to( indx, order, &self.arr, &res.arr, dhl)

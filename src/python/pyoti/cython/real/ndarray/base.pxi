@@ -1241,6 +1241,12 @@ cdef object nd_dlpack_call(const ndarr_t* view, int writeable_ok, object stream,
 
     # end if
 
+    if copy is not None and copy is not True and copy is not False:
+
+        raise TypeError(_ndmsg("dlpack_copy", type(copy).__name__))
+
+    # end if
+
     if copy is False and view.buf == NULL:
 
         raise BufferError("copy=False: this array is a temporary and can only be exported as a copy")

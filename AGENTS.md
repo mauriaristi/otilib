@@ -225,6 +225,9 @@ these local documents and are for context only.
     and they fail at compile time; never edit them in the output.
 
 ## Semi-sparse gotchas
+- **Order limit.** Truncation orders and direction orders are limited to `_MAXORDER_OTI` (150) in
+  Python, as dense (`ValueError: order must be between 0 and 150`); the C stack buffers hold 151
+  entries and the remaining C `exit()` paths go in Phase U.
 - **Logical shape over 2-D C structs.**
   - `oarrss` / `arrss` carry `_ndim` (0, 1 or 2): `(n,)` is stored n x 1 and `()` is 1 x 1.
   - Every Python path that builds an array from an operand must keep its ndim (`_nd` / `_same_nd` in
@@ -459,11 +462,31 @@ these local documents and are for context only.
   1 (trc 3)]` gives no e1^2 per element but e1^2 = 1 via SoA. Oracle tests should build operands
   with a uniform trc, or compare after `truncate_order(min trc)`.
 - **Linear algebra.**
-  - SoA `solve` / `inv` / `det` go through the real LU at every n (no closed forms). They need a
+  - SoA `solve` / `inv` go through the real LU at every n (no closed forms). They need a
     nonsingular real part (`info > 0`, LinAlgError), and they need no `set_trunc_order`: the old
     dense `det` / `invert` segfaulted without it and were wrong for n >= 4.
-  - Gauss `det` / `inv` use closed forms for n <= 3, where a singular real part gives inf/nan with
-    no status, and an LU per point above (`info > 0`). A 0 x 0 matrix has det 1.
+  - `det` uses division-free closed forms for n <= 3 and the real LU above. In the default mode
+    (`singular='error'`) an exactly singular real part is `info > 0` at every n: at n <= 3 a real
+    determinant of exactly 0 is confirmed by a pivoting elimination, so an underflowing determinant
+    of a nonsingular matrix does not raise. The confirmation runs only when the closed-form real
+    determinant is exactly 0, so at n <= 3 a real part with NaN or inf entries, or one whose
+    elimination meets a zero pivot only through rounding (`[[49, 1], [1, fl(1/49)]]`), returns a
+    value where n >= 4 raises. With `singular='exact'` it is Bird's algorithm at every n
+    (not equilibrated: entries near the ends of the double range can overflow or underflow).
+    A real part that is singular only up to rounding is not detected: the LU result inherits its
+    conditioning (documented limit; `singular='exact'` is exact there).
+  - Gauss `det` follows the same rule (closed forms for n <= 3, `info = n` for the first exactly
+    singular point in the default mode). The Gauss `inv` closed forms still give inf/nan with no
+    status; above n = 3 it is an LU per point (`info > 0`). A 0 x 0 matrix has det 1.
+  - Products skip a coefficient block of the left operand that is zero over a chunk of elements (up
+    to 4096), so `0 * inf` gives 0 there, `A * B` can differ from `B * A` when a value is not finite,
+    and a neighbour in the same chunk can change the result of a non-finite product. This is the 1.x
+    rule and is documented, not a defect; non-finite inputs are outside the determinism rule.
+  - `out=`: an `omat` holder must have the result's shape; a Gauss holder nobody shares takes any
+    shape (1.x), one with live views or exports is written in place (`_fe_store` /
+    `_soa_store_out`).
+  - A read-only dense array (`ND_WRITEABLE` clear) is never written: every writer returns
+    `OTI_ERR_READONLY` (`dnob_res_direct` sends a read-only `res` through `oarr_assign_to`).
 - **Gauss-point types** (`otife` / `omatfe`, C `feoarr_t`).
   - Same layout as semi-sparse: one `oarr_t` whose blocks are `(nblocks, nip, nrows, ncols)` (read
     with `fearr_nrows / fearr_ncols / fearr_nip`), points fastest, one nact and one trc for all
@@ -622,6 +645,8 @@ pytest tests/python/test_fem_twc.py            # TWC model: Lame check, refineme
 pytest tests/python/test_parity_2_0.py         # dense / sparse / semisparse / real against NumPy and
                                                #   each other: types, shapes, values, messages, views
 pytest tests/python/test_dense_det_7c.py       # dense det (sympy), singular=, stacked linear algebra
+pytest tests/python/test_review_2026_11.py     # the 2026-11 review's regression tests (crashers run
+                                               #   in child processes)
 ```
 
 - Tests that pin a 2.0.0 compatibility rule live in `tests/python/test_compat_2_0_*.py`; they carry no

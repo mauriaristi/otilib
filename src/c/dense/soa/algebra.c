@@ -514,6 +514,10 @@ int oarr_sum_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 
     int status;
 
+    if (arr1 == NULL || arr2 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
+
     // The common case first, one flag test: two canonical roots go straight to the entry check. Strided
     // views of one shape are iterated without packing (dnoa_axpby_views(); 1 = not that case).
     if (!(arr1->flags & arr2->flags & OARR_CANON)){
@@ -538,6 +542,11 @@ int oarr_sum_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 
 // *******************************************************************************************************
 int oarr_sum_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
+
+    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    if (num == NULL || arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
 
     DNOB_IN1(arr1, res, oarr_sum_oO_to(num, c_.in[0], c_.res, dhl));
 
@@ -567,6 +576,10 @@ int oarr_sub_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 
     int status;
 
+    if (arr1 == NULL || arr2 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
+
     // The common case first, one flag test: two canonical roots go straight to the entry check. Strided
     // views of one shape are iterated without packing (dnoa_axpby_views(); 1 = not that case).
     if (!(arr1->flags & arr2->flags & OARR_CANON)){
@@ -591,6 +604,11 @@ int oarr_sub_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 
 // *******************************************************************************************************
 int oarr_sub_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
+
+    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    if (num == NULL || arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
 
     DNOB_IN1(arr1, res, oarr_sub_oO_to(num, c_.in[0], c_.res, dhl));
 
@@ -617,6 +635,11 @@ int oarr_sub_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_sub_Oo_to(const oarr_t* arr1, const otinum_t* num, oarr_t* res, dhelpl_t dhl){
+
+    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    if (num == NULL || arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
 
     DNOB_IN1(arr1, res, oarr_sub_Oo_to(c_.in[0], num, c_.res, dhl));
 
@@ -682,6 +705,11 @@ int oarr_mul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 
 // *******************************************************************************************************
 int oarr_mul_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
+
+    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    if (num == NULL || arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
 
     DNOB_IN1(arr1, res, oarr_mul_oO_to(num, c_.in[0], c_.res, dhl));
 
@@ -784,6 +812,11 @@ int oarr_div_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 // *******************************************************************************************************
 int oarr_div_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
+    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    if (num == NULL || arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
+
     DNOB_IN1(arr1, res, oarr_div_oO_to(num, c_.in[0], c_.res, dhl));
 
     oarr_t inv;
@@ -825,6 +858,11 @@ int oarr_div_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_div_Oo_to(const oarr_t* arr1, const otinum_t* num, oarr_t* res, dhelpl_t dhl){
+
+    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    if (num == NULL || arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
 
     DNOB_IN1(arr1, res, oarr_div_Oo_to(c_.in[0], num, c_.res, dhl));
 

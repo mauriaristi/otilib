@@ -101,7 +101,7 @@ cpdef truncate(object humdir, object val, object out = None):
   cdef uint64_t i
   cdef object res
 
-  indx, order = imdir(humdir)
+  indx, order = _chk_dir(imdir(humdir))
 
   tval = type(val)
 
@@ -234,7 +234,7 @@ cpdef extract_im(object humdir, object val, object out = None):
   cdef int64_t   i 
   cdef object res
 
-  indx, order = imdir(humdir)
+  indx, order = _chk_dir(imdir(humdir))
 
   tval = type(val)
 
@@ -366,7 +366,7 @@ cpdef extract_deriv(object humdir, object val, object out = None):
   cdef uint8_t res_flag = 1
   cdef object res
 
-  indx, order = imdir(humdir)
+  indx, order = _chk_dir(imdir(humdir))
 
   tval = type(val)
 
@@ -499,7 +499,7 @@ cpdef get_im(object humdir, object val, object out = None):
   cdef uint8_t res_flag = 1
   cdef object res
 
-  indx, order = imdir(humdir)
+  indx, order = _chk_dir(imdir(humdir))
 
   tval = type(val)
 
@@ -633,7 +633,7 @@ cpdef get_deriv(object humdir, object val, object out = None):
   cdef uint8_t res_flag = 1
   cdef object res
 
-  indx, order = imdir(humdir)
+  indx, order = _chk_dir(imdir(humdir))
 
   tval = type(val)
 
@@ -703,21 +703,34 @@ cpdef get_deriv(object humdir, object val, object out = None):
       
       Sres = out
 
-      for i in range(S.data.size):          
-        ores = Sres.data[i]
-        o    = S.data[i]
-        soti_get_deriv_to( indx, order, &o.num, &ores.num, dhl)
-      # end for 
+      # The holder must have the structure of S: the C routine writes one entry per stored entry.
+      if Sres.shape != S.shape:
+        raise ValueError(_ndmsg("out_shape", Sres.shape, S.shape))
+      # end if
+
+      if Sres.nnz != S.nnz:
+        raise ValueError(_ndmsg("out_pattern"))
+      # end if
+
+      # ... and its sparsity pattern: the routine writes the entries in the order of S's indices.
+      if memcmp(Sres.p_indptr, S.p_indptr, (S.nrows+1)*sizeof(uint64_t)) != 0 or (
+         S.nnz > 0 and memcmp(Sres.p_indices, S.p_indices, S.nnz*sizeof(uint64_t)) != 0):
+        raise ValueError(_ndmsg("out_pattern"))
+      # end if
+
+      # An empty matrix has no entries to differentiate.
+      if S.nnz > 0:
+        arrso_get_deriv_to( indx, order, &S.arr, &Sres.arr, dhl)
+      # end if
 
     else:
 
       Sres = S.zeros_like()
 
-      for i in range(S.data.size):          
-        ores = Sres.data[i]
-        o    = S.data[i]
-        soti_get_deriv_to( indx, order, &o.num, &ores.num, dhl)
-      # end for
+      # An empty matrix has no entries to differentiate.
+      if S.nnz > 0:
+        arrso_get_deriv_to( indx, order, &S.arr, &Sres.arr, dhl)
+      # end if
 
       res = Sres 
 

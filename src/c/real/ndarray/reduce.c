@@ -1301,7 +1301,7 @@ static int ndr_identity(oti_ctx* ctx, int32_t op, int64_t ddof, ndarr_t* out){
 
     ops[0] = out;
 
-    if (nde_try_flat(ctx, fn, &k, NDE_NS_ARITH, 1, ops, 0, &status)){
+    if (nde_try_flat(ctx, fn, &k, NDE_NS_ARITH, 1, ops, 0, 0, &status)){
         return status;
     }
 

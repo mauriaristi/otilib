@@ -739,15 +739,17 @@ cdef class dmatfe:
     PURPOSE: Set item from dmatfe value.
     """
     #*************************************************************************************************
-    
+
+    # A strided value (A.T, a column slice) is read through its snapshot: refresh it first.
+    value._sync()
 
     tval = type(val)
 
     if tval == int:
-      
+
       # This is a slice
       if val < self.arr.nrows:
-        
+
         starti, stopi, stepi = slice( val, val+1, None).indices( self.arr.nrows )
         startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
 
@@ -1297,7 +1299,7 @@ cdef class dmatfe:
 
     # end if  
 
-    if (ip > self.nip or ip < 0 ):
+    if (ip >= self.nip or ip < 0 ):
 
       raise IndexError("Index out of bounds for ip ({0:d}) and nip ({1:d}).".format(ip,self.nip))
 

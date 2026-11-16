@@ -203,9 +203,9 @@ def get_order_im(order, val, out=None):
     cdef oarrss_t ores = oarrss_init()
     cdef arrss_t ares = arrss_init()
 
-    if order < 0 or order > 255:
+    if order < 0 or order > _MAXORDER_OTI:
 
-        raise ValueError("get_order_im: order must be between 0 and 255")
+        raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
     # end if
 
@@ -428,9 +428,9 @@ def get_order_im_array(ordi, tmp):
     cdef object width
     cdef np.ndarray[np.float64_t, ndim=2] res
 
-    if ordi < 0 or ordi > 255:
+    if ordi < 0 or ordi > _MAXORDER_OTI:
 
-        raise ValueError("get_order_im_array: order must be between 0 and 255")
+        raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
     # end if
 
@@ -529,9 +529,9 @@ def set_order_im_from_array(ordi, arr, tmp):
     cdef uint64_t nr, nc, i, j
     cdef ndir_t width
 
-    if ordi < 0 or ordi > 255:
+    if ordi < 0 or ordi > _MAXORDER_OTI:
 
-        raise ValueError("set_order_im_from_array: order must be between 0 and 255")
+        raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
     # end if
 
@@ -664,9 +664,9 @@ def trunc_dot(ordlhs, lhs, ordrhs, rhs, out=None):
     cdef object product
     cdef bint aos = isinstance(lhs, arrss) and isinstance(rhs, arrss)
 
-    if ordlhs < 0 or ordlhs > 255 or ordrhs < 0 or ordrhs > 255:
+    if ordlhs < 0 or ordlhs > _MAXORDER_OTI or ordrhs < 0 or ordrhs > _MAXORDER_OTI:
 
-        raise ValueError("trunc_dot: orders must be between 0 and 255")
+        raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
     # end if
 
@@ -771,9 +771,9 @@ def trunc_sub(order, Olhs, Orhs, out=None):
     cdef uint64_t e
     cdef int status
 
-    if order < 0 or order > 255:
+    if order < 0 or order > _MAXORDER_OTI:
 
-        raise ValueError("trunc_sub: order must be between 0 and 255")
+        raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
     # end if
 
@@ -1529,7 +1529,7 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
     cdef arrss A
     cdef uint64_t i, j, nr, nc
 
-    if nbasis < 0 or nbasis > 65535 or order < 0 or order > 255:
+    if nbasis < 0 or nbasis > 65535 or order < 0 or order > _MAXORDER_OTI:
 
         raise ValueError("get_all_ims: nbasis or order out of range")
 

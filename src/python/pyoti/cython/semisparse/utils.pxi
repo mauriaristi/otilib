@@ -8,6 +8,13 @@ import pyoti.sparse as _sparse_module
 from pyoti.sparse import set_printoptions as _sparse_set_printoptions
 
 
+# The C stack tuples hold _MAXORDER_OTI + 1 orders: the limit of every order and direction order.
+cdef extern from "oti/comm.h":
+
+    cdef enum:
+        _MAXORDER_OTI
+
+
 # ********************************************************************************************************
 def _unrank(index, order):
     """
@@ -84,7 +91,7 @@ class rawdir:
     index : int
         Global direction index within its order (the numbering of ``sotinum`` and ``ssotinum``).
     order : int
-        Direction order, 0 to 255. Order 0 is the real part and needs index 0.
+        Direction order, 0 to 150 (_MAXORDER_OTI). Order 0 is the real part and needs index 0.
 
     Examples
     --------
@@ -118,9 +125,9 @@ class rawdir:
 
         index, order = int(index), int(order)
 
-        if not 0 <= order <= 255:
+        if not 0 <= order <= _MAXORDER_OTI:
 
-            raise ValueError("rawdir order must be between 0 and 255")
+            raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
         # end if
 
@@ -342,7 +349,7 @@ cdef tuple _direction(object direction):
 
     expanded = _expand_direction(direction)
 
-    if len(expanded) > 255 or any(base < 1 or base > 65535 for base in expanded):
+    if len(expanded) > _MAXORDER_OTI or any(base < 1 or base > 65535 for base in expanded):
 
         raise ValueError("direction order or basis label out of range")
 
@@ -648,8 +655,9 @@ cdef object _assign_out(object out, object result):
     The native structures of both objects are swapped, so ``out`` keeps its identity, its logical
     shape and takes the result; the temporary result releases the old buffers. ``out`` may have the
     result's shape or extra leading axes of extent 1 (rule S1b). When ``out`` has live exports
-    (``.real``, ``get_block``), the values are copied into its buffer if the layout is unchanged;
-    otherwise the call raises ``BufferError`` (rule G1.3) and ``out`` is left untouched.
+    (``.real``, ``get_block``), the values are copied into its buffer if the layout is unchanged, or
+    if the result fits inside it; otherwise the call raises ``BufferError`` (rule G1.3) and ``out``
+    is left untouched.
 
     Parameters
     ----------
@@ -712,7 +720,12 @@ cdef object _assign_out(object out, object result):
 
             if not _same_layout(&soa_out.arr, &soa_res.arr):
 
-                _check_no_exports(soa_out)
+                # A result inside the holder's layout (its labels and order are reserved there) is
+                # written in place (contracts 11.6, rule 2); a result that needs a relayout raises.
+                _check_ss_growth(soa_out, soa_res.arr.p_bases, soa_res.arr.nbases,
+                                 soa_res.arr.trc_order)
+                soa_out[...] = soa_res
+                return out
 
             # end if
 

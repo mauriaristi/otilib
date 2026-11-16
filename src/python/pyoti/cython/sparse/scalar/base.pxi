@@ -131,6 +131,9 @@ cdef class sotinum:
     
 
     # Add warning for higher orders and orders that are not required
+    _chk_order(order)
+    if nnz is not None:
+      _chk_order(len(nnz))
     self.FLAGS = FLAGS
     cdef ndir_t* p_nnz # Static allocation of this array.
     cdef ord_t orderdef, i, size
@@ -627,6 +630,7 @@ cdef class sotinum:
 
     cdef imdir_t idx = index[ZERO]
     cdef ord_t order = index[ONE]
+    _chk_order(order)
     return soti_get_item( idx, order, &self.num, dhl)
 
   #---------------------------------------------------------------------------------------------------  
@@ -646,6 +650,7 @@ cdef class sotinum:
     cdef imdir_t index = item[i]
     cdef ord_t   order = item[j]
 
+    _chk_order(order)
     soti_set_item( value, index, order, &self.num, dhl)
 
   #---------------------------------------------------------------------------------------------------  
@@ -1088,7 +1093,7 @@ cdef class sotinum:
     cdef ord_t  order
     cdef sotinum oval
     cdef coeff_t rval
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     tval = type(val)
 
     if tval is sotinum:
@@ -1124,7 +1129,7 @@ cdef class sotinum:
     cdef ord_t  order
     cdef sotinum oval
     cdef coeff_t rval
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     tval = type(val)
 
     if tval is sotinum:
@@ -1157,7 +1162,7 @@ cdef class sotinum:
     cdef ord_t  order
     cdef sotinum_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = soti_truncate_im( indx, order, &self.num, dhl) 
 
@@ -1221,7 +1226,7 @@ cdef class sotinum:
     cdef imdir_t indx
     cdef ord_t  order
 
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     return soti_get_deriv(indx,order, &self.num, dhl) 
 
   #--------------------------------------------------------------------------------------------------- 
@@ -1240,7 +1245,7 @@ cdef class sotinum:
     cdef imdir_t indx
     cdef ord_t  order
 
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     return soti_get_item(indx,order, &self.num, dhl) 
 
   #---------------------------------------------------------------------------------------------------
@@ -1262,7 +1267,7 @@ cdef class sotinum:
     cdef ord_t  order
     cdef sotinum_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
 
     res = soti_extract_im(indx,order, &self.num, dhl) 
 
@@ -1287,7 +1292,7 @@ cdef class sotinum:
     cdef ord_t  order
     cdef sotinum_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
 
     res = soti_extract_deriv(indx,order, &self.num, dhl)
 

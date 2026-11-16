@@ -2592,9 +2592,9 @@ def _fe_zeros(shape, bases, order, nip):
 
     # end if
 
-    if order < 0 or order > 255:
+    if order < 0 or order > _MAXORDER_OTI:
 
-        raise ValueError("order must be between 0 and 255")
+        raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
     # end if
 
@@ -2647,9 +2647,9 @@ def _fe_scalar(value, bases, order, nip):
     cdef ssotinum o
     cdef uint64_t ip
 
-    if order < 0 or order > 255:
+    if order < 0 or order > _MAXORDER_OTI:
 
-        raise ValueError("order must be between 0 and 255")
+        raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
     # end if
 

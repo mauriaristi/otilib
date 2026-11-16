@@ -2610,14 +2610,20 @@ def test_singular_real_part_raises(call):
 @pytest.mark.parametrize("n", [1, 2, 3])
 def test_det_singular_real_part_closed_form(n):
     """
-    Test det of ``diag(x, 1, ..., 1)`` up to 3x3, where the closed forms need no division.
+    Test that det of ``diag(x, 1, ..., 1)`` up to 3x3 raises ``LinAlgError``: the real part is exactly
+    singular and the default mode raises at every n (decision 2026-11-14; the closed forms used to return
+    ``x``).
 
     Parameters
     ----------
     n : int
         Array size.
     """
-    _assert_oti_equal(oti.det(_singular_diag(n)), oti.e(1, order=ORDER), f"det, n={n}")
+    with pytest.raises(np.linalg.LinAlgError):
+
+        oti.det(_singular_diag(n))
+
+    # end with
 
 # end function
 # --------------------------------------------------------------------------------------------------------

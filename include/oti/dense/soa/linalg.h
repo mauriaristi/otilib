@@ -9,9 +9,10 @@
 // multi-right-hand-side dgetrs over all order-p directions. This follows
 // src/c/sparse/array/algebra_lu.c without its packing step.
 //
-// Every function returns a status and never calls exit(): DN_OK on success; info > 0 from dgetrf
-// when the real part is singular (solve, inv and the n >= 4 det of singular='error'; det of n <= 3 uses
-// division-free closed forms and Bird's algorithm is division-free at every n); or a DN_ERR_* code
+// Every function returns a status and never calls exit(): DN_OK on success; info > 0 when the real
+// part is exactly singular (from dgetrf for solve, inv and det of singular='error', the n <= 3 closed
+// forms asking it only when their real determinant is exactly 0; Bird's algorithm, singular='exact', is
+// division-free and gives the value at every n); or a DN_ERR_* code
 // (< 0; DN_ERR_SIZE, DN_ERR_MEMORY and DN_ERR_PIVOT equal OTI_LINALG_ERR_*). Every int passed to an
 // oti_d* wrapper goes through oti_lapack_fits(), and work-buffer byte counts are checked for size_t
 // overflow before malloc. The global truncation order is never read: no set_trunc_order() needed.
@@ -27,7 +28,7 @@
  * @name det modes (the singular= switch, PLAN-ndarray.md "det semantics")
  * @{
  */
-#define OARR_DET_ERROR 0 ///< Default: n >= 4 runs the real LU; an exactly singular real part is info > 0.
+#define OARR_DET_ERROR 0 ///< Default: an exactly singular real part is info > 0 at every n.
 #define OARR_DET_EXACT 1 ///< Bird's division-free algorithm at every n, whatever the real part.
 /** @} */
 
@@ -111,14 +112,19 @@ int oarr_inv_to(const oarr_t* A, oarr_t* res, dhelpl_t dhl);
 /**
  * @brief Determinant of a square matrix, with the singular= rule (PLAN-ndarray.md "det semantics").
  *
- * n = 0 gives 1. n <= 3: the division-free closed forms (cofactor expansion along the first row), in
- * both modes, so a singular real part gives the polynomial value (det(diag(e1, 1)) = e1). n >= 4 with
- * OARR_DET_ERROR: the real LU, det(A_re) by NumPy's slogdet rule sign * exp(sum log|u_ii|) (so the real
- * part equals numpy.linalg.det), then A = A_re (I + M), M = A_re^-1 (A - A_re), det A = det(A_re)
- * exp(sum_{m=1..trc} (-1)^(m+1) tr(M^m) / m), exact at the truncation order; an exactly singular real
- * part is info > 0 (a real part singular only up to rounding is not detected: the result inherits its
- * conditioning). OARR_DET_EXACT at any n: Bird's algorithm, n - 1 OTI matrix products F_{i+1} =
- * mu(F_i) A on the per-order dgemm path, det = (-1)^(n-1) (F_n)_00, whatever the real part.
+ * n = 0 gives 1. OARR_DET_ERROR (the default), n <= 3: the division-free closed forms (cofactor
+ * expansion along the first row); when their real part is exactly 0, the LU's test decides: an exactly
+ * singular real part (an exactly zero pivot of dgetrf) is its info > 0 with @p res untouched (decision
+ * 2026-11-14: the default raises at every n), a nonsingular one whose determinant underflowed
+ * (diag(1e-200, 1e-200)) returns the value. n >= 4: the real LU, det(A_re) by NumPy's slogdet rule
+ * sign * exp(sum log|u_ii|) (so the real part equals numpy.linalg.det), then A = A_re (I + M),
+ * M = A_re^-1 (A - A_re), det A = det(A_re) exp(sum_{m=1..trc} (-1)^(m+1) tr(M^m) / m), exact at the
+ * truncation order; an exactly singular real part is dgetrf's info > 0. A real part singular only up to
+ * rounding is not detected at any n: the result inherits its conditioning. OARR_DET_EXACT at any n:
+ * Bird's algorithm, n - 1 OTI matrix products F_{i+1} = mu(F_i) A on the per-order dgemm path,
+ * det = (-1)^(n-1) (F_n)_00, whatever the real part, so a singular real part gives the polynomial value
+ * (det(diag(e1, 1)) = e1). It is not equilibrated: rows or columns of very different scale can overflow
+ * or underflow its products.
  *
  * @param[in]     A        Square matrix (2-D).
  * @param[in]     singular OARR_DET_ERROR or OARR_DET_EXACT.

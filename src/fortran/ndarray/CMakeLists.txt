@@ -97,6 +97,24 @@ if (BUILD_TESTING)
     add_test (NAME fortran_nd_${otif_test} COMMAND test_fortran_nd_${otif_test})
   endforeach ()
 
+  # Regression tests for the 2026-11-14 review (W5b): a result that is also an operand
+  # (call nd_neg(x, x)), and the descriptor checks of the shim.
+  add_executable (test_fortran_nd_alias "${PROJECT_SOURCE_DIR}/tests/fortran/test_nd_alias.f90")
+  target_link_libraries (test_fortran_nd_alias PRIVATE oti_fortran_nd_testutil)
+  target_compile_options (test_fortran_nd_alias PRIVATE
+                          "$<$<COMPILE_LANGUAGE:Fortran>:${otif_test_fflags}>")
+  set_target_properties (test_fortran_nd_alias PROPERTIES
+                         Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/mod_alias")
+  if (CMAKE_C_FLAGS MATCHES "sanitize")
+    set_target_properties (test_fortran_nd_alias PROPERTIES LINKER_LANGUAGE C)
+    target_link_options (test_fortran_nd_alias PRIVATE "-fsanitize=address,undefined")
+  endif ()
+  add_test (NAME fortran_nd_alias COMMAND test_fortran_nd_alias)
+
+  add_executable (test_c_fortran_shim_review "${PROJECT_SOURCE_DIR}/tests/c/test_fortran_shim_review.c")
+  target_link_libraries (test_c_fortran_shim_review PRIVATE oti_fortran_nd)
+  add_test (NAME c_fortran_shim_review_test COMMAND test_c_fortran_shim_review)
+
   # error stop when stat is absent: the message names the status and the failing C function.
   add_test (NAME fortran_nd_errstop COMMAND test_fortran_nd_errstop)
   set_tests_properties (fortran_nd_errstop PROPERTIES PASS_REGULAR_EXPRESSION

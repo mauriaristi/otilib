@@ -18,9 +18,11 @@
 !
 ! Results:
 !   - `r` arguments are real(c_double), ALLOCATABLE, of the result's rank (any rank 0 .. 15; a rank
-!     that differs from the result's gives OTI_ERR_SHAPE). r is deallocated on entry and stays
-!     unallocated when the call fails (intent(out) semantics; it is declared intent(inout) because
-!     gfortran 16.2 corrupts an allocated rank-0 actual of an assumed-rank intent(out) dummy). The shim
+!     that differs from the result's gives OTI_ERR_SHAPE). r is deallocated once the kernel has run
+!     (so r may also be an input: call nd_neg(x, x)) and stays unallocated when the call fails
+!     (intent(out) semantics; it is declared intent(inout) because gfortran 16.2 corrupts an
+!     allocated rank-0 actual of an assumed-rank intent(out) dummy). Exception: when r is also an
+!     operand of the failing call (call nd_add(x, bad, x, stat=st)), r is left as it was. The shim
 !     allocates a LOCAL temporary with CFI_allocate and the module hands it over with move_alloc, so
 !     results may go into module variables or SAVEd allocatables (gfortran 16.2 leaves the
 !     descriptor's dtype unset when a BIND(C) intent(out) dummy fills a SAVEd actual; decision 24).
@@ -247,6 +249,11 @@ module oti_real_ndarray
       real(c_double), allocatable, intent(out) :: r(..)
       integer(c_int32_t), value :: layout, nthreads
     end function c_run
+    integer(c_int) function c_req_reads(req, r) bind(C, name='otif_req_reads')
+      import :: c_int, c_double, otif_req
+      type(otif_req), intent(in) :: req
+      real(c_double), allocatable, intent(in) :: r(..)
+    end function c_req_reads
     integer(c_int) function c_run_into(req, out, nthreads) bind(C, name='otif_run_into')
       import :: c_int, c_int32_t, c_double, otif_req
       type(otif_req), intent(in) :: req
@@ -392,10 +399,13 @@ contains
 
 
   ! ******************************************************************************************************
-  ! Deallocates r, then (when st is OTI_OK on entry: the request was prepared) runs the request into a
-  ! LOCAL temporary of r's rank and hands it over with move_alloc (the gfortran SAVE / dtype
-  ! workaround of decision 24). r is intent(inout) and deallocated here, not intent(out): gfortran
-  ! 16.2 corrupts an allocated rank-0 actual on entry to an assumed-rank allocatable intent(out) dummy.
+  ! When st is OTI_OK on entry (the request was prepared), runs the request into a LOCAL temporary
+  ! of r's rank while r is still allocated (r may be an operand of the request: call nd_neg(x, x)),
+  ! then deallocates r and hands the temporary over with move_alloc (the gfortran SAVE / dtype
+  ! workaround of decision 24). On failure r is deallocated, unless it shares memory with an operand
+  ! (c_req_reads): then it is left as it was. r is intent(inout) and deallocated here, not intent(out):
+  ! gfortran 16.2 corrupts an allocated rank-0 actual on entry to an assumed-rank allocatable
+  ! intent(out) dummy.
   subroutine deliver(req, r, layout, nthreads, st)
     type(otif_req), intent(in) :: req
     real(c_double), allocatable, intent(inout) :: r(..)
@@ -406,116 +416,180 @@ contains
     code = layout_code(layout)
     select rank (r)
     rank (0)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (1)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (2)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (3)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (4)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (5)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (6)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (7)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (8)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (9)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (10)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:,:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (11)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:,:,:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (12)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:,:,:,:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (13)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:,:,:,:,:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (14)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:,:,:,:,:,:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank (15)
-      if (allocated(r)) deallocate(r)
       block
         real(c_double), allocatable :: t(:,:,:,:,:,:,:,:,:,:,:,:,:,:,:)
         if (st == OTI_OK) st = c_run(req, t, code, nthreads)
-        if (st == OTI_OK) call move_alloc(t, r)
+        if (st == OTI_OK) then
+          if (allocated(r)) deallocate(r)
+          call move_alloc(t, r)
+        else if (c_req_reads(req, r) == 0) then
+          if (allocated(r)) deallocate(r)
+        end if
       end block
     rank default
       st = OTI_ERR_SHAPE

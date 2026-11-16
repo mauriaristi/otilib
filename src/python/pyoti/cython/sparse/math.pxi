@@ -14,6 +14,11 @@ cpdef erf(object val, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("erf", out, erf(val))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -141,6 +146,11 @@ cpdef cos(object val, object out = None):
       -  real
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("cos", out, cos(val))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -271,6 +281,11 @@ cpdef sin(object val, object out = None):
       -  real
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("sin", out, sin(val))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -403,6 +418,11 @@ cpdef tan(object val, object out = None):
       -  real
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("tan", out, tan(val))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -540,6 +560,11 @@ cpdef acos(object val, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("acos", out, acos(val))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -676,6 +701,11 @@ cpdef asin(object val, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("asin", out, asin(val))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -808,6 +838,11 @@ cpdef atan(object val, object out = None):
       -  real
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("atan", out, atan(val))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -974,6 +1009,11 @@ cpdef sinh(object val, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("sinh", out, sinh(val))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -1107,6 +1147,11 @@ cpdef cosh(object val, object out = None):
       -  real
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("cosh", out, cosh(val))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -1244,6 +1289,11 @@ cpdef tanh(object val, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("tanh", out, tanh(val))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -1379,6 +1429,11 @@ cpdef acosh(object val, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("acosh", out, acosh(val))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -1513,6 +1568,11 @@ cpdef asinh(object val, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("asinh", out, asinh(val))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -1645,6 +1705,11 @@ cpdef atanh(object val, object out = None):
       -  real
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("atanh", out, atanh(val))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -1806,6 +1871,11 @@ cpdef exp(object val, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("exp", out, exp(val))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -1947,6 +2017,11 @@ cpdef log(object val, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("log", out, log(val))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -2087,6 +2162,11 @@ cpdef log10(object val, object out = None):
     If out is not defined, then the result is a newlly allocated member containing the result.
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("log10", out, log10(val))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -2230,6 +2310,11 @@ cpdef logb(object val, coeff_t b, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("logb", out, logb(val, b))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -2326,7 +2411,7 @@ cpdef logb(object val, coeff_t b, object out = None):
   elif tval in number_types:
     import math    
     r    = val
-    rres = math.logb(r,b)
+    rres = math.log(r,b)
     if res_flag:      
       out = rres
     else:
@@ -2374,6 +2459,11 @@ cpdef sqrt(object val, object out = None):
     If out is not defined, then the result is a newlly allocated member containing the result.
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("sqrt", out, sqrt(val))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -2518,6 +2608,11 @@ cpdef cbrt(object val, object out = None):
     If out is not defined, then the result is a newlly allocated member containing the result.
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("cbrt", out, cbrt(val))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -2666,6 +2761,11 @@ cpdef pow(object val, object e, object out = None):
     If out is not defined, then the result is a newlly allocated member containing the result.
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, e, 1):
+    return _sp_store("pow", out, pow(val, e))
+  # end if
 
   cdef object res = None
   te   = type(e)
@@ -3169,6 +3269,11 @@ cpdef neg(object val, object out = None):
   """
   #***************************************************************************************************
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("neg", out, neg(val))
+  # end if
+
   cdef matso      O, Ores
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
@@ -3297,6 +3402,11 @@ cpdef abs(object val, object out = None):
       -  real
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, val, None, 1):
+    return _sp_store("abs", out, abs(val))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres

@@ -50,8 +50,8 @@ extern "C" {
  * @param[out] out       Temporary descriptor. Must be empty or a temporary on entry.
  *
  * @return OTI_OK; OTI_ERR_ARGUMENT (NULL, unknown attribute, unallocated or disassociated array);
- *         OTI_ERR_SHAPE (rank > 15, assumed size); OTI_ERR_SIZE (the product of the non-zero extents,
- *         or its byte count, overflows int64_t; checked before any stride is built);
+ *         OTI_ERR_SHAPE (rank outside 0 .. 15, assumed size); OTI_ERR_SIZE (the product of the
+ *         non-zero extents, or its byte count, overflows int64_t; checked before any stride is built);
  *         OTI_ERR_DTYPE (type or elem_len); OTI_ERR_LAYOUT
  *         (sm not a multiple of elem_len, misaligned base_addr). Failures are recorded as the calling
  *         thread's last error (oti_ctx_last_error(NULL, ...)).

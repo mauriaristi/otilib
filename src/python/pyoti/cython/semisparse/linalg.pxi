@@ -174,11 +174,8 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
         aos_matrix = K_in
         aos_rhs = b_in
 
-        if aos_matrix.arr.nrows != aos_matrix.arr.ncols:
-
-            raise np.linalg.LinAlgError(_ndmsg("linalg_square"))
-
-        # end if
+        # NumPy's messages: a matrix with fewer than two dimensions, or one that is not square.
+        _check_square(K_in)
 
         if aos_matrix.arr.nrows != aos_rhs.arr.nrows:
 
@@ -209,11 +206,8 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
     soa_matrix = K_in
     soa_rhs = b_in
 
-    if soa_matrix.arr.nrows != soa_matrix.arr.ncols:
-
-        raise np.linalg.LinAlgError(_ndmsg("linalg_square"))
-
-    # end if
+    # NumPy's messages: a matrix with fewer than two dimensions, or one that is not square.
+    _check_square(K_in)
 
     if soa_matrix.arr.nrows != soa_rhs.arr.nrows:
 

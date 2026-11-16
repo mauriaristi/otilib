@@ -328,6 +328,9 @@ cdef class omat:
         ------
         BufferError
             When the layout must grow while views or exports of the array are alive.
+        MemoryError
+            When ``nbases`` is above the largest number of bases (65535), as the creators
+            (contracts 11.7).
         """
 
         cdef bases_t k = oarr_nact(&self.arr)
@@ -341,7 +344,8 @@ cdef class omat:
 
             # end if
 
-            k = max(k, nbases)
+            # The creators' rule (and text): above 65535 bases is MemoryError, before bases_t.
+            k = max(k, _reserved_nact(nbases, ()))
 
         # end if
 

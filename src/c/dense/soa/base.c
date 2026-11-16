@@ -842,26 +842,28 @@ typedef struct {
 
 
 // *******************************************************************************************************
-// Tells whether `res` takes a result directly: NULL (no array result), an empty array, or a root whose
-// buffer and meta nobody else holds. A view or a shared root receives it through oarr_assign_to().
+// Tells whether `res` takes a result directly: NULL (no array result), an empty array, or a writeable
+// root whose buffer and meta nobody else holds. A view, a shared root or a read-only one receives it
+// through oarr_assign_to(), which refuses a read-only destination (OTI_ERR_READONLY, contracts 3.4).
 static inline int dnob_res_direct(const oarr_t* res){
 
     if (res == NULL){
         return 1;
     }
 
-    // A canonical root (OARR_CANON) is a root: only its sharing is left to read.
+    // A canonical root (OARR_CANON) is a root: only its sharing and its flag are left to read.
     if (res->flags & OARR_CANON){
 
 #ifdef OTI_ND_DEBUG
         assert(oarr_owns(res) && !dnob_is_view(res));
 #endif
 
-        return dnob_sole(res);
+        return (res->blocks.flags & ND_WRITEABLE) && dnob_sole(res);
 
     }
 
-    return !dnob_is_view(res) && (!oarr_owns(res) || dnob_can_replace(res));
+    return (res->blocks.flags & ND_WRITEABLE) && !dnob_is_view(res)
+           && (!oarr_owns(res) || dnob_can_replace(res));
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -2653,7 +2655,11 @@ int oarr_grow_layout(oarr_t* arr, bases_t nact, ord_t trc_order){
         return DN_ERR_INDEX;
     }
 
-    // Growth through a view always fails (contracts 7.2).
+    // A read-only array is not grown (contracts 3.3); growth through a view always fails (7.2).
+    if (!(arr->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
     if (dnob_is_view(arr)){
         return OTI_ERR_BUSY;
     }
@@ -3055,10 +3061,12 @@ int oarr_view_transpose(const oarr_t* src, int32_t naxes, const int32_t* axes, o
 
 // *******************************************************************************************************
 // The block-array shape (nblocks, *shape) of a reshape into *full, with one -1 resolved against the
-// element count of `src`. DN_ERR_SIZE for a bad rank or size, DN_ERR_ARGUMENT for two -1.
+// element count of `src`. DN_ERR_SIZE for a bad rank or size, DN_ERR_ARGUMENT for two -1. As NumPy, the
+// product of the nonzero extents must fit in bytes (nz, checked), so neither the element count nor a
+// stride dnob_set_layout() derives from the extents can overflow, even for an empty array.
 static int dnob_reshape_shape(const oarr_t* src, int32_t ndim, const int64_t* shape, int64_t* full){
 
-    int64_t known = 1, size = (int64_t)oarr_size(src);
+    int64_t known = 1, nz = 1, size = (int64_t)oarr_size(src);
     int32_t d, free_axis = -1;
 
     if (ndim < 0 || ndim > DNOB_MAX_SDIM || (ndim > 0 && shape == NULL)){
@@ -3079,8 +3087,17 @@ static int dnob_reshape_shape(const oarr_t* src, int32_t ndim, const int64_t* sh
 
         } else if (shape[d] < 0){
             return DN_ERR_SIZE;
-        } else {
+        } else if (shape[d] > 0){
+
+            if (nz > (INT64_MAX / (int64_t)sizeof(coeff_t)) / shape[d]){
+                return DN_ERR_SIZE;
+            }
+
+            nz    *= shape[d];
             known *= shape[d];
+
+        } else {
+            known = 0;
         }
 
         full[1 + d] = shape[d];
@@ -3278,6 +3295,11 @@ int oarr_index_set(oarr_t* dst, int32_t nidx, const nd_index_t* idx, const oarr_
         return DN_ERR_ARGUMENT;
     }
 
+    // Refused before any growth: a read-only destination is left unchanged (contracts 3.3, 3.4).
+    if (!(dst->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
     if (!dnob_key_advanced(nidx, idx)){
 
         status = dnob_key_first(nidx, idx, 0, items, &n);
@@ -3438,6 +3460,10 @@ int oarr_index_set_o(oarr_t* dst, int32_t nidx, const nd_index_t* idx, const oti
         return DN_ERR_ARGUMENT;
     }
 
+    if (!(dst->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
     // One element: written in place (the common assembly case).
     status = dnob_key_elem(dst, nidx, idx, &off, &is_elem);
 
@@ -3496,7 +3522,16 @@ int oarr_index_set_r(oarr_t* dst, int32_t nidx, const nd_index_t* idx, coeff_t v
 // *******************************************************************************************************
 int oarr_is_shared(const oarr_t* arr){
 
-    return arr != NULL && !dnob_res_direct(arr);
+    // Pinned whatever its flag: the sharing test of dnob_res_direct() without ND_WRITEABLE.
+    if (arr == NULL){
+        return 0;
+    }
+
+    if (arr->flags & OARR_CANON){
+        return !dnob_sole(arr);
+    }
+
+    return dnob_is_view(arr) || (oarr_owns(arr) && !dnob_can_replace(arr));
 
 }
 // -------------------------------------------------------------------------------------------------------

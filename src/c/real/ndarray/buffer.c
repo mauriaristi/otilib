@@ -1028,6 +1028,10 @@ fail:
 
 // *******************************************************************************************************
 // nd_view_retain() without last-error recording. res may be src (a temporary).
+// Concurrency (contracts 1.7, one writer per array): src is read (tmp = *src) before the reference is
+// taken, without a lock. No other thread may grow, relayout or release src's array while this runs;
+// a nd_grow() in between would leave tmp.data in the freed allocation. Once the reference is taken, a
+// later nd_grow() of the root fails with OTI_ERR_BUSY (refs > 1). No lock by design.
 static int ndb_view_retain(const ndarr_t* src, ndarr_t* res){
 
     ndarr_t tmp;
@@ -1323,6 +1327,9 @@ void nd_move(ndarr_t* src, ndarr_t* dst){
 
 
 // *******************************************************************************************************
+// Concurrency (contracts 1.7, one writer per array): as ndb_view_retain(), src is read before the
+// export is counted, without a lock; no other thread may grow, relayout or release src's array during
+// the call. No lock by design.
 int nd_export(const ndarr_t* src, int32_t writeable, ndarr_t* res){
 
     ndarr_t tmp;

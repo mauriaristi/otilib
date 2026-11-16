@@ -110,21 +110,6 @@ static void check(int cond, const char* name){
 
 
 // *******************************************************************************************************
-/// A check of a feature that may not have landed: expects failure until @p landed is 1 (strict XPASS).
-/// A check on the open maintainer decision (non-strict xfail): a failure is reported, not counted.
-static void check_soft(int cond, const char* name){
-
-    if (cond){
-        printf("passed: %s\n", name);
-    } else {
-        printf("xfail (maintainer decision: det n <= 3 default mode): %s\n", name);
-    }
-
-}
-// -------------------------------------------------------------------------------------------------------
-
-
-// *******************************************************************************************************
 static void check_pending(int landed, int cond, const char* name){
 
     if (landed){
@@ -1482,11 +1467,7 @@ static void test_det_sympy(void){
         } else {
             snprintf(name, sizeof(name), "det n=%d exactly singular real part: default mode status > 0",
                      dc->n);
-            if (dc->n <= 3){
-                check_soft(st > 0, name);
-            } else {
-                check(st > 0, name);
-            }
+            check(st > 0, name);   // every n, the closed forms of n <= 3 included (decision 2026-11-14)
         }
         oti_free(&d);
 
@@ -1526,7 +1507,7 @@ static void test_det_diag_e1(void){
     oarr_set_act_order(&a, 2);
 
     st = oarr_det_to(&a, &d, g_dhl);
-    check_soft(st > 0, "det(diag(e1, 1)): the default mode reports the singular real part");
+    check(st > 0, "det(diag(e1, 1)): the default mode reports the singular real part");
     oti_free(&d);
 
 #ifdef OARR_DET_EXACT_TO
@@ -1539,6 +1520,128 @@ static void test_det_diag_e1(void){
     check_pending(OTI_7C_DET_EXACT, 0, "det(diag(e1, 1)) = e1 in the exact mode (no entry point)");
 #endif
     oarr_free(&a);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+/// det of the n x n diagonal matrix diag(e1, 1, ..., 1) (nact 2, trc 2), in a stack of three (shape
+/// (3, n, n); matrix 0 is the identity, matrices 1 and 2 are diag(e1, 1, ...)) and at two Gauss points.
+/// Decision 2026-11-14: the default mode raises on the exactly singular real part at every n, the closed
+/// forms of n <= 3 included; OARR_DET_EXACT returns e1 (real 0, one in the e1 block, zero elsewhere).
+static int is_e1(const otinum_t* d){
+
+    return d->re == 0.0 && d->trc_order >= 1 && d->nact >= 1 && d->p_im[0] == 1.0
+           && (d->nact < 2 || d->p_im[1] == 0.0);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void test_det_small_singular(void){
+
+    int n, i, ip, st, ok;
+    char name[160];
+
+    for (n = 1; n <= 3; n++){
+        oarr_t a = oarr_init(), s3 = oarr_init(), r = oarr_init(), pt = oarr_init(), one = oarr_init();
+        feoarr_t fe = fearr_init(), fd = fearr_init();
+        otinum_t d = oti_init(), g = oti_init();
+        int64_t sh2[2] = {n, n}, sh3[3] = {3, n, n}, m2[2], m3[3], idx[1];
+
+        // The single matrix diag(e1, 1, ...).
+        ok = oarr_zeros_nd_to(NA, 2, sh2, ND_LAYOUT_F, TRC, &a) == OTI_OK;
+        for (i = 0; ok && i < n; i++){
+            m2[0] = m2[1] = i;
+            *at(&a, m2, 0) = (i == 0) ? 0.0 : 1.0;
+        }
+        m2[0] = m2[1] = 0;
+        if (ok){
+            *at(&a, m2, 1) = 1.0;
+            oarr_set_act_order(&a, TRC);
+        }
+        snprintf(name, sizeof(name), "small det n=%d: the matrices build", n);
+        check(ok, name);
+
+        // oarr_det_ex_to.
+        st = oarr_det_ex_to(&a, OARR_DET_ERROR, &d, g_dhl);
+        snprintf(name, sizeof(name), "oarr_det_ex_to n=%d: default mode, singular, status > 0", n);
+        check(st > 0, name);
+        oti_free(&d);
+        d = oti_init();
+        st = oarr_det_ex_to(&a, OARR_DET_EXACT, &d, g_dhl);
+        snprintf(name, sizeof(name), "oarr_det_ex_to n=%d: exact mode returns e1", n);
+        check(st == OTI_OK && is_e1(&d), name);
+        oti_free(&d);
+
+        // oarr_det_nd_to: the stack (identity, singular, singular); the first failing matrix decides.
+        ok = oarr_zeros_nd_to(NA, 3, sh3, ND_LAYOUT_F, TRC, &s3) == OTI_OK;
+        for (ip = 0; ok && ip < 3; ip++){
+            for (i = 0; i < n; i++){
+                m3[0] = ip;
+                m3[1] = m3[2] = i;
+                *at(&s3, m3, 0) = (ip > 0 && i == 0) ? 0.0 : 1.0;
+            }
+            if (ip > 0){
+                m3[0] = ip;
+                m3[1] = m3[2] = 0;
+                *at(&s3, m3, 1) = 1.0;
+            }
+        }
+        if (ok){
+            oarr_set_act_order(&s3, TRC);
+        }
+        st = oarr_det_nd_to(&s3, OARR_DET_ERROR, &r, g_dhl);
+        snprintf(name, sizeof(name), "oarr_det_nd_to n=%d: default mode, singular, status > 0", n);
+        check(ok && st > 0, name);
+        oarr_free(&r);
+        r = oarr_init();
+        st = oarr_det_nd_to(&s3, OARR_DET_EXACT, &r, g_dhl);
+        snprintf(name, sizeof(name), "oarr_det_nd_to n=%d: exact mode, det 1 then e1, e1", n);
+        ok = st == OTI_OK;
+        for (ip = 0; ok && ip < 3; ip++){
+            idx[0] = ip;
+            ok = oarr_get_elem_to(&r, 1, idx, &g) == DN_OK
+                 && ((ip == 0) ? (g.re == 1.0) : is_e1(&g));
+        }
+        check(ok, name);
+        oti_free(&g);
+        g = oti_init();
+        oarr_free(&r);
+        oarr_free(&s3);
+
+        // fearr_det_ex_to at two points.
+        ok = fearr_zeros_to(NA, (uint64_t)n, (uint64_t)n, 2, TRC, &fe) == DN_OK;
+        for (ip = 0; ok && ip < 2; ip++){
+            ok = fearr_set_ip(&a, (uint64_t)ip, &fe) == DN_OK;
+        }
+        st = fearr_det_ex_to(&fe, OARR_DET_ERROR, &fd, g_dhl);
+        snprintf(name, sizeof(name), "fearr_det_ex_to n=%d: default mode, singular, status > 0", n);
+        check(ok && st > 0, name);
+        fearr_free(&fd);
+        fd = fearr_init();
+        st = fearr_det_ex_to(&fe, OARR_DET_EXACT, &fd, g_dhl);
+        snprintf(name, sizeof(name), "fearr_det_ex_to n=%d: exact mode returns e1 at both points", n);
+        ok = st == DN_OK;
+        for (ip = 0; ok && ip < 2; ip++){
+            idx[0] = 0;
+            m2[0] = m2[1] = 0;
+            ok = fearr_get_ip_to((uint64_t)ip, &fd, &pt) == DN_OK
+                 && oarr_get_elem_to(&pt, 2, m2, &g) == DN_OK && is_e1(&g);
+            oarr_free(&pt);
+            pt = oarr_init();
+        }
+        check(ok, name);
+
+        oti_free(&g);
+        fearr_free(&fe);
+        fearr_free(&fd);
+        oarr_free(&one);
+        oarr_free(&pt);
+        oarr_free(&a);
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1831,6 +1934,7 @@ int main(void){
     test_det_sympy();
     test_det_diag_e1();
     test_det_edge();
+    test_det_small_singular();
     test_batched();
     test_batched_threads();
     test_gauss();

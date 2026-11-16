@@ -34,6 +34,12 @@ cpdef cos(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, cos(val))
+    return out
+  # end if
   #
   if tval is dnumfe:
     f = val
@@ -136,6 +142,12 @@ cpdef sin(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, sin(val))
+    return out
+  # end if
 
   #
   if tval is dnumfe:
@@ -242,6 +254,12 @@ cpdef tan(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, tan(val))
+    return out
+  # end if
 
   #
   if tval is dnumfe:
@@ -351,6 +369,12 @@ cpdef acos(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, acos(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -459,6 +483,12 @@ cpdef asin(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, asin(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -563,6 +593,12 @@ cpdef atan(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, atan(val))
+    return out
+  # end if
 
   #
   if tval is dnumfe:
@@ -701,6 +737,12 @@ cpdef sinh(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, sinh(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -806,6 +848,12 @@ cpdef cosh(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, cosh(val))
+    return out
+  # end if
 
   #
   if tval is dnumfe:
@@ -915,6 +963,12 @@ cpdef tanh(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, tanh(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1022,6 +1076,12 @@ cpdef acosh(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, acosh(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1128,6 +1188,12 @@ cpdef asinh(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, asinh(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1232,6 +1298,12 @@ cpdef atanh(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, atanh(val))
+    return out
+  # end if
 
   #
   if tval is dnumfe:
@@ -1365,6 +1437,12 @@ cpdef exp(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, exp(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1478,6 +1556,12 @@ cpdef log(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, log(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1590,6 +1674,12 @@ cpdef log10(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, log10(val))
+    return out
+  # end if
 
   #
   if tval is dnumfe:
@@ -1705,6 +1795,12 @@ cpdef logb(object val, coeff_t b, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, logb(val, b))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1750,7 +1846,7 @@ cpdef logb(object val, coeff_t b, object out = None):
   elif tval in number_types:
     import math    
     r    = val
-    rres = math.logb(r,b)
+    rres = math.log(r,b)
     if res_flag:      
       out = rres
     else:
@@ -1821,6 +1917,12 @@ cpdef sqrt(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, sqrt(val))
+    return out
+  # end if
 
   #
   if tval is dnumfe:
@@ -1937,6 +2039,12 @@ cpdef cbrt(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, cbrt(val))
+    return out
+  # end if
 
   #
   if tval is dnumfe:
@@ -2057,6 +2165,12 @@ cpdef pow(object val, coeff_t e, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, pow(val, e))
+    return out
+  # end if
 
   #
   if tval is dnumfe:
@@ -2262,6 +2376,12 @@ cpdef neg(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, neg(val))
+    return out
+  # end if
   #
   if tval is dnumfe:
     f = val
@@ -2360,6 +2480,12 @@ cpdef abs(object val, object out = None):
   if type(val) is not dmat:
 
     raise TypeError("abs: the result for a real input is a float; out= is not supported.")
+
+  # end if
+
+  if type(out) is not dmat:
+
+    raise TypeError(_ndmsg("out_type", "dmat", type(out).__name__))
 
   # end if
 

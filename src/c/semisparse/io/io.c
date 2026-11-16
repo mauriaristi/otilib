@@ -270,7 +270,9 @@ static int ssio_header_read(FILE* file, ssio_info_t* p_info){
         return SSIO_ERR_FORMAT;
     }
 
-    if (info.act_order > info.trc_order || info.nbases > (uint32_t)((bases_t)~(bases_t)0)){
+    // An order above _MAXORDER_OTI would overflow the derivative buffers of the functions.
+    if (info.act_order > info.trc_order || info.trc_order > _MAXORDER_OTI
+        || info.nbases > (uint32_t)((bases_t)~(bases_t)0)){
         return SSIO_ERR_FORMAT;
     }
 
@@ -982,7 +984,7 @@ int arrss_read(const char* filename, arrss_t* res){
         memcpy(&k16, head + 2, sizeof(k16));
         k = (bases_t)k16;
 
-        if (act > trc || ssio_aos_record_bytes(k, trc, &bytes) != SSIO_OK
+        if (act > trc || trc > _MAXORDER_OTI || ssio_aos_record_bytes(k, trc, &bytes) != SSIO_OK
             || bytes > info.payload - consumed){
 
             status = SSIO_ERR_FORMAT;

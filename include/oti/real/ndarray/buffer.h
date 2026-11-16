@@ -324,6 +324,10 @@ int nd_wrap_trusted(void* data, int32_t dtype, int32_t ndim, const int64_t* shap
  *
  * Same data, shape, strides, dtype and ND_WRITEABLE; adds one reference.
  *
+ * Concurrency (contracts 1.7, one writer per array): @p src is read before the reference is taken,
+ * without a lock, so no other thread may grow, relayout or release the array of @p src during the
+ * call. No locking by design.
+ *
  * @param[in]  src Descriptor with src->buf != NULL.
  * @param[out] res Retained descriptor. Overwritten without being released.
  *
@@ -360,6 +364,10 @@ void nd_move(ndarr_t* src, ndarr_t* dst);
  *
  * Used by nd_to_numpy() (the NumPy base object) and DLPack exports. ND_WRITEABLE of the result is
  * @p writeable; asking for a writeable export of a read-only source fails.
+ *
+ * Concurrency (contracts 1.7, one writer per array): as nd_view_retain(), @p src is read before the
+ * export is counted, without a lock; no other thread may grow, relayout or release the array of
+ * @p src during the call.
  *
  * @param[in]  src       Descriptor with src->buf != NULL.
  * @param[in]  writeable 1 for a writeable export, 0 for read-only.

@@ -14,6 +14,7 @@
 // once under pthread_once and only read afterwards (S7); the last error of NULL / the default context
 // is thread-local; the chunk dispenser uses the __atomic_* builtins on plain integers (S9).
 
+#include <math.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -975,7 +976,9 @@ int32_t oti_exec_plan(const oti_ctx* ctx, int64_t n_items, int64_t chunk_items, 
     int32_t wmax, w, best = 0;
     double t_serial, t_chunk, t_best;
 
-    // !(x > 0) also rejects NaN; the upper bound rejects infinity.
+    // !(x > 0) also rejects NaN; the upper bound rejects infinity. A NaN or infinite ns_per_item is an
+    // invalid argument, for which exec.h documents 0 (run serially); a finite cost whose product with
+    // n_items overflows is valid and gets the largest team below.
     if (n_items <= 0 || chunk_items <= 0 || !(ns_per_item > 0.0) || ns_per_item > 1e300){
         return 0;
     }
@@ -996,6 +999,12 @@ int32_t oti_exec_plan(const oti_ctx* ctx, int64_t n_items, int64_t chunk_items, 
 
     if (wmax < 2 || t_serial < OE_PLAN_K * OE_REGION_FLOOR_NS){
         return 0;                                   // never probes for a loop this small.
+    }
+
+    // n_items * ns_per_item overflowed: every estimate below would be +inf and none would beat T.
+    // Unbounded work makes every region cost negligible, so the largest team wins.
+    if (isinf(t_serial)){
+        return wmax;
     }
 
     (void)pthread_once(&oe_region_once, oe_probe_regions);

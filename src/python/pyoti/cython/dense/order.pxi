@@ -405,7 +405,8 @@ def get_order_im_array(ordi, tmp):
     Same call and layout as ``pyoti.sparse.get_order_im_array``: element (i, j) along the
     order-``ordi`` direction with global index g is at ``res[i, j + ncols * g]``, and the width
     covers the global directions over bases 1..b, b the largest base with a nonzero coefficient
-    of that order (one direction when there is none). Order 0 exports the real part.
+    of that order (one direction when there is none). Order 0 exports the real part. The layout is
+    2-D: an array of rank above 2 raises ``ValueError``.
 
     Parameters
     ----------
@@ -445,6 +446,14 @@ def get_order_im_array(ordi, tmp):
 
         S = tmp
 
+        # The side-by-side layout is 2-D (ranks 0 and 1: their n x 1 matricization); a rank above 2 is
+        # refused, as by the C layer.
+        if oarr_ndim(&S.arr) > 2:
+
+            _status("get_order_im_array", OTI_ERR_SHAPE)
+
+        # end if
+
         if ordi > 0:
 
             mb = oarr_order_max_base(ordi, &S.arr)
@@ -467,6 +476,13 @@ def get_order_im_array(ordi, tmp):
     # end if
 
     A = tmp
+
+    if arro_ndim(&A.arr) > 2:
+
+        _status("get_order_im_array", OTI_ERR_SHAPE)
+
+    # end if
+
     nr = arro_nrows(&A.arr)
     nc = arro_ncols(&A.arr)
 
@@ -510,7 +526,8 @@ def set_order_im_from_array(ordi, arr, tmp):
     ``get_order_im_array``: ``arr[i, j + ncols * g]`` is added to element (i, j) along the
     order-``ordi`` direction with global index g. ``tmp`` is modified in place; its nact grows to
     the largest base of every nonzero direction and its truncation order is raised to ``ordi``
-    when lower. Order 0 adds to the real part.
+    when lower. Order 0 adds to the real part. ``tmp`` keeps its shape; an array of rank above 2
+    raises ``ValueError``.
 
     Parameters
     ----------
@@ -546,6 +563,13 @@ def set_order_im_from_array(ordi, arr, tmp):
 
         # end if
 
+        # The layout of get_order_im_array: a rank above 2 is refused, the array unchanged.
+        if oarr_ndim(&(<omat>tmp).arr) > 2:
+
+            _status("set_order_im_from_array", OTI_ERR_SHAPE)
+
+        # end if
+
     elif isinstance(tmp, arro):
 
         nr = arro_nrows(&(<arro>tmp).arr)
@@ -554,6 +578,12 @@ def set_order_im_from_array(ordi, arr, tmp):
         if not (<arro>tmp).FLAGS & 1:
 
             raise ValueError("set_order_im_from_array: cannot modify a view")
+
+        # end if
+
+        if arro_ndim(&(<arro>tmp).arr) > 2:
+
+            _status("set_order_im_from_array", OTI_ERR_SHAPE)
 
         # end if
 
@@ -1434,8 +1464,9 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
     -------
     numpy.ndarray
         For arrays, shape (C(nbasis + order, order), nrows, ncols); entry [d, i, j] is global
-        position d (0 = real part, then orders by global index) of element (i, j). For a scalar,
-        shape (C(nbasis + order, order),). Directions using a base above ``nbasis`` are left out.
+        position d (0 = real part, then orders by global index) of element (i, j). For an array of
+        rank above 2, shape (C(nbasis + order, order), *shape). For a scalar, shape
+        (C(nbasis + order, order),). Directions using a base above ``nbasis`` are left out.
 
     Raises
     ------
@@ -1479,7 +1510,8 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
 
         # end if
 
-        return res
+        # A rank above 2: (ndir, *shape), the same C-order memory (elements in C order).
+        return res if oarr_ndim(&S.arr) <= 2 else res.reshape((ndir,) + tuple(value.shape))
 
     elif isinstance(value, arro):
 
@@ -1500,7 +1532,8 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
 
         # end for
 
-        return res
+        # Row-major elements: a rank above 2 is (ndir, *shape) over the same memory.
+        return res if arro_ndim(&A.arr) <= 2 else res.reshape((ndir,) + tuple(value.shape))
 
     # end if
 

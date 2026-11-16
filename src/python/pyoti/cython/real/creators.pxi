@@ -137,12 +137,16 @@ cpdef array( object arr,   uint64_t nip = 0):
   cdef object res
   cdef np.ndarray np_arr
 
-  tin = type(array)
+  tin = type(arr)
   
-  if (tin is dmat) or (tin is dmatfe):
+  if (tin is dmat and nip == 0) or (tin is dmatfe and (nip == 0 or nip == arr.nip)):
 
-    # check if neccesary
+    # A copy keeps the nip of arr: another nip= takes the generic path below.
     return arr.copy()
+
+  elif tin is dmatfe:
+
+    raise ValueError(_ndmsg("array_nip", nip, arr.nip))
 
   else:
 

@@ -1263,6 +1263,17 @@ int csro_solve_rhs(const csro_t* K, oarr_t* u, ord_t n, dhelpl_t dhl){
         return CSRO_ERR_SIZE;
     }
 
+    // u is read and written in place as canonical blocks (csro_solve_init()'s result): a read-only or
+    // a non-canonical u (C order, a strided view) is refused and left unchanged. Not packed: the
+    // Python solve holds an export of u's blocks across these calls.
+    if (!(u->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
+    if (!dnob_canon(u)){
+        return OTI_ERR_LAYOUT;
+    }
+
     if (n == 0 || n > oarr_trc_order(u)){
         return CSRO_ERR_ORDER;
     }

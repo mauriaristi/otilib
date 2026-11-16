@@ -327,6 +327,7 @@ int oti_exec_parallel_ok(const oti_ctx* ctx, int64_t work_items, int64_t min_ite
  * unless the region is a small part of the work, which also absorbs the error of the estimate and the
  * higher cost of a region whose threads have gone to sleep). The result is the acceptable w with the
  * smallest estimate that beats T, among w = 2, 4, 8, ... and the largest possible w; 0 if none.
+ * When T overflows to infinity (a huge n_items * ns_per_item) the result is the largest possible w.
  *
  * R(w) = a + b * w, with a and b measured once per process (pthread_once) by timing regions of 2
  * workers and of omp_get_max_threads() workers (a median of three each, after one warm-up region;

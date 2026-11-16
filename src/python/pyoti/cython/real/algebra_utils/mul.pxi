@@ -298,7 +298,7 @@ cdef object __mul__rX__(coeff_t rlhs, object rhs, object out = None):
     # end if
   elif trhs in number_types:
     rrhs = rhs
-    res = rlhs+rrhs
+    res = rlhs*rrhs
   else:
     raise TypeError("Unsupported mul operation between {0} and {1}.".format(type(rlhs),trhs))
   # end if

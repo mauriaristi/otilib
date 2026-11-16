@@ -472,18 +472,11 @@ def test_soa_block_errors():
 
 
 # ********************************************************************************************************
-@pytest.mark.parametrize("n", [
-    pytest.param(1, marks=pytest.mark.xfail(
-        strict=False, reason="maintainer decision: det n <= 3 default mode")),
-    pytest.param(2, marks=pytest.mark.xfail(
-        strict=False, reason="maintainer decision: det n <= 3 default mode")),
-    4,
-    5,
-])
+@pytest.mark.parametrize("n", [1, 2, 3, 4, 5])
 def test_soa_singular_real_part_det_raises_linalg_error(n):
     """
     Check that ``det`` of a singular real part gives LinAlgError in the default mode (split from
-    ``test_soa_singular_real_part_raises_linalg_error``; the n <= 3 rows wait for the maintainer).
+    ``test_soa_singular_real_part_raises_linalg_error``; every n, decision 2026-11-14).
 
     Parameters
     ----------

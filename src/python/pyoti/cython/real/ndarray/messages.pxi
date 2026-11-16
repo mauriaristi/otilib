@@ -31,6 +31,12 @@
 #   operand_bcast    [ValueError]   operands of an operation that do not broadcast (dense)
 #   operand_bcast_2d [ValueError]   the same, for the 2-D types
 #   out_shape        [ValueError]   an out= array whose shape is not the result's
+#   array_nip        [ValueError]   array() of a Gauss array with another nip=
+#   out_pattern      [ValueError]   a csr out= holder whose sparsity pattern is not the operand's
+#   out_type         [TypeError]    an out= argument that is not an array of the result's type
+#   dlpack_copy      [TypeError]    a copy= argument of __dlpack__ that is not None, True or False
+#   order_limit      [ValueError]   a truncation order above the C limit (_MAXORDER_OTI)
+#   header_reserved  [ValueError]   a v2 file header with a nonzero reserved byte
 #   not_aligned      [ValueError]   the inner dimensions of dot / matmul / solve differ (solve: the
 #                                   rows of the right-hand side)
 #   matmul_zero_d    [ValueError]   a 0-D operand of matmul / @
@@ -70,6 +76,12 @@ _NDMSG = {
                       "shapes, scalars and single elements; broadcasting between other shapes is "
                       "supported by pyoti.dense only",
   "out_shape":        "out has shape {}, expected {}",
+  "out_type":         "out must be a {}, got {}",
+  "array_nip":        "nip={} differs from the nip of the array ({})",
+  "out_pattern":      "out must have the sparsity pattern (indptr and indices) of the operand",
+  "dlpack_copy":      "copy must be None, True or False, got {}",
+  "order_limit":      "order must be between 0 and {}",
+  "header_reserved":  "{}: corrupt file (reserved header bytes {} are not zero)",
   "not_aligned":      "shapes {} and {} not aligned: {} (dim {}) != {} (dim {})",
   "matmul_zero_d":    "matmul: Input operand {} does not have enough dimensions (has 0, gufunc core with "
                       "signature (n?,k),(k,m?)->(n?,m?) requires 1)",

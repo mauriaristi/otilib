@@ -270,7 +270,7 @@ int ssio_peek(const char* filename, ssio_info_t* p_info){
         return SSIO_ERR_ARGUMENT;
     }
 
-    file = fopen(filename, "rb");
+    file = oti_fopen(filename, "rb");
 
     if (file == NULL){
         return SSIO_ERR_OPEN;
@@ -452,7 +452,7 @@ int ssoti_save(const char* filename, const ssotinum_t* num){
         return SSIO_ERR_ARGUMENT;
     }
 
-    file = fopen(filename, "wb");
+    file = oti_fopen(filename, "wb");
 
     if (file == NULL){
         return SSIO_ERR_OPEN;
@@ -479,7 +479,7 @@ int ssoti_save(const char* filename, const ssotinum_t* num){
     }
 
     if (status != SSIO_OK){
-        remove(filename);
+        oti_remove(filename);
     }
 
     return status;
@@ -502,7 +502,7 @@ int ssoti_read(const char* filename, ssotinum_t* res){
 
     memset(&info, 0, sizeof(info));
     *res = ssoti_init();
-    file = fopen(filename, "rb");
+    file = oti_fopen(filename, "rb");
 
     if (file == NULL){
         return SSIO_ERR_OPEN;
@@ -560,7 +560,7 @@ int oarrss_save(const char* filename, const oarrss_t* arr){
         return SSIO_ERR_ARGUMENT;
     }
 
-    file = fopen(filename, "wb");
+    file = oti_fopen(filename, "wb");
 
     if (file == NULL){
         return SSIO_ERR_OPEN;
@@ -582,7 +582,7 @@ int oarrss_save(const char* filename, const oarrss_t* arr){
     }
 
     if (status != SSIO_OK){
-        remove(filename);
+        oti_remove(filename);
     }
 
     return status;
@@ -609,7 +609,7 @@ int oarrss_read(const char* filename, oarrss_t* res){
 
     memset(&info, 0, sizeof(info));
     *res = oarrss_init();
-    file = fopen(filename, "rb");
+    file = oti_fopen(filename, "rb");
 
     if (file == NULL){
         return SSIO_ERR_OPEN;
@@ -734,7 +734,7 @@ int arrss_save(const char* filename, const arrss_t* arr){
 
     }
 
-    file = fopen(filename, "wb");
+    file = oti_fopen(filename, "wb");
 
     if (file == NULL){
         return SSIO_ERR_OPEN;
@@ -774,7 +774,7 @@ int arrss_save(const char* filename, const arrss_t* arr){
     }
 
     if (status != SSIO_OK){
-        remove(filename);
+        oti_remove(filename);
     }
 
     return status;
@@ -798,7 +798,7 @@ int arrss_read(const char* filename, arrss_t* res){
 
     memset(&info, 0, sizeof(info));
     *res = arrss_init();
-    file = fopen(filename, "rb");
+    file = oti_fopen(filename, "rb");
 
     if (file == NULL){
         return SSIO_ERR_OPEN;

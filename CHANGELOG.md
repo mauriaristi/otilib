@@ -11,6 +11,34 @@ header, the Fortran module, the Python package and the conda recipe. Use
 
 ## [Unreleased]
 
+### Added
+
+- Native Windows build with conda-forge's MinGW-w64 GCC / gfortran (`environment-win.yml`, the
+  "Native Windows" section of `AGENTS.md`). CMake makes MinGW import libraries for conda-forge's
+  DLL-only `libblas` / `liblapack` (`cmake/MinGWImportLibs.cmake`, `cmake/mingw_implib.py`), the
+  Cython build runs setuptools' `mingw32` compiler, and the C and Python test suites pass.
+- `oti_fopen`, `oti_remove` and `oti_rename` (`include/oti/core/utils.h`): file names are UTF-8 on
+  every platform (on Windows they go through the `_w*` functions). All save / read functions use
+  them, so names such as `café-π.bin` work on Windows.
+
+### Changed
+
+- The direction-helper temporaries are allocated on first use instead of all at `dhelp_load`
+  (`_NTMPS_PER_THREAD` slots per OpenMP thread for each of the 150 orders). Linux and macOS only
+  backed the pages touched, but Windows commits every allocation: `import pyoti` committed ~2.5 GB
+  per thread (~50 GB at 20 threads) and parallel `ctest` ran out of memory. It now commits ~0.4 GB.
+- The Cython build command runs through `cmake -E env` and the Python found by
+  `find_package(Python)` (`Python_EXECUTABLE`) instead of `CC=... python` from the shell, and the
+  pure Python files are copied with `cmake -E copy` instead of `cp`. The conda recipe passes
+  `-DPython_EXECUTABLE="$PYTHON"`.
+- The C++ tests are built only when a C++ compiler is available.
+- `pyoti.whereotilib.getpath()` no longer doubles backslashes on Windows.
+
+### Fixed
+
+- The dense byte budget (`OTI_DENSE_MAX_MB` default) now uses the physical memory on Windows
+  instead of the 64 GiB fallback.
+
 ## [1.3.1] - 2026-11-02
 
 Fixes the 1.3.0 conda deployment, which failed on every platform and published no package.

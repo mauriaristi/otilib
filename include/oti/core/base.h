@@ -160,11 +160,28 @@ bases_t dhelp_default_nbasis(ord_t order);
 // ----------------------------------------------------------------------------------------------------
 
 /**************************************************************************************************//**
-@brief Load the temporal arrays from the helper.
+@brief Set up the temporal arrays of a direction helper.
+
+Allocates the Ntmps-long pointer arrays with every slot NULL, then allocates the first
+_NUM_EAGER_TMPS slots (the ones read directly). The other slots are allocated on first use by
+dhelp_tmp_ensure(). Exits on an allocation failure.
 
 @param p_dH: Pointer to a Direction helper
-******************************************************************************************************/ 
+******************************************************************************************************/
 void dhelp_load_tmps( dhelp_t* p_dH);
+// ----------------------------------------------------------------------------------------------------
+
+/**************************************************************************************************//**
+@brief Allocate temporal slot `i` of a direction helper.
+
+Allocates p_im[i], p_idx[i], p_ims[i], p_ids[i], p_nnz[i] and, last, p_size[i] with a release store,
+so a non-NULL p_size[i] means the slot is complete. Exits on an allocation failure. Not thread-safe
+by itself: call it through dhelp_tmp_ensure(), or before any parallel use.
+
+@param p_dH: Pointer to a Direction helper
+@param i: Slot index, i < p_dH->Ntmps.
+******************************************************************************************************/
+void dhelp_alloc_tmp( dhelp_t* p_dH, ndir_t i);
 // ----------------------------------------------------------------------------------------------------
 
 /**************************************************************************************************//**

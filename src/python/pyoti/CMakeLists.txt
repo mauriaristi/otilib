@@ -36,8 +36,15 @@ SET(CYTHON_LINK_DIR      "${PROJECT_BINARY_DIR}/lib"                     )
 SET(CYTHON_COMPILE_INTEL_FLAG "False")
 SET(CYTHON_COMPILE_GNU_FLAG "False")
 
-# Use the default compiler as the precall for the cython command line.
+# Use the default compiler as the precall for the cython command line (passed through
+# "cmake -E env", which works with every generator and shell).
 SET(CYTHON_CMD_CALL_PREC "CC=${CMAKE_C_COMPILER}")
+SET(CYTHON_SETUP_COMPILER_ARG "")
+
+if (MINGW)
+  # setuptools uses MSVC on Windows unless told otherwise; its mingw32 compiler reads CC.
+  SET(CYTHON_SETUP_COMPILER_ARG "--compiler=mingw32")
+endif()
 
 # Compiler dependent flags:
 if (CMAKE_C_COMPILER_ID STREQUAL "Intel")
@@ -120,22 +127,26 @@ ADD_CUSTOM_COMMAND (
 	POST_BUILD
 	# COMMAND python3 ${CYTHON_SETUP_DIR}/setup.py build_ext -b${PROJECT_BINARY_DIR} 
 	# COMMAND CC=icc python3 ${CYTHON_SETUP_DIR}/setup.py build_ext -b${PROJECT_BINARY_DIR} 
-	COMMAND ${CYTHON_CMD_CALL_PREC} python ${CYTHON_SETUP_DIR}/setup.py -q build_ext -b${PROJECT_BINARY_DIR} -j 8 -v
+	COMMAND ${CMAKE_COMMAND} -E env ${CYTHON_CMD_CALL_PREC}
+	        ${Python_EXECUTABLE} ${CYTHON_SETUP_DIR}/setup.py -q build_ext
+	        ${CYTHON_SETUP_COMPILER_ARG} -b${PROJECT_BINARY_DIR} -j 8 -v
 )
-# TODO: This may not work in Windows.... Check this, maybe change to FILE(COPY ...)
-#  ---- 
+# Copy the pure Python files with CMake's portable copy commands.
+SET(PYOTI_PY_SRC_DIR "${PROJECT_SOURCE_DIR}/src/python/pyoti/python")
+
 ADD_CUSTOM_COMMAND (
 	TARGET  oticython
 	POST_BUILD
-	# COMMAND pwd
-	COMMAND cp ${PROJECT_SOURCE_DIR}/src/python/pyoti/python/__init__.py      ${CYTHON_BUILD_DIR}/
-	COMMAND cp ${PROJECT_SOURCE_DIR}/src/python/pyoti/python/whereotilib.py   ${CYTHON_BUILD_DIR}/
-	COMMAND cp ${PROJECT_SOURCE_DIR}/src/python/pyoti/python/auxFunctions.py  ${CYTHON_BUILD_DIR}/
-	COMMAND cp ${PROJECT_SOURCE_DIR}/src/python/pyoti/python/fmod_writer.py   ${CYTHON_BUILD_DIR}/
-	COMMAND cp ${PROJECT_SOURCE_DIR}/src/python/pyoti/python/cmod_writer.py   ${CYTHON_BUILD_DIR}/
-	COMMAND cp -R ${PROJECT_SOURCE_DIR}/src/python/pyoti/python/source_conv   ${CYTHON_BUILD_DIR}/
-	COMMAND cp ${PROJECT_SOURCE_DIR}/src/python/pyoti/python/base_derivs_fortran.f90   ${CYTHON_BUILD_DIR}/
-	COMMAND cp ${PROJECT_SOURCE_DIR}/src/python/pyoti/python/core_functions.f90   ${CYTHON_BUILD_DIR}/
+	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/__init__.py            ${CYTHON_BUILD_DIR}/
+	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/whereotilib.py         ${CYTHON_BUILD_DIR}/
+	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/auxFunctions.py        ${CYTHON_BUILD_DIR}/
+	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/fmod_writer.py         ${CYTHON_BUILD_DIR}/
+	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/cmod_writer.py         ${CYTHON_BUILD_DIR}/
+	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/base_derivs_fortran.f90 ${CYTHON_BUILD_DIR}/
+	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/core_functions.f90     ${CYTHON_BUILD_DIR}/
+	# copy_directory copies the contents, so the destination names source_conv itself.
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${PYOTI_PY_SRC_DIR}/source_conv
+	        ${CYTHON_BUILD_DIR}/source_conv
 )
 
 # -------------------------------------------------------------------

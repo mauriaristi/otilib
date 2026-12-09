@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include <math.h>
 #include <oti/oti.h>
+#include "test_child.h"
 #include <oti/semisparse.h>
 #include <oti/dense.h>
 
@@ -1863,7 +1864,6 @@ static void test_beyond_table(dhelpl_t dhl, const char* tag){
  * the rank fallback of the kernels. */
 static void test_rank_fallback_child(const char* self){
 
-    char cmd[4096];
     int rc;
 
     if (self == NULL || strlen(self) > 3000 || strchr(self, '\'') != NULL){
@@ -1873,10 +1873,7 @@ static void test_rank_fallback_child(const char* self){
 
     }
 
-    snprintf(cmd, sizeof(cmd), "OTI_SS_TABLE_CACHE_MB=0 '%s' --rank-fallback", self);
-    fflush(stdout);
-    fflush(stderr);
-    rc = system(cmd);
+    rc = run_child("OTI_SS_TABLE_CACHE_MB", "0", self, "--rank-fallback");
     check(rc == 0, "rank fallback (child with OTI_SS_TABLE_CACHE_MB=0) passes");
 
 }
@@ -1938,7 +1935,6 @@ static void test_budget_child(dhelpl_t dhl){
 /* Reruns the test executable with OTI_DENSE_MAX_MB=1 (the budget is read once per process). */
 static void test_budget_run_child(const char* self){
 
-    char cmd[4096];
     int rc;
 
     if (self == NULL || strlen(self) > 3000 || strchr(self, '\'') != NULL){
@@ -1948,10 +1944,7 @@ static void test_budget_run_child(const char* self){
 
     }
 
-    snprintf(cmd, sizeof(cmd), "OTI_DENSE_MAX_MB=1 '%s' --budget", self);
-    fflush(stdout);
-    fflush(stderr);
-    rc = system(cmd);
+    rc = run_child("OTI_DENSE_MAX_MB", "1", self, "--budget");
     check(rc == 0, "byte budget (child with OTI_DENSE_MAX_MB=1) passes");
 
 }

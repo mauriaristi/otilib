@@ -18,7 +18,11 @@
 #include <unistd.h>
 #include <signal.h>
 #include <dirent.h>
+#if defined(_WIN32)
+#include <direct.h>
+#else
 #include <sys/resource.h>
+#endif
 #include <oti/oti.h>
 #include <oti/semisparse.h>
 #include <oti/dense.h>
@@ -95,6 +99,24 @@ static int approx_equal(coeff_t a, coeff_t b, double tol){
 // Scratch directory, removed by the test at the end.
 static void make_scratch_dir(void){
 
+#if defined(_WIN32)
+    // No mkdtemp: try <TEMP>/oti_dense_io_<pid>_<n> until _mkdir creates a new directory.
+    const char* base = getenv("TEMP");
+    int n, made = 0;
+
+    if (base == NULL || base[0] == '\0'){
+        base = ".";
+    }
+
+    for (n = 0; n < 1000 && !made; n++){
+
+        snprintf(g_dir, sizeof(g_dir), "%s/oti_dense_io_%ld_%d", base, (long)getpid(), n);
+        made = (_mkdir(g_dir) == 0);
+
+    }
+
+    if (!made){
+#else
     const char* base = getenv("TMPDIR");
 
     if (base == NULL || base[0] == '\0'){
@@ -104,6 +126,7 @@ static void make_scratch_dir(void){
     snprintf(g_dir, sizeof(g_dir), "%s/oti_dense_io_XXXXXX", base);
 
     if (mkdtemp(g_dir) == NULL){
+#endif
 
         fprintf(stderr, "test harness: cannot create a temporary directory under %s\n", base);
         exit(2);
@@ -1732,8 +1755,9 @@ static int count_tmp_files(void){
 // A write failure gives DNIO_ERR_IO from the three writers, leaves no temporary file, and an existing
 // file of that name survives untouched (saves are atomic: temporary file, then rename). The failure is
 // made with a lowered soft RLIMIT_FSIZE (the hard limit is kept) and SIGXFSZ ignored, then both are
-// restored. Also: saving onto a directory fails with DNIO_ERR_OPEN and leaves no temporary file.
-static void test_write_failure(void){
+// restored. Not on Windows, which has no RLIMIT_FSIZE.
+#if !defined(_WIN32)
+static void test_write_failure_rlimit(void){
 
     otinum_t num = make_scalar(20, 3, 3), keep = make_scalar(2, 2, 2), back = oti_init();
     oarr_t soa   = make_soa(2, 20, 20, 3, 3);
@@ -1810,14 +1834,34 @@ static void test_write_failure(void){
         && count_tmp_files() == 0, "the writers work again and replace the file after the limit is back");
     oti_free(&back);
 
-    // The target cannot be replaced (a directory): DNIO_ERR_OPEN, no temporary file left.
-    check(oti_save(g_dir, &keep) == DNIO_ERR_OPEN && count_tmp_files() == 0,
-          "saving onto a directory gives DNIO_ERR_OPEN and no temporary file");
-
     oti_free(&num);
     oti_free(&keep);
     oarr_free(&soa);
     arro_free(&aos);
+
+}
+#endif
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Write failures (test_write_failure_rlimit), and: saving onto a directory fails with DNIO_ERR_OPEN and
+// leaves no temporary file.
+static void test_write_failure(void){
+
+    otinum_t keep = make_scalar(2, 2, 2);
+
+#if defined(_WIN32)
+    fprintf(stderr, "skipped: write failures through RLIMIT_FSIZE (not available on Windows)\n");
+#else
+    test_write_failure_rlimit();
+#endif
+
+    // The target cannot be replaced (a directory): DNIO_ERR_OPEN, no temporary file left.
+    check(oti_save(g_dir, &keep) == DNIO_ERR_OPEN && count_tmp_files() == 0,
+          "saving onto a directory gives DNIO_ERR_OPEN and no temporary file");
+
+    oti_free(&keep);
 
 }
 // -------------------------------------------------------------------------------------------------------

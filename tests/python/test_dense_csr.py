@@ -551,7 +551,8 @@ def test_real_part_is_shared():
 
     real.data[0] = 123.0
     assert K.toarray().real[0, int(K.indices[0])] == 123.0
-    np.testing.assert_array_equal((real @ np.ones(5)), K.real.toarray() @ np.ones(5))
+    # Sparse and dense products sum in a different order (the BLAS vendor decides the latter).
+    np.testing.assert_allclose((real @ np.ones(5)), K.real.toarray() @ np.ones(5), rtol=1e-14)
 
     with pytest.raises(ValueError):
 

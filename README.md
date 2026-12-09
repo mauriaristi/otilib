@@ -162,7 +162,33 @@ This library has been tested on:
 
 - **Unix** platforms (Ubuntu, CentOS, Rocky Linux).
 - **macOS** (Tested on Tahoe 26.*)
-- **Windows** (Works only under Windows Subsystem for Linux - [WSL](https://learn.microsoft.com/en-us/windows/wsl/) ). Native Windows builds are not supported.
+- **Windows** (Windows 11), natively with conda-forge's MinGW-w64 GCC / gfortran (see below), or
+  under the [Windows Subsystem for Linux](https://learn.microsoft.com/en-us/windows/wsl/).
+
+### Native Windows
+
+Use the Windows environment file and the MinGW toolchain it installs. From an Anaconda PowerShell
+Prompt, at the repository root:
+
+``` powershell
+conda env create -f environment-win.yml
+conda activate pyoti
+cmake -S . -B build -G "MinGW Makefiles" `
+  -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc `
+  -DCMAKE_Fortran_COMPILER=x86_64-w64-mingw32-gfortran `
+  -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ `
+  -DCMAKE_PREFIX_PATH="$env:CONDA_PREFIX\Library"
+cmake --build build -j 8
+```
+
+`conda develop` may fail on Windows; a `.pth` file makes the build importable instead:
+
+``` powershell
+python -c "import sysconfig, pathlib; pathlib.Path(sysconfig.get_paths()['purelib'], 'pyoti-dev.pth').write_text(r'$PWD\build')"
+```
+
+Use the prefixed compiler names, the `MinGW Makefiles` generator (not Ninja) and a short path to the
+repository (the MinGW linker cannot open paths over 260 characters).
 
 
 
@@ -173,7 +199,8 @@ This library has been tested on:
 The current version depends on ```stdlib.h```, ```math.h``` and a LAPACK / BLAS library (LP64,
 32-bit integers), found at build time by CMake (>= 3.22):
 
-* conda: `libblas` and `liblapack` (already in `environment.yml`).
+* conda: `libblas` and `liblapack` (already in `environment.yml` and `environment-win.yml`; on
+  Windows CMake creates the MinGW import libraries for them).
 * Linux: `liblapack-dev` or `libopenblas-dev` from the system package manager.
 * macOS: Accelerate, part of the OS (`cmake -DOTI_BLA_VENDOR=Apple ..`).
 

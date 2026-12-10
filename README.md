@@ -108,7 +108,7 @@ Additional static combinations can be generated with the `pyoti.cmod_writer` (`p
 
 ### Quick Install (Conda)
 
-Pre-built conda packages are published for **Linux (`linux-64`)** and **macOS (`osx-64`, `osx-arm64`)**. Native Windows users should [build from source](#native-windows) or use WSL.
+Pre-built conda packages are published for **Linux (`linux-64`)**, **macOS (`osx-64`, `osx-arm64`)**, and **Windows (`win-64`)**.
 
 Make sure Conda is installed (e.g., [Miniforge](https://github.com/conda-forge/miniforge) or [Anaconda](https://www.anaconda.com/download)), then create an environment:
 
@@ -270,23 +270,23 @@ Querying the version from each language:
 printf("%s\n", oti_version());        /* version of the linked library */
 printf("%s\n", OTI_VERSION_STRING);   /* version of the headers compiled against */
 
-#if OTI_VERSION_NUMBER >= OTI_VERSION_ENCODE(1, 3, 0)
-    /* feature available since 1.3.0 */
+#if OTI_VERSION_NUMBER >= OTI_VERSION_ENCODE(1, 4, 0)
+    /* feature available since 1.4.0 */
 #endif
 ```
 
 ```fortran
 USE oti_version
 
-WRITE(*,*) OTI_VERSION_STRING     ! e.g., "1.3.1"
-WRITE(*,*) OTI_VERSION_NUMBER     ! e.g., 10301
+WRITE(*,*) OTI_VERSION_STRING     ! e.g., "1.4.0"
+WRITE(*,*) OTI_VERSION_NUMBER     ! e.g., 10400
 ```
 
 ```python
 import pyoti
 
-pyoti.__version__          # e.g., '1.3.1'
-pyoti.__version_info__     # e.g., (1, 3, 1)
+pyoti.__version__          # e.g., '1.4.0'
+pyoti.__version_info__     # e.g., (1, 4, 0)
 pyoti.core.c_version()     # version of the linked C library
 ```
 

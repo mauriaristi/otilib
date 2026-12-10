@@ -11,18 +11,29 @@ header, the Fortran module, the Python package and the conda recipe. Use
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-09
+
 ### Added
 
 - Native Windows build with conda-forge's MinGW-w64 GCC / gfortran (`environment-win.yml`, the
   "Native Windows" section of `AGENTS.md`). CMake makes MinGW import libraries for conda-forge's
   DLL-only `libblas` / `liblapack` (`cmake/MinGWImportLibs.cmake`, `cmake/mingw_implib.py`), the
   Cython build runs setuptools' `mingw32` compiler, and the C and Python test suites pass.
+- Windows (`win-64`) conda packaging and CI checks: split the recipe build script into
+  `conda/build.sh` (Linux/macOS) and `conda/bld.bat` (Windows MinGW-w64), added `win-64` MinGW
+  build/runtime dependencies and updated package metadata in `conda/meta.yaml`, added
+  `windows-latest` to `.github/workflows/build_and_upload_conda.yaml`, and enabled dry-run CI
+  builds on pull requests targeting `master` and `workflow_dispatch`.
 - `oti_fopen`, `oti_remove` and `oti_rename` (`include/oti/core/utils.h`): file names are UTF-8 on
   every platform (on Windows they go through the `_w*` functions). All save / read functions use
   them, so names such as `café-π.bin` work on Windows.
+- `CITATION.cff` (CFF 1.2.0) for software and thesis citation metadata on GitHub.
 
 ### Changed
 
+- Reorganized and updated `README.md` with a quick-start example, key conventions, accurate
+  implementation/layout parity, macOS/Windows build notes, test and tuning instructions, links to
+  `examples/`, contributing guidelines, citation block, and license section.
 - The direction-helper temporaries are allocated on first use instead of all at `dhelp_load`
   (`_NTMPS_PER_THREAD` slots per OpenMP thread for each of the 150 orders). Linux and macOS only
   backed the pages touched, but Windows commits every allocation: `import pyoti` committed ~2.5 GB

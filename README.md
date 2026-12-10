@@ -1,176 +1,172 @@
-# OTIlib #
+# OTIlib
 
 <p align="center">
-An open source library for Order Truncated Imaginary (OTI) Numbers. 
+An open-source library for Order Truncated Imaginary (OTI) Numbers.<br>
 An algebra for efficient high-order differentiation with respect to multiple variables.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"></a>
+  <a href="https://anaconda.org/mauriaristi/pyoti"><img src="https://anaconda.org/mauriaristi/pyoti/badges/version.svg" alt="Conda Version"></a>
+  <a href="https://mauriaristi.github.io/otilib/"><img src="https://img.shields.io/badge/docs-online-brightgreen.svg" alt="Documentation"></a>
+  <a href="https://github.com/mauriaristi/otilib/actions/workflows/build_and_upload_conda.yaml"><img src="https://github.com/mauriaristi/otilib/actions/workflows/build_and_upload_conda.yaml/badge.svg" alt="Conda Build"></a>
 </p>
 
 Useful links:
 
 * [Changelog](CHANGELOG.md)
 * [Documentation](https://mauriaristi.github.io/otilib/) (work in progress)
-* Additional theory, references, lecture notes, and other information on Hypercomplex-based Automatic Differentiation [HYPAD](https://ceid.utsa.edu/HYPAD/).
+* Additional theory, references, lecture notes, and publications on Hypercomplex-based Automatic Differentiation: [HYPAD](https://ceid.utsa.edu/HYPAD/)
 
+---
 
-# OVERVIEW #
+## Overview
 
-**OTILIB** is a library that implements the Order Truncated Imaginary numbers (OTI numbers), a hypercomplex algebra that computes exact high-order derivatives with respect to many variables at once. An OTI number stores a real value and coefficients that carry derivative information up to a chosen order.  Arithmetic and supported
-mathematical functions propagate these coefficients through your calculation.  
+**OTIlib** implements Order Truncated Imaginary (OTI) numbers, a hypercomplex algebra that computes exact high-order derivatives with respect to many variables in a single evaluation. An OTI number stores a real value alongside imaginary coefficients carrying derivative information up to a chosen truncation order. Arithmetic and supported mathematical functions propagate these coefficients through your calculation.
 
-You write your program once, with OTI numbers in place of real numbers, and the library returns the value
-of the result together with coefficients that contains its derivatives up to the order you choose. This allows you to extract first derivatives, higher derivatives, and mixed derivatives of a computed result.
+You write your program once using OTI numbers in place of real numbers, and the library returns the function value together with coefficients that contain its first, higher-order, and mixed partial derivatives up to the chosen order.
 
-OTI numbers extend the Dual numbers. A Dual number $a + b \epsilon, \epsilon^2 = 0$  with $\epsilon^2 = 0$ carries only first derivatives of one variable. An OTI number carries one imaginary unit
-$\epsilon_1, \ldots, \epsilon_m$ per variable and truncates products only above a chosen order, so
-terms such as $\epsilon_1^5$ or $\epsilon_1^2\epsilon_2$ survive and hold the corresponding
-high-order and mixed derivatives.
+OTI numbers generalize Dual numbers. A Dual number $a + b\epsilon$ with $\epsilon^2 = 0$ carries only a single first derivative with respect to one variable. An OTI number introduces one imaginary unit $\epsilon_1, \ldots, \epsilon_m$ per variable and truncates products only above a chosen order, so terms such as $\epsilon_1^5$ or $\epsilon_1^2 \epsilon_2$ survive and hold the corresponding high-order and mixed derivatives.
 
-The project began in 2016, when OTI numbers were initially developed in the PhD thesis titled 
-["Order Truncated Imaginary Algebra for Computation of Multivariable High-Order Derivatives in Finite Element Analysis"](https://www.proquest.com/docview/2749270507/) from Universidad EAFIT, in Medellin, Colombia.
+The project began in 2016, when OTI numbers were developed in the PhD thesis ["Order Truncated Imaginary Algebra for Computation of Multivariable High-Order Derivatives in Finite Element Analysis"](https://www.proquest.com/docview/2749270507/) at Universidad EAFIT, Medellín, Colombia.
 
-
-### Languages and execution
-
-The library implements the OTI algebra in a **C core** and exposes it to **Python** using Cython as `pyoti`, with NumPy and SciPy integration; and partially, to **Fortran** which provides generated fixed-size OTI types and a limited first-order sparse type.   Current Fortran tests check representative scalar arithmetic, an elementary function, and version information. Fortran also supplies the BLAS/LAPACK wrappers used by the C core; but it does not yet expose the full dynamic C API to Fortran applications. 
-
-For every implementation it provides:
-
-* **Scalars**: arithmetic (`+ - * /`, powers) between OTI numbers and real numbers.
-* **Elementary functions**: `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`,
-  `asinh`, `acosh`, `atanh`, `exp`, `log`, `log10`, `logb`, `sqrt`, `cbrt`, `pow`, `erf`, `abs`.
-* **Arrays and matrices** of OTI numbers: elementwise operations and functions, matrix product,
-  dot product, transpose, norm, indexing and slicing.
-* **Dense linear algebra** on OTI matrices: `solve`, `inv`, `det`, `lu_factor`, `lu_solve`. These
-  routines factor the real part once with LAPACK and reuse that factorization for every derivative.
-* **Derivative access**: read and write individual imaginary coefficients and derivatives
-  (`get_im`, `get_deriv`, `set_im`, `extract_im`, `extract_deriv`, `get_all_derivs`, ...), and change
-  the truncation order of a number.
-* **Utilities**: Taylor series evaluation (`rom_eval`), `interp1d`, `moving_average`,
-  truncated products and subtractions.
-* **Save and read** of OTI numbers and arrays in binary files.
-* **Finite elements**: Gauss-point OTI types, OTI sparse matrices (`lil_matrix`, `csr_matrix`) with
-  a sparse solver (SciPy SuperLU by default; UMFPACK and CHOLMOD optionally), and the `pyoti.fem`
-  module (meshes through GMSH, 1D/2D/3D Lagrange elements, numerical integration, assembly). This
-  lets you compute derivatives of a finite element solution with respect to material, load or
-  geometry parameters.
-
-Selected CPU operations use **OpenMP**. Matrix multiplication and linear algebra also use
-**BLAS/LAPACK**, whose threading depends on the linked library. Avoid assigning all CPU cores
-to both OpenMP and BLAS at the same time.
-
-The current release does not provide Julia, MATLAB, or Rust bindings, MPI execution, or CUDA,
-HIP, or Metal backends.
-
-
-
-### Available implementations
-
-
-OTIlib provides four implementations. They differ in how they store the
-imaginary coefficients, so each one suits a different kind of problem.
-
-| Implementation | Python module | Storage | Best suited for |
-|---|---|---|---|
-| **Dense** (default) | `pyoti.dense` (also `import pyoti`) | Stores every coefficient over the bases $1 \ldots n$; each number carries its own truncation order (up to 150). | General use with a moderate number of variables. |
-| **Semi-sparse** | `pyoti.semisparse` | Stores every coefficient, but only over the bases the number actually uses (base labels up to 65535). | Problems with a handful to about 100 parameters at moderate order, for example FEM and CFD models. |
-| **Sparse** | `pyoti.sparse` | Stores only the nonzero imaginary directions. | Many variables where each result depends on only a few of them. |
-| **Static** | `pyoti.static.onumm<M>n<N>` | Fixed number of bases `M` and fixed order `N`, generated at compile time. | Small, fixed problems where speed matters most. |
-
-
-The dense, semi-sparse and sparse implementations share the same Python API. A script written for
-`pyoti.sparse` runs unchanged with `pyoti.semisparse` or `pyoti.dense`. Each of these three
-implementations provides scalars, arrays in two memory layouts (array-of-structures and
-structure-of-arrays), Gauss-point types, OTI sparse matrices, and save/read, and converts to and
-from the sparse types.
-
-The static implementation provides by default the following combinations of bases (`m`) and order (`n`):
-
-* 1 basis: orders 1, 2, 3, 4, 10, 20 and 30 (`onumm1n1` ... `onumm1n30`).
-* 2 bases: orders 1 to 4 (`onumm2n1` ... `onumm2n4`).
-* 3 bases: orders 1 to 4 (`onumm3n1` ... `onumm3n4`).
-* 10 bases: orders 1 and 2 (`onumm10n1`, `onumm10n2`).
-
-Other combinations can be generated using the `pyoti.core.cmod_writer(...)` and `pyoti.core.fmod_writer(...)` utils provided with the library.
-
-## Quick Installation instructions:
-
-### Conda
-The easiest way to get ```otilib``` installed in your system is using conda on a separate environment that includes all requirements. Make sure you have a conda installed (see [Anaconda](https://www.anaconda.com/download).)
-
-``` bash
-conda create -n pyoti-env -c conda-forge mauriaristi::pyoti --solver rattler
-```
-- Installs dependencies from conda-forge
-- Installs the library from conda.
-- Utilizes the ```rattler``` solver as the current defaul solver freezes during environment solve (using conda 26.7.2).
-
-After installation, you can activate your conda environment so that otilib is accessible. You can use it via Python using ```pyoti```.
-
-``` bash
-conda activate pyoti-env
-```
-
-### Example
-
-A first example in Python:
+### Quick Example
 
 ```python
-import pyoti.semisparse as oti
+import pyoti as oti  # default (pyoti.dense); swap with pyoti.semisparse or pyoti.sparse
 
 x = 0.5 + oti.e(1, order=3)      # x = 0.5, perturbed along variable 1, up to order 3
 y = 2.0 + oti.e(2, order=3)      # y = 2.0, perturbed along variable 2
 f = oti.sin(x * y)
 
-print(f"f(0.5.2.0) : {f.real}")                 # sin(1.0)
-print(f"d^2f/ dx dy: {f.get_deriv([1, 2])}")    # d^2 f / dx dy
-print(f"d^3f/ dx^3 : {f.get_deriv([1, 1, 1])}") # d^3 f / dx^3
+print(f"f(0.5, 2.0) : {f.real}")                 #  0.8414709848078965
+print(f"d^2f/ dx dy : {f.get_deriv([1, 2])}")    # -0.30116867893975674
+print(f"d^3f/ dx^3  : {f.get_deriv([1, 1, 1])}") # -4.322418446945118
 ```
 
+Key conventions:
 
-## Compilation
+* **`get_im` vs. `get_deriv`**: imaginary coefficients store Taylor coefficients ($\frac{1}{k!}\frac{\partial^k f}{\partial x^k}$, read via `get_im`); `get_deriv` multiplies by the appropriate factorial factor to return the exact partial derivative.
+* **1-based variable indexing**: `oti.e(1)` is the first variable; `[1, 2]` requests $\frac{\partial^2}{\partial x_1 \partial x_2}$, and `[1, 1, 1]` requests $\frac{\partial^3}{\partial x_1^3}$.
+* **Order propagation**: binary operations take the maximum truncation order of their operands.
 
-The recommended approach to compile this library is to use a conda environment setup with the ```environment.yml``` file.
+---
 
+## Capabilities & Languages
 
-1. Create the conda environment with dependencies from the ```environment.yml``` file:
-``` bash
-conda env create -f environment.yml --solver rattler
-conda activate pyoti
+OTIlib implements the OTI algebra in a **C core** and exposes it to **Python** via Cython as `pyoti` (with NumPy and SciPy integration). **Fortran** support provides generated fixed-size OTI types, a limited first-order sparse type, and the BLAS/LAPACK wrappers used by the C core; it does not yet expose the full dynamic C API to Fortran applications.
+
+Across the dynamic implementations (`dense`, `semisparse`, and `sparse`), `pyoti` provides:
+
+* **Scalars**: arithmetic (`+`, `-`, `*`, `/`, powers) between OTI numbers and real numbers.
+* **Elementary functions**: `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `exp`, `log`, `log10`, `logb`, `sqrt`, `cbrt`, `pow`, `erf`, `abs`.
+* **Arrays and matrices**: elementwise operations and functions, matrix product, dot product, transpose, norm, indexing, and slicing.
+* **Dense linear algebra**: `solve`, `inv`, `det`, `lu_factor`, `lu_solve`. These routines factor the real part once with LAPACK and reuse that factorization for every derivative direction.
+* **Derivative access**: read and write individual imaginary coefficients and derivatives (`get_im`, `get_deriv`, `set_im`, `extract_im`, `extract_deriv`, `get_all_derivs`, ...), and truncate or raise order.
+* **Utilities**: Taylor series evaluation (`rom_eval`), `interp1d`, `moving_average`, and truncated products/subtractions.
+* **Binary I/O**: `save` and `read` for OTI arrays (and scalars in `dense` and `semisparse`).
+* **Finite elements**: Gauss-point OTI types, OTI sparse matrices (`lil_matrix`, `csr_matrix`) with a sparse linear solver (SciPy SuperLU by default; `spilu`, UMFPACK, and CHOLMOD optionally), and `pyoti.fem` (meshes via GMSH, 1D/2D/3D Lagrange elements, numerical integration, and assembly) for computing derivatives of FEM solutions with respect to material, load, or geometry parameters.
+
+The `static` modules provide a fixed-size subset of these features (scalars, arrays, Gauss-point types, sparse matrices, basic `det`/`inv`/`solve`, and core elementary functions) optimized for compile-time-known `(m, n)`.
+
+Selected CPU operations use **OpenMP**, while matrix multiplication and dense linear algebra use **BLAS/LAPACK** (whose threading depends on the linked library). Avoid assigning all CPU cores to both OpenMP and BLAS at the same time (see [Configuration & Performance Tuning](#configuration--performance-tuning)).
+
+The current release does not provide Julia, MATLAB, or Rust bindings, MPI execution, or CUDA, HIP, or Metal backends.
+
+---
+
+## Available Implementations
+
+OTIlib provides four implementations that differ in how they store imaginary coefficients:
+
+| Implementation | Python module | Storage | Best suited for |
+|---|---|---|---|
+| **Dense** (default) | `pyoti.dense` (also `import pyoti`) | Stores every coefficient over bases $1 \ldots n$; each number carries its own truncation order (up to 150). | General use with a moderate number of consecutively labeled variables. |
+| **Semi-sparse** | `pyoti.semisparse` | Dense only over the bases the number actually uses (base labels up to 65535). | Problems with a handful to ~100 parameters at moderate order (e.g., FEM and CFD models), or sparse/high base labels. |
+| **Sparse** | `pyoti.sparse` | Stores only nonzero imaginary directions. | Many variables where each result depends on only a few of them. |
+| **Static** | `pyoti.static.onumm<M>n<N>` | Fixed number of bases `M` and fixed order `N`, generated at compile time. | Small, fixed problems where speed matters most. |
+
+Notes on choosing and mixing implementations:
+
+* **Shared Python API**: `pyoti.dense`, `pyoti.semisparse`, and `pyoti.sparse` share the same Python API, so a script written for one generally runs unchanged with the others.
+* **Array memory layouts**: `dense` (`omat` / `arro`) and `semisparse` (`oarrss` / `arrss`) provide both structure-of-arrays (SoA) and array-of-structures (AoS) matrices and convert cleanly to and from `sparse`; `sparse` provides AoS matrices (`matso`).
+* **High base labels in `dense`**: because `dense` covers `1..nact`, `dense.e(100, order=4)` allocates $\binom{104}{4} \approx 4.6\text{M}$ coefficients, whereas `semisparse.e(100, order=4)` stores only the single active basis `100`.
+* **Binary file formats**: `save`/`read` files are implementation-specific (`dense`, `semisparse`, and `sparse` formats are not interchangeable).
+
+The **static** implementation ships with the following pre-generated `(m, n)` combinations:
+
+* 1 basis: orders 1, 2, 3, 4, 10, 20, and 30 (`onumm1n1` ... `onumm1n30`).
+* 2 bases: orders 1 to 4 (`onumm2n1` ... `onumm2n4`).
+* 3 bases: orders 1 to 4 (`onumm3n1` ... `onumm3n4`).
+* 10 bases: orders 1 and 2 (`onumm10n1`, `onumm10n2`).
+
+Additional static combinations can be generated with the `pyoti.cmod_writer` (`pyoti.cmod_writer.writer(...)`) and `pyoti.fmod_writer` modules included in the library.
+
+---
+
+## Installation
+
+### Quick Install (Conda)
+
+Pre-built conda packages are published for **Linux (`linux-64`)** and **macOS (`osx-64`, `osx-arm64`)**. Native Windows users should [build from source](#native-windows) or use WSL.
+
+Make sure Conda is installed (e.g., [Miniforge](https://github.com/conda-forge/miniforge) or [Anaconda](https://www.anaconda.com/download)), then create an environment:
+
+```bash
+conda create -n pyoti-env -c conda-forge mauriaristi::pyoti --solver rattler
+conda activate pyoti-env
 ```
 
-2. Create a ```build``` directory within the library's master folder, and configure the compilation usign CMake:
+* Installs dependencies from `conda-forge` and `pyoti` from the `mauriaristi` channel.
+* Uses the `rattler` solver because the default solver can hang during environment resolution. If `rattler` is not installed in your base conda environment yet, install it first with `conda install -n base -c conda-forge conda-rattler-solver`.
 
-``` bash
-cd path/to/src/otilib
-mkdir build
-cd build
-cmake ..
-make
-```
+---
 
-3. Add the current folder to the conda path using :
+## Building from Source
 
-``` bash
+OTIlib has been tested on:
 
-conda activate pyoti
-conda develop .
-```
+* **Linux** (Ubuntu, CentOS, Rocky Linux)
+* **macOS** (Apple Silicon and Intel; tested on macOS 26 Tahoe)
+* **Windows** (Windows 11), natively with conda-forge's MinGW-w64 GCC/gfortran (see [Native Windows](#native-windows)) or under [WSL](https://learn.microsoft.com/en-us/windows/wsl/)
 
-For more detailed instructions, see [installation](https://mauriaristi.github.io/otilib/installation)
+For additional details, see the [installation guide](https://mauriaristi.github.io/otilib/installation.html).
 
-This library has been tested on:
+### Linux and macOS
 
-- **Unix** platforms (Ubuntu, CentOS, Rocky Linux).
-- **macOS** (Tested on Tahoe 26.*)
-- **Windows** (Windows 11), natively with conda-forge's MinGW-w64 GCC / gfortran (see below), or
-  under the [Windows Subsystem for Linux](https://learn.microsoft.com/en-us/windows/wsl/).
+1. Clone the repository and create the build environment from [environment.yml](environment.yml):
+
+   ```bash
+   git clone https://github.com/mauriaristi/otilib.git
+   cd otilib
+   conda env create -f environment.yml --solver rattler
+   conda activate pyoti
+   ```
+
+   > **macOS notes:**
+   > * OpenMP support expects Homebrew `libomp` (`/opt/homebrew/opt/libomp`) and `gfortran` (`brew install libomp gcc`).
+   > * If Homebrew `flang` is also installed, CMake 4 may select `flang` over `gfortran` and fail Accelerate detection; pass `-DCMAKE_Fortran_COMPILER=gfortran` on a fresh configure.
+
+2. Configure and build with CMake:
+
+   ```bash
+   cmake -S . -B build
+   cmake --build build -j 8
+   ```
+
+3. Make the built `pyoti` package importable from your environment by adding a `.pth` file (works across all conda versions without needing `conda-build`):
+
+   ```bash
+   python -c "import os, pathlib, sysconfig; pathlib.Path(sysconfig.get_paths()['purelib'], 'pyoti-dev.pth').write_text(os.path.abspath('build'))"
+   ```
+
+   *(Alternatively, if `conda-build` is installed, you can run `cd build && conda develop .`.)*
 
 ### Native Windows
 
-Use the Windows environment file and the MinGW toolchain it installs. From an Anaconda PowerShell
-Prompt, at the repository root:
+Use [environment-win.yml](environment-win.yml) (conda-forge only, so the MinGW-w64 UCRT toolchain matches Python's C runtime; MSVC is not supported). From an **Anaconda PowerShell Prompt** at the repository root:
 
-``` powershell
+```powershell
 conda env create -f environment-win.yml
 conda activate pyoti
 cmake -S . -B build -G "MinGW Makefiles" `
@@ -181,62 +177,92 @@ cmake -S . -B build -G "MinGW Makefiles" `
 cmake --build build -j 8
 ```
 
-`conda develop` may fail on Windows; a `.pth` file makes the build importable instead:
+Register `build/` in the environment with a `.pth` file:
 
-``` powershell
+```powershell
 python -c "import sysconfig, pathlib; pathlib.Path(sysconfig.get_paths()['purelib'], 'pyoti-dev.pth').write_text(r'$PWD\build')"
 ```
 
-Use the prefixed compiler names, the `MinGW Makefiles` generator (not Ninja) and a short path to the
-repository (the MinGW linker cannot open paths over 260 characters).
+Use the prefixed compiler names, the `MinGW Makefiles` generator (not Ninja), and a short path to the repository (the MinGW linker cannot open paths over 260 characters).
 
+### Verifying the Build (Running Tests)
 
+From the repository root with the `pyoti` environment active:
+
+```bash
+# Native C, Fortran, and C++ tests
+ctest --test-dir build --output-on-failure
+
+# Python test suite
+pytest tests/python -q
+```
 
 ### Requirements
 
-#### **C** version
+#### C and Fortran Core
 
-The current version depends on ```stdlib.h```, ```math.h``` and a LAPACK / BLAS library (LP64,
-32-bit integers), found at build time by CMake (>= 3.22):
+* C99 compiler (`stdlib.h`, `math.h`) and Fortran compiler (the C core calls LAPACK through Fortran wrappers)
+* CMake >= 3.22
+* LP64 (32-bit integer) BLAS / LAPACK library:
+  * **Conda**: `libblas` and `liblapack` (included in `environment.yml` and `environment-win.yml`; on Windows, CMake generates MinGW import libraries automatically).
+  * **Linux**: `liblapack-dev` or `libopenblas-dev` from the system package manager.
+  * **macOS**: Apple Accelerate (`cmake -S . -B build -DOTI_BLA_VENDOR=Apple`).
 
-* conda: `libblas` and `liblapack` (already in `environment.yml` and `environment-win.yml`; on
-  Windows CMake creates the MinGW import libraries for them).
-* Linux: `liblapack-dev` or `libopenblas-dev` from the system package manager.
-* macOS: Accelerate, part of the OS (`cmake -DOTI_BLA_VENDOR=Apple ..`).
+#### Python (`pyoti`)
 
-`OTI_BLA_VENDOR` accepts CMake's `BLA_VENDOR` values (`Apple`, `OpenBLAS`, `Generic`,
-`Intel10_64lp`, ...); left empty, CMake searches in its default order. A Fortran compiler is
-required as well: the C code calls LAPACK through Fortran wrappers.
+* Python 3.13
+* `numpy >= 2.1, < 3`
+* `scipy`
+* `cython >= 3.0`, `setuptools`, `cmake >= 3.22`, and BLAS/LAPACK (compilation only)
 
-#### Python version 3:
+Optional packages for full Finite Element (`pyoti.fem`) and sparse-solver support:
 
-Requirements:
+* `pyvista` and `vtk < 9.4` (PyVista compatibility)
+* `gmsh` and `python-gmsh`
+* `scikit-umfpack` (optional accelerator for `solver='umfpack'`; requires a NumPy 2-compatible build)
+* `scikit-sparse < 0.5` (optional accelerator for `solver='cholesky'`; requires a NumPy 2-compatible build)
 
-* Numpy >= 2.1, < 3
-* Scipy
-* Cython>=3.0 (For compilation only)
-* CMake >= 3.22 (For compilation only)
-* LAPACK / BLAS (For compilation; see the C requirements above)
+---
 
-For the full Finite Element support, the following libraries are required.
+## Configuration & Performance Tuning
 
-* PyVista
-* GMSH (and Python-GMSH)
-* scikit-umfpack (optional accelerator for `solver='umfpack'`; requires a NumPy 2-compatible build from upstream)
-* scikit-sparse (optional accelerator for `solver='cholesky'`; requires a NumPy 2-compatible build from upstream)
-* vtk
+### CMake Build Options
 
-  
-***
+| Option | Default | Description |
+|---|---|---|
+| `-DOTI_BLA_VENDOR=<vendor>` | `""` (auto) | Passed to `FindLAPACK` as `BLA_VENDOR` (e.g., `Apple`, `OpenBLAS`, `Generic`, `Intel10_64lp`). |
+| `-DUSE_OPENMP=ON\|OFF` | `ON` | Enable or disable OpenMP compilation. |
+| `-DGENERATE_CYTHON_OTI=ON\|OFF` | `ON` | Build the `pyoti` Cython extensions. |
+| `-DBUILD_TESTING=ON\|OFF` | `ON` | Build the native C/Fortran/C++ test suite. |
+| `-DOTI_BUILD_BENCH=ON\|OFF` | `OFF` | Build C semi-sparse benchmarks in `tools/bench`. |
+
+### Runtime Environment Variables
+
+| Variable | Description |
+|---|---|
+| `OMP_NUM_THREADS` | Number of OpenMP threads for elementwise array operations. |
+| `OPENBLAS_NUM_THREADS` / `MKL_NUM_THREADS` / `VECLIB_MAXIMUM_THREADS` | BLAS/LAPACK threads (depending on the linked vendor) for matrix products and linear algebra. Avoid setting both OpenMP and BLAS thread counts to all CPU cores at once. |
+| `OTI_DENSE_MAX_MB` | Maximum single-buffer allocation (MiB) allowed by `dense` before raising `MemoryError` (default: system physical memory). |
+| `OTI_SS_TABLE_CACHE_MB` | Process-wide memory budget (MiB) for the lazy local product-table cache shared by `semisparse` and `dense` (default: `256`; `0` forces rank fallback). |
+
+---
+
+## Examples & Tutorials
+
+The repository includes runnable scripts and tutorials under [examples/](examples):
+
+* **Python scripts** ([examples/python/](examples/python)): `quick_example.py`, `basic_scalar.py`, `basic_array.py`, `basic_highorder.py`, `basic_linalg.py`, and the thick-walled-cylinder FEM benchmark `fem_twc.py` (which runs identically across `dense`, `semisparse`, and `sparse`).
+* **Jupyter notebooks** ([examples/notebooks/](examples/notebooks)): `core_tutorial_01.ipynb`, `semisparse_tutorial_01.ipynb`, `sparse_tutorial_01.ipynb`–`03.ipynb`, and `static_tutorial_01.ipynb`–`02.ipynb`.
+* **C examples** ([examples/c/](examples/c)): `basic_scalar.c`, `basic_array.c`.
+* **Fortran examples** ([examples/fortran/](examples/fortran)): `basic_scalar.f90`, `ex1_oti_core.f90`, `ex2_sparse_n1.f90`, `ex3_static_m1n2.f90`.
+
+---
 
 ## Versioning
 
-OTIlib follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The version lives in the
-root [`VERSION`](VERSION) file, which is the single source of truth: CMake generates the C header,
-the Fortran module and the Python version module from it at configure time, and the conda recipe
-reads it directly. Notable changes are recorded in the [changelog](CHANGELOG.md).
+OTIlib follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The root [VERSION](VERSION) file is the single source of truth: CMake generates the C header, Fortran module, and Python version module from it at configure time, and the conda recipe reads it directly. Notable changes are recorded in [CHANGELOG.md](CHANGELOG.md).
 
-Querying the version from each implementation:
+Querying the version from each language:
 
 ```c
 #include <oti/oti.h>
@@ -244,53 +270,57 @@ Querying the version from each implementation:
 printf("%s\n", oti_version());        /* version of the linked library */
 printf("%s\n", OTI_VERSION_STRING);   /* version of the headers compiled against */
 
-#if OTI_VERSION_NUMBER >= OTI_VERSION_ENCODE(1, 1, 0)
-    /* feature available since 1.1.0 */
+#if OTI_VERSION_NUMBER >= OTI_VERSION_ENCODE(1, 3, 0)
+    /* feature available since 1.3.0 */
 #endif
 ```
 
 ```fortran
 USE oti_version
 
-WRITE(*,*) OTI_VERSION_STRING     ! "1.1.0"
-WRITE(*,*) OTI_VERSION_NUMBER     ! 10100
+WRITE(*,*) OTI_VERSION_STRING     ! e.g., "1.3.1"
+WRITE(*,*) OTI_VERSION_NUMBER     ! e.g., 10301
 ```
 
 ```python
 import pyoti
 
-pyoti.__version__          # '1.1.0'
-pyoti.__version_info__     # (1, 1, 0)
+pyoti.__version__          # e.g., '1.3.1'
+pyoti.__version_info__     # e.g., (1, 3, 1)
 pyoti.core.c_version()     # version of the linked C library
 ```
 
-To release a new version, bump the `VERSION` file and re-run `cmake`:
+For maintainers releasing a new version, update `VERSION` and `CHANGELOG.md` with:
 
 ```bash
 python tools/bump_version.py minor    # or: major / patch / an explicit X.Y.Z
 ```
 
-## Contribution guidelines ###
+---
 
-* To be defined
+## Contributing & Issues
 
+* **Bug reports & feature requests**: open an issue on [GitHub Issues](https://github.com/mauriaristi/otilib/issues) with a minimal reproduction or description of the desired capability.
+* **Pull requests**: for larger changes, please open an issue first to discuss the design. Fork the repository, create a feature branch, add tests for new behavior, verify that both `ctest --test-dir build --output-on-failure` and `pytest tests/python -q` pass, and submit a pull request.
 
-## Bugs and problems with the library? New features required? ###
+---
 
-* Report an issue using the Github interface, and this will be addressed in an orderly fashion. 
+## Citing OTIlib
 
-
-<!-- 
-### Citations ###
+If you use OTIlib in academic or scientific work, please cite it using the [CITATION.cff](CITATION.cff) file (or GitHub's **"Cite this repository"** button), or with the BibTeX entry below:
 
 ```bibtex
-@software{pyoti,
- title = {OTIlib: An open source library for Order Truncated Imaginary (OTI) Numbers},
- version = {1.1.0},
- author = {Aristizabal, Mauricio},
- year = 2024,
- keywords = {Python, Hypercomplex Algebras, Complex Step, Hyperdual numbers,},
- url = {https://github.com/mauriaristi/otilib}
+@software{otilib,
+  title   = {OTIlib: An Open-Source Library for Order Truncated Imaginary (OTI) Numbers},
+  author  = {Aristizabal, Mauricio},
+  url     = {https://github.com/mauriaristi/otilib},
+  license = {GPL-3.0-or-later},
+  keywords = {Order Truncated Imaginary, Hypercomplex Algebras, Automatic Differentiation, Finite Element Analysis}
 }
 ```
- -->
+
+---
+
+## License
+
+OTIlib is free software released under the **GNU General Public License v3.0 or later** (GPL-3.0-or-later). See [LICENSE](LICENSE) for full details.

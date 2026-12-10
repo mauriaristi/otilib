@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+title: "OTIlib: Order Truncated Imaginary Numbers Library"
+message: "If you use OTIlib in your research or software, please cite it using the metadata from this file."
+type: software
+authors:
+  - family-names: Aristizabal
+    given-names: Mauricio
+    affiliation: "St. Mary's University"
+repository-code: "https://github.com/mauriaristi/otilib"
+url: "https://mauriaristi.github.io/otilib/"
+license: GPL-3.0-or-later
+abstract: >-
+  OTIlib (and its Python interface pyoti) is an open-source C, Python, and
+  Fortran library implementing Order Truncated Imaginary (OTI) numbers, a
+  hypercomplex algebra for computing exact high-order, multivariable
+  derivatives with linear algebra and finite element analysis support.
+keywords:
+  - order truncated imaginary
+  - OTI numbers
+  - hypercomplex algebra
+  - automatic differentiation
+  - high-order derivatives
+  - finite element analysis
+  - C
+  - Python
+references:
+  - type: thesis
+    thesis-type: "PhD thesis"
+    title: "Order Truncated Imaginary Algebra for Computation of Multivariable High-Order Derivatives in Finite Element Analysis"
+    authors:
+      - family-names: Aristizabal
+        given-names: Mauricio
+    institution:
+      name: "Universidad EAFIT"
+      city: "Medellín"
+      country: CO
+    url: "https://www.proquest.com/docview/2749270507/"

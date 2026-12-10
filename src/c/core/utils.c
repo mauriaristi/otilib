@@ -535,3 +535,120 @@ uint8_t is_openmp_compiled(){
 
 }
 // ----------------------------------------------------------------------------------------------------
+
+
+#if defined(_WIN32)
+// MultiByteToWideChar for the UTF-8 file name functions below.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef NOGDI
+#define NOGDI
+#endif
+#include <windows.h>
+#include <errno.h>
+#include <wchar.h>
+
+// ****************************************************************************************************
+// UTF-16 copy of the UTF-8 string `s` (malloc'd; free it), or NULL with errno set.
+static wchar_t* oti_utf8_to_wide(const char* s){
+
+    int      n;
+    wchar_t* w;
+
+    n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
+
+    if (n <= 0){
+        errno = EINVAL;
+        return NULL;
+    }
+
+    w = (wchar_t*)malloc((size_t)n * sizeof(wchar_t));
+
+    if (w == NULL){
+        errno = ENOMEM;
+        return NULL;
+    }
+
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, w, n) != n){
+        free(w);
+        errno = EINVAL;
+        return NULL;
+    }
+
+    return w;
+}
+// ----------------------------------------------------------------------------------------------------
+
+#endif
+
+
+// ****************************************************************************************************
+FILE* oti_fopen(const char* path, const char* mode){
+
+#if defined(_WIN32)
+    wchar_t* wpath = oti_utf8_to_wide(path);
+    wchar_t* wmode = oti_utf8_to_wide(mode);
+    FILE*    file  = NULL;
+
+    if (wpath != NULL && wmode != NULL){
+        file = _wfopen(wpath, wmode);
+    }
+
+    free(wpath);
+    free(wmode);
+
+    return file;
+#else
+    return fopen(path, mode);
+#endif
+
+}
+// ----------------------------------------------------------------------------------------------------
+
+// ****************************************************************************************************
+int oti_remove(const char* path){
+
+#if defined(_WIN32)
+    wchar_t* wpath = oti_utf8_to_wide(path);
+    int      res   = -1;
+
+    if (wpath != NULL){
+        res = _wremove(wpath);
+    }
+
+    free(wpath);
+
+    return res;
+#else
+    return remove(path);
+#endif
+
+}
+// ----------------------------------------------------------------------------------------------------
+
+// ****************************************************************************************************
+int oti_rename(const char* from, const char* to){
+
+#if defined(_WIN32)
+    wchar_t* wfrom = oti_utf8_to_wide(from);
+    wchar_t* wto   = oti_utf8_to_wide(to);
+    int      res   = -1;
+
+    if (wfrom != NULL && wto != NULL){
+        res = _wrename(wfrom, wto);
+    }
+
+    free(wfrom);
+    free(wto);
+
+    return res;
+#else
+    return rename(from, to);
+#endif
+
+}
+// ----------------------------------------------------------------------------------------------------

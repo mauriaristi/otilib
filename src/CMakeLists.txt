@@ -28,6 +28,11 @@ if(APPLE)
     SET(GCC_COVERAGE_COMPILE_FLAGS "-fPIC -fwrapv -O3 -Wall ${OpenMP_EXTRA_INCLUDE_FLAGS}")
     SET(GCC_COVERAGE_LINK_FLAGS "${OpenMP_EXTRA_LINK_FLAGS} ")
   
+elseif(WIN32)
+    # This is for the case of Windows (MinGW-w64 GCC); -fPIC does not apply to DLLs.
+    SET(GCC_COVERAGE_COMPILE_FLAGS "-fwrapv -O3 -Wall")
+    SET(GCC_COVERAGE_LINK_FLAGS "")
+
 elseif(UNIX)
     # This is for the case of Unix (Linux systems.)
     SET(GCC_COVERAGE_COMPILE_FLAGS "-fPIC -fwrapv -O3 -Wall")

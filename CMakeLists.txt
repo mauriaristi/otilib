@@ -185,6 +185,12 @@ endif ()
 
 set(BLA_SIZEOF_INTEGER 4)
 
+# The Python interpreter runs the Cython setup.py and the MinGW import-library script below.
+find_package(Python COMPONENTS Interpreter REQUIRED)
+
+# MinGW (Windows): import libraries for conda-forge's DLL-only libblas / liblapack.
+include( MinGWImportLibs )
+
 find_package(LAPACK REQUIRED)
 
 message(STATUS "LAPACK libraries: ${LAPACK_LIBRARIES}")
@@ -222,7 +228,8 @@ foreach (oti_lapack_item ${LAPACK_LINKER_FLAGS} ${LAPACK_LIBRARIES})
       get_filename_component(oti_lapack_dir "${oti_lapack_item}" DIRECTORY)
     endif ()
 
-    if (oti_lapack_item MATCHES "\\.a$")
+    # A MinGW import library (.dll.a) names a DLL; it is not a static archive.
+    if (oti_lapack_item MATCHES "\\.a$" AND NOT oti_lapack_item MATCHES "\\.dll\\.a$")
       set(OTI_LAPACK_IS_STATIC TRUE)
     endif ()
   endif ()
@@ -252,7 +259,8 @@ foreach (oti_lapack_dir ${OTI_LAPACK_RPATH_DIRS})
 
   # No rpath for system directories or SDK stubs, which the loader already resolves. Whole path
   # components are matched, so /usr/lib64 or /usr/library-custom are not treated as /usr/lib.
-  if (NOT oti_lapack_dir MATCHES "^(/usr/lib|/lib|/System)(/|$)|\\.sdk(/|$)")
+  # Windows has no rpath: the loader searches the DLL's directory and PATH.
+  if (NOT WIN32 AND NOT oti_lapack_dir MATCHES "^(/usr/lib|/lib|/System)(/|$)|\\.sdk(/|$)")
     list(APPEND OTI_LAPACK_LINK_ARGS "-Wl,-rpath,${oti_lapack_dir}")
   endif ()
 
@@ -322,6 +330,11 @@ set(CMAKE_C_FLAGS_RELEASE "-O3 -Wall -std=c99")
 # on Apple, whose libc already declares them and where feature-test macros restrict, not extend.
 if(UNIX AND NOT APPLE)
   add_compile_definitions(_DEFAULT_SOURCE)
+endif()
+
+# MinGW's off_t is 32-bit unless _FILE_OFFSET_BITS=64; the io modules seek past 2 GB.
+if(MINGW)
+  add_compile_definitions(_FILE_OFFSET_BITS=64)
 endif()
  
 

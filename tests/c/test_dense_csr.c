@@ -19,6 +19,7 @@
 #include <stdint.h>
 #include <math.h>
 #include <oti/oti.h>
+#include "test_child.h"
 #include <oti/semisparse.h>
 #include <oti/dense.h>
 
@@ -1397,7 +1398,6 @@ static void test_beyond_table(dhelpl_t dhl, const char* tag){
 // Reruns this executable with the local table cache disabled (rank fallback of the kernels).
 static void test_rank_fallback_child(const char* self){
 
-    char cmd[4096];
     int rc;
 
     if (self == NULL || strlen(self) > 3000 || strchr(self, '\'') != NULL){
@@ -1407,10 +1407,7 @@ static void test_rank_fallback_child(const char* self){
 
     }
 
-    snprintf(cmd, sizeof(cmd), "OTI_SS_TABLE_CACHE_MB=0 '%s' --rank-fallback", self);
-    fflush(stdout);
-    fflush(stderr);
-    rc = system(cmd);
+    rc = run_child("OTI_SS_TABLE_CACHE_MB", "0", self, "--rank-fallback");
     check(rc == 0, "rank fallback (child with OTI_SS_TABLE_CACHE_MB=0) passes");
 
 }

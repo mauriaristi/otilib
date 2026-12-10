@@ -1057,7 +1057,7 @@ void arrso_save(char* filename, arrso_t* arr, dhelpl_t dhl){
         data_write += soti_get_memsize_save( &arr->p_data[i], dhl);
     }
 
-    file_ptr = fopen(filename, "wb");
+    file_ptr = oti_fopen(filename, "wb");
 
     if (! file_ptr){
         printf("ERROR CREATING FILE\n");
@@ -1091,7 +1091,7 @@ arrso_t arrso_read(char* filename, dhelpl_t dhl){
 
     FILE* file_ptr = NULL;
 
-    file_ptr = fopen(filename, "rb");
+    file_ptr = oti_fopen(filename, "rb");
     if (!file_ptr){
         printf("ERROR: Not such file or directory\n");
         exit(OTI_undetErr);

@@ -1,0 +1,30 @@
+# Native Windows (win-64) build environment: MinGW-w64 GCC / gfortran from conda-forge.
+# Linux and macOS use environment.yml. conda-forge only: mixing in the anaconda / defaults
+# channels mixes C runtimes. See "Native Windows" in AGENTS.md.
+name: pyoti
+channels:
+  - conda-forge
+dependencies:
+  - python=3.13.*
+  - numpy>=2.1,<3
+  - scipy
+  - libblas
+  - liblapack
+  - cython>=3.0
+  - pandas
+  - make
+  - cmake
+  - gcc=15.*
+  - gfortran=15.*
+  - gxx=15.*
+  - pip
+  - setuptools
+  - pytest
+  - sympy
+  - ipykernel
+  - pyvista
+  - gmsh
+  - python-gmsh
+  - vtk<9.4
+  - scikit-sparse<0.5
+  - scikit-umfpack

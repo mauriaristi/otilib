@@ -40,6 +40,7 @@ def getpath():
                   
     """
 	#return repr(__file__)[1:-15]      # __file__ has the relative path to this file in the system.
-	return repr(os.path.realpath(__file__))[1:-15]      # __file__ has the relative path to this file in the system.
+	# The directory of this file, with a trailing separator (repr() would double Windows backslashes).
+	return os.path.dirname(os.path.realpath(__file__)) + os.sep
 
 #-----------------------------------------------------------------------------------------------------

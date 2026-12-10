@@ -45,6 +45,9 @@ extra_compile_args = ["@DUTILS_ECARG1@","@DUTILS_ECARG2@","-O3"]
 extra_link_args    = ["-O3"]
 macros             = [("CYTHON_TRACE_NOGIL","1"), ("NPY_NO_DEPRECATED_API","NPY_1_7_API_VERSION")]
 language           = "c"
+# Explicit library directories: setuptools only honours the LDFLAGS set above in its "unix"
+# compiler, not in the "mingw32" one used on Windows.
+library_dirs       = ["@CYTHON_LINK_DIR@"]
 dependencies       = ["@CYTHONIZE_BUILD_DIR@/../lib/liboti.a"]  #,"@CYTHONIZE_BUILD_DIR@/../../src/fortran/static/libcwrapm1n1.a"]
 
 if openmp_compile_flag:
@@ -89,6 +92,7 @@ Extension("pyoti.core",
 	sources = ["@CYTHON_SOUCE_DIR@/core.pyx"],
 	include_dirs = include_dirs,
   define_macros = macros,
+  library_dirs = library_dirs,
   libraries = libraries,
   extra_compile_args = extra_compile_args,
   extra_link_args = extra_link_args,
@@ -99,6 +103,7 @@ Extension("pyoti.real",
   sources = ["@CYTHON_SOUCE_DIR@/real.pyx"],
   include_dirs = include_dirs,
   define_macros = macros,
+  library_dirs = library_dirs,
   libraries = libraries,
   extra_compile_args = extra_compile_args,
   extra_link_args = extra_link_args,
@@ -109,6 +114,7 @@ Extension("pyoti.dense",
 	sources = ["@CYTHON_SOUCE_DIR@/dense.pyx"],
 	include_dirs = include_dirs,
   define_macros = macros,
+  library_dirs = library_dirs,
   libraries = libraries,
   extra_compile_args = extra_compile_args,
   extra_link_args = extra_link_args,
@@ -119,6 +125,7 @@ Extension("pyoti.sparse",
   sources = ["@CYTHON_SOUCE_DIR@/sparse.pyx"],
   include_dirs = include_dirs,
   define_macros = macros,
+  library_dirs = library_dirs,
   libraries = libraries,
   extra_compile_args = extra_compile_args,
   extra_link_args = extra_link_args,
@@ -129,6 +136,7 @@ Extension("pyoti.semisparse",
   sources = ["@CYTHON_SOUCE_DIR@/semisparse.pyx"],
   include_dirs = include_dirs,
   define_macros = macros,
+  library_dirs = library_dirs,
   libraries = libraries,
   extra_compile_args = extra_compile_args,
   extra_link_args = extra_link_args,
@@ -139,6 +147,7 @@ Extension("pyoti.fem",
   sources = ["@CYTHON_SOUCE_DIR@/fem.pyx"],
   include_dirs = include_dirs,
   define_macros = macros,
+  library_dirs = library_dirs,
   libraries = libraries,
   extra_compile_args = extra_compile_args,
   extra_link_args = extra_link_args,
@@ -173,6 +182,7 @@ if compile_static == True:
     extensions.append( Extension("pyoti.static."+name,
      sources = [f],                             include_dirs = include_dirs,
      define_macros = macros,                    libraries = libraries,
+     library_dirs = library_dirs,
      extra_compile_args = extra_compile_args,   depends=dependencies,
      extra_link_args = extra_link_args        ) )
   # end for 
@@ -187,6 +197,7 @@ if compile_static == True:
       sources = ["@CYTHON_SOUCE_DIR@/experimental.pyx"],
       include_dirs = include_dirs,
       define_macros = macros,
+      library_dirs = library_dirs,
       libraries = libraries,
       extra_compile_args = extra_compile_args,
       depends=dependencies,

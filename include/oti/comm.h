@@ -121,6 +121,9 @@ typedef uint8_t     flag_t; ///< Flag type.
 
 #define _NUM_RESERVED_TMPS 12
 #define _NTMPS_PER_THREAD 30
+// Temporal slots allocated when the direction helpers load (slots 0-2 are read directly by
+// dhelp_sparse_mult and the Cython bindings); the others are allocated on first use.
+#define _NUM_EAGER_TMPS 3
 
 #define _MAXORDER_OTI 150
 // ----------------------------------------------------------------------------------------------------

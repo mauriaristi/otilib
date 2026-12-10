@@ -94,15 +94,18 @@ void dhelp_load( char* strLocation, dhelpl_t* dhl){
 void dhelp_load_tmps( dhelp_t* p_dH){
 
     ndir_t i;
-    // Allocate pointers
-    p_dH->p_im  = ( coeff_t**) malloc(p_dH->Ntmps*sizeof( coeff_t*));
-    p_dH->p_idx = ( imdir_t**) malloc(p_dH->Ntmps*sizeof( imdir_t*)); 
-    
-    p_dH->p_ims = (coeff_t***) malloc(p_dH->Ntmps*sizeof(coeff_t**));
-    p_dH->p_ids = (imdir_t***) malloc(p_dH->Ntmps*sizeof(imdir_t**));
 
-    p_dH->p_nnz = (  ndir_t**) malloc(p_dH->Ntmps*sizeof(  ndir_t*));
-    p_dH->p_size= (  ndir_t**) malloc(p_dH->Ntmps*sizeof(  ndir_t*));
+    // Pointer arrays, one entry per slot. Slots start as NULL and are allocated on first use
+    // (dhelp_tmp_ensure), so the memory held is the slots actually used, not Ntmps of them:
+    // Windows commits every malloc'd byte up front, where Linux and macOS only back touched pages.
+    p_dH->p_im  = ( coeff_t**) calloc(p_dH->Ntmps, sizeof( coeff_t*));
+    p_dH->p_idx = ( imdir_t**) calloc(p_dH->Ntmps, sizeof( imdir_t*));
+
+    p_dH->p_ims = (coeff_t***) calloc(p_dH->Ntmps, sizeof(coeff_t**));
+    p_dH->p_ids = (imdir_t***) calloc(p_dH->Ntmps, sizeof(imdir_t**));
+
+    p_dH->p_nnz = (  ndir_t**) calloc(p_dH->Ntmps, sizeof(  ndir_t*));
+    p_dH->p_size= (  ndir_t**) calloc(p_dH->Ntmps, sizeof(  ndir_t*));
 
     if ( p_dH->p_im  == NULL || p_dH->p_idx  == NULL ||
          p_dH->p_ims == NULL || p_dH->p_ids  == NULL ||
@@ -113,25 +116,40 @@ void dhelp_load_tmps( dhelp_t* p_dH){
 
     }
 
-    for (i = 0; i<p_dH->Ntmps; i++){
+    // Slots read directly, without dhelp_tmp_ensure (sparse_helper.c, the Cython bindings), are
+    // allocated now.
+    for (i = 0; i < _NUM_EAGER_TMPS && i < p_dH->Ntmps; i++){
 
-        p_dH->p_im[i]   = (coeff_t*) malloc( p_dH->Ndir*sizeof(coeff_t));
-        p_dH->p_idx[i]  = (imdir_t*) malloc( p_dH->Ndir*sizeof(imdir_t));
-
-        p_dH->p_ims[i]  = (coeff_t**) malloc( p_dH->order*sizeof(coeff_t*));
-        p_dH->p_ids[i]  = (imdir_t**) malloc( p_dH->order*sizeof(imdir_t*));
-
-        p_dH->p_nnz[i]  = ( ndir_t*) malloc(p_dH->order*sizeof( ndir_t));
-        p_dH->p_size[i] = ( ndir_t*) malloc(p_dH->order*sizeof( ndir_t));
-
-        if ( p_dH->p_im[i]  == NULL || p_dH->p_idx[i] == NULL ||
-             p_dH->p_ims[i] == NULL || p_dH->p_ids[i] == NULL ||
-             p_dH->p_size[i]== NULL || p_dH->p_nnz[i] == NULL   ){
-            printf("ERROR: Not enough memory for temporal arrays. Exiting...\n");
-            exit(OTI_OutOfMemory);
-        }
+        dhelp_alloc_tmp(p_dH, i);
 
     }
+
+}
+// ----------------------------------------------------------------------------------------------------
+
+// ****************************************************************************************************
+void dhelp_alloc_tmp( dhelp_t* p_dH, ndir_t i){
+
+    ndir_t* p_size;
+
+    p_dH->p_im[i]   = (coeff_t*) malloc( p_dH->Ndir*sizeof(coeff_t));
+    p_dH->p_idx[i]  = (imdir_t*) malloc( p_dH->Ndir*sizeof(imdir_t));
+
+    p_dH->p_ims[i]  = (coeff_t**) malloc( p_dH->order*sizeof(coeff_t*));
+    p_dH->p_ids[i]  = (imdir_t**) malloc( p_dH->order*sizeof(imdir_t*));
+
+    p_dH->p_nnz[i]  = ( ndir_t*) malloc(p_dH->order*sizeof( ndir_t));
+    p_size          = ( ndir_t*) malloc(p_dH->order*sizeof( ndir_t));
+
+    if ( p_dH->p_im[i]  == NULL || p_dH->p_idx[i] == NULL ||
+         p_dH->p_ims[i] == NULL || p_dH->p_ids[i] == NULL ||
+         p_size         == NULL || p_dH->p_nnz[i] == NULL   ){
+        printf("ERROR: Not enough memory for temporal arrays. Exiting...\n");
+        exit(OTI_OutOfMemory);
+    }
+
+    // p_size last: a non-NULL p_size[i] publishes the complete slot to other threads.
+    __atomic_store_n(&p_dH->p_size[i], p_size, __ATOMIC_RELEASE);
 
 }
 // ----------------------------------------------------------------------------------------------------

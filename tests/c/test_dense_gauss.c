@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <math.h>
 #include <oti/oti.h>
+#include "test_child.h"
 
 #define TOL      1e-13
 #define TOL_SS   1e-14
@@ -1412,10 +1413,7 @@ int main(int argc, char** argv){
         // The k = 11 tests again without the local-table cache: the rank fallback path.
         if (getenv("OTI_SS_TABLE_CACHE_MB") == NULL){
 
-            char cmd[4096];
-
-            snprintf(cmd, sizeof(cmd), "OTI_SS_TABLE_CACHE_MB=0 '%s' --fallback", argv[0]);
-            status = system(cmd);
+            status = run_child("OTI_SS_TABLE_CACHE_MB", "0", argv[0], "--fallback");
             check(status == 0, "k = 11 tests without the table cache (child run)");
 
         }

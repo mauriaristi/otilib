@@ -22,8 +22,10 @@ Guidance for AI agents working in this repository.
   - Linux system packages: `liblapack-dev` (or `libopenblas-dev`).
   - macOS: Accelerate, part of the OS (`-DOTI_BLA_VENDOR=Apple`).
 - **CMake >= 3.22** (`BLA_SIZEOF_INTEGER`).
-- **Platforms:** Linux and macOS. Native Windows is not supported: the Cython link line in
-  `setup.py.in` assumes Unix archives and `-Wl,` linker flags. Use WSL.
+- **Platforms:** Linux, macOS, and native Windows with conda-forge's MinGW-w64 GCC / gfortran
+  (`environment-win.yml`; see "Native Windows" below). MSVC is not supported: the C core uses GCC
+  `__atomic` builtins, `unsigned __int128`, pthreads and `void*` arithmetic, and MSVC has no
+  Fortran compiler. WSL works too.
 
 ### Dependency Availability Check
 
@@ -100,6 +102,70 @@ conda develop .
    the compiler explicitly on a new build directory:
    `cmake -DCMAKE_Fortran_COMPILER=gfortran ..`. An existing `build/` keeps the compiler in its
    cache.
+6. **Direction-helper temporaries are lazy too.** `dhelp_load_tmps` allocates only the pointer
+   arrays (`_NTMPS_PER_THREAD` slots per OpenMP thread) and slots `0 .. _NUM_EAGER_TMPS-1`;
+   `soti_get_rtmp` allocates any other slot on first use (`dhelp_tmp_ensure`, an OpenMP critical
+   section as for `multtabl`). Code that reads `dhl.p_dh[o].p_im[n]` / `p_idx[n]` / `p_nnz[n]`
+   directly, without `soti_get_tmp` / `soti_get_rtmp`, may only use slots below
+   `_NUM_EAGER_TMPS` (3); raise it if a new direct use needs more. Windows does not overcommit, so
+   eager slots cost real memory there (the old eager scheme committed ~2.5 GB per thread).
+7. **File names are UTF-8.** C code opens, removes and renames files only through `oti_fopen`,
+   `oti_remove` and `oti_rename` (`include/oti/core/utils.h`), which use the `_w*` functions on
+   Windows; plain `fopen` reads names in the ANSI code page there.
+
+### Native Windows
+
+Toolchain, all from conda-forge (`environment-win.yml`, conda-forge only: the `anaconda` /
+`defaults` channels mix C runtimes): MinGW-w64 `gcc`, `gfortran`, `gxx` (UCRT, the same C runtime
+as conda's Python), `cmake`, `make`. No Visual Studio, MSYS2 or WSL. From an Anaconda PowerShell
+Prompt, at the repository root:
+
+```powershell
+conda env create -f environment-win.yml
+conda activate pyoti
+cmake -S . -B build -G "MinGW Makefiles" `
+  -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc `
+  -DCMAKE_Fortran_COMPILER=x86_64-w64-mingw32-gfortran `
+  -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ `
+  -DCMAKE_PREFIX_PATH="$env:CONDA_PREFIX\Library"
+cmake --build build -j 8
+ctest --test-dir build --output-on-failure
+python -c "import sysconfig, pathlib; pathlib.Path(sysconfig.get_paths()['purelib'], 'pyoti-dev.pth').write_text(r'$PWD\build')"
+python -m pytest tests/python -q
+```
+
+Gotchas:
+
+- **Prefixed compiler names** (`x86_64-w64-mingw32-gcc`, ...). With plain `gcc`, CMake reports
+  `CMAKE_AR-NOTFOUND`: the unprefixed binutils are not on `PATH`. Naming them also keeps CMake from
+  picking Visual Studio's `cl`.
+- **`MinGW Makefiles`, not Ninja.** Four Fortran targets emit the same `master_parameters.mod`;
+  Ninja refuses ("multiple rules generate ..."), Make tolerates it.
+- **Short paths.** setuptools mirrors the absolute source path under `build\temp.win-amd64-...`,
+  and MinGW `ld` cannot open paths over 260 characters.
+- **LAPACK import libraries.** conda-forge's `libblas` / `liblapack` ship as DLLs only, and linking
+  `ld` straight to the (MKL-forwarding) `liblapack.dll` crashes at load time ("32 bit pseudo
+  relocation ... out of range"). `cmake/MinGWImportLibs.cmake` runs `cmake/mingw_implib.py`
+  (objdump export table -> `.def` -> `dlltool`) to make `build/implibs/lib{blas,lapack}.dll.a` and
+  sets `BLA_VENDOR=Generic`. The switchable BLAS (`blas=*=mkl`, `blas=*=openblas`) keeps working.
+  Passing `BLAS_blas_LIBRARY` / `LAPACK_lapack_LIBRARY` skips it.
+- **Cython build.** setuptools defaults to MSVC on Windows, so the `oticython` target passes
+  `--compiler=mingw32` (which reads `CC`) and the extensions get explicit `library_dirs`: that
+  compiler ignores the `LDFLAGS` set in `setup.py.in`. The command runs through `cmake -E env` and
+  `${Python_EXECUTABLE}`, since `cmd.exe` rejects `CC=... python ...`.
+- **`conda develop` may crash** (`TypeError`) in some base conda installs; the `.pth` file above
+  does the same.
+- **Runtime DLLs** (`libgomp-1.dll`, `libgcc_s_seh-1.dll`, `libblas.dll`, `liblapack.dll`, MKL) are
+  in `%CONDA_PREFIX%\Library\bin`; run with the environment activated.
+- **Threads.** With the MKL variant of `liblapack`, BLAS threads are set with `MKL_NUM_THREADS`;
+  MKL loads Intel OpenMP alongside `libgomp`, so the "don't nest them" rule matters here.
+- **No `RLIMIT_FSIZE` / FIFOs / POSIX permissions** on Windows: the tests that need them skip
+  themselves. The C tests that rerun themselves with an environment variable go through
+  `tests/c/test_child.h` (`_spawnl` on Windows, `system()` elsewhere).
+- MinGW's `off_t` is 32-bit, so the root `CMakeLists.txt` defines `_FILE_OFFSET_BITS=64` under
+  `MINGW` (the io modules seek past 2 GiB).
+- The first `import pyoti` after a build can take ~20 s (the new `.pyd` files are scanned, e.g. by
+  Defender); later imports take well under a second.
 
 ## Plan Documents
 

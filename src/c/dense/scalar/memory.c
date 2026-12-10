@@ -11,6 +11,19 @@
 #include <sys/types.h>
 #include <sys/sysctl.h>
 #endif
+#if defined(_WIN32)
+// Only for GlobalMemoryStatusEx; keep the macros windows.h would leak into this unity build minimal.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef NOGDI
+#define NOGDI
+#endif
+#include <windows.h>
+#endif
 
 // Budget of one dense coefficient buffer when the physical memory cannot be queried: 64 GiB.
 #define DNSM_BUDGET_FALLBACK_BYTES (64ull << 30)
@@ -48,6 +61,16 @@ static uint64_t dnsm_physical_bytes(void){
 
     if (sysctlbyname("hw.memsize", &mem, &len, NULL, 0) == 0 && len == sizeof(mem)){
         return mem;
+    }
+
+    return 0;
+#elif defined(_WIN32)
+    MEMORYSTATUSEX status;
+
+    status.dwLength = sizeof(status);
+
+    if (GlobalMemoryStatusEx(&status)){
+        return (uint64_t)status.ullTotalPhys;
     }
 
     return 0;

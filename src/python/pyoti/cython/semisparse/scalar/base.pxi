@@ -112,7 +112,22 @@ cdef class ssotinum:
             Newly allocated sparse scalar.
         """
 
-        cdef sotinum_t result = ssoti_to_soti(&self.num, _dhl)
+        cdef sotinum_t result = soti_init()
+        cdef int status
+
+        with nogil:
+
+            status = ssoti_to_soti_to(&self.num, &result, _dhl)
+
+        # end with
+
+        if status != 0:
+
+            soti_free(&result)
+            _status("to_sparse", status)
+
+        # end if
+
         return sotinum.create(&result)
 
     # end function
@@ -261,7 +276,8 @@ cdef class ssotinum:
         """
 
         cdef tuple pair = _direction(humdir)
-        ssoti_set_item(val, pair[0], pair[1], &self.num)
+        cdef int status = ssoti_set_item(val, pair[0], pair[1], &self.num)
+        _status("set_im", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -283,7 +299,19 @@ cdef class ssotinum:
         """
 
         cdef tuple pair = _direction(humdir)
-        return ssotinum.wrap(ssoti_truncate_im(pair[0], pair[1], &self.num))
+        cdef ssotinum_t res = ssoti_init()
+        cdef imdir_t d_idx = <imdir_t>pair[0]
+        cdef ord_t d_ord = <ord_t>pair[1]
+        cdef int status
+
+        with nogil:
+
+            status = ssoti_truncate_im_to(d_idx, d_ord, &self.num, &res)
+
+        # end with
+
+        _ss_ok("truncate", status, &res)
+        return ssotinum.wrap(res)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -304,7 +332,18 @@ cdef class ssotinum:
             Truncated copy.
         """
 
-        return ssotinum.wrap(ssoti_truncate_order(order, &self.num))
+        cdef ssotinum_t res = ssoti_init()
+        cdef ord_t c_ord = <ord_t>order
+        cdef int status
+
+        with nogil:
+
+            status = ssoti_truncate_order_to(c_ord, &self.num, &res)
+
+        # end with
+
+        _ss_ok("truncate_order", status, &res)
+        return ssotinum.wrap(res)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -325,7 +364,18 @@ cdef class ssotinum:
             Extracted copy.
         """
 
-        return ssotinum.wrap(ssoti_get_order_im(order, &self.num))
+        cdef ssotinum_t res = ssoti_init()
+        cdef ord_t c_ord = <ord_t>order
+        cdef int status
+
+        with nogil:
+
+            status = ssoti_get_order_im_to(c_ord, &self.num, &res)
+
+        # end with
+
+        _ss_ok("get_order_im", status, &res)
+        return ssotinum.wrap(res)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -341,7 +391,17 @@ cdef class ssotinum:
             Compact copy.
         """
 
-        return ssotinum.wrap(ssoti_compact(&self.num))
+        cdef ssotinum_t res = ssoti_init()
+        cdef int status
+
+        with nogil:
+
+            status = ssoti_compact_to(&self.num, &res)
+
+        # end with
+
+        _ss_ok("compact", status, &res)
+        return ssotinum.wrap(res)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -546,6 +606,7 @@ cdef class ssotinum:
         """
 
         cdef tuple pair = _direction(humdir)
+        cdef int status
 
         if not isinstance(val, Real):
 
@@ -553,7 +614,8 @@ cdef class ssotinum:
 
         # end if
 
-        ssoti_set_item(val / _deriv_factor(pair[0], pair[1]), pair[0], pair[1], &self.num)
+        status = ssoti_set_item(val / _deriv_factor(pair[0], pair[1]), pair[0], pair[1], &self.num)
+        _status("set_deriv", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -644,7 +706,8 @@ cdef class ssotinum:
         """
 
         cdef tuple pair = _raw_key(key)
-        ssoti_set_item(value, pair[0], pair[1], &self.num)
+        cdef int status = ssoti_set_item(value, pair[0], pair[1], &self.num)
+        _status("setitem", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -703,13 +766,25 @@ cdef class ssotinum:
             Absolute value.
         """
 
-        if self.num.re < 0:
+        cdef ssotinum_t res = ssoti_init()
+        cdef int status
 
-            return ssotinum.wrap(ssoti_neg(&self.num, _dhl))
+        with nogil:
 
-        # end if
+            if self.num.re < 0:
 
-        return ssotinum.wrap(ssoti_copy(&self.num))
+                status = ssoti_neg_to(&self.num, &res, _dhl)
+
+            else:
+
+                status = ssoti_copy_to(&self.num, &res)
+
+            # end if
+
+        # end with
+
+        _ss_ok("abs", status, &res)
+        return ssotinum.wrap(res)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -882,7 +957,17 @@ cdef class ssotinum:
             Negated scalar.
         """
 
-        return ssotinum.wrap(ssoti_neg(&self.num, _dhl))
+        cdef ssotinum_t res = ssoti_init()
+        cdef int status
+
+        with nogil:
+
+            status = ssoti_neg_to(&self.num, &res, _dhl)
+
+        # end with
+
+        _ss_ok("neg", status, &res)
+        return ssotinum.wrap(res)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -904,11 +989,15 @@ cdef class ssotinum:
         """
 
         cdef ssotinum fast
+        cdef double rval
+        cdef int status
 
         if type(other) is float or type(other) is int:
 
             fast = ssotinum.__new__(ssotinum)
-            ssoti_sum_or_to(&self.num, other, &fast.num, _dhl)
+            rval = <double>other
+            status = ssoti_sum_or_to(&self.num, rval, &fast.num, _dhl)
+            _status("add", status)
             return fast
 
         # end if
@@ -927,7 +1016,9 @@ cdef class ssotinum:
         elif isinstance(other, Real):
 
             result = ssotinum.__new__(ssotinum)
-            ssoti_sum_or_to(&(<ssotinum>self).num, other, &result.num, _dhl)
+            rval = float(other)
+            status = ssoti_sum_or_to(&(<ssotinum>self).num, rval, &result.num, _dhl)
+            _status("add", status)
             return result
 
         else:
@@ -937,7 +1028,14 @@ cdef class ssotinum:
         # end if
 
         result = ssotinum.__new__(ssotinum)
-        ssoti_sum_oo_to(&(<ssotinum>self).num, &rhs.num, &result.num, _dhl)
+
+        with nogil:
+
+            status = ssoti_sum_oo_to(&(<ssotinum>self).num, &rhs.num, &result.num, _dhl)
+
+        # end with
+
+        _status("add", status)
         return result
 
     # end function
@@ -960,11 +1058,15 @@ cdef class ssotinum:
         """
 
         cdef ssotinum fast
+        cdef double rval
+        cdef int status
 
         if type(other) is float or type(other) is int:
 
             fast = ssotinum.__new__(ssotinum)
-            ssoti_sum_or_to(&self.num, other, &fast.num, _dhl)
+            rval = <double>other
+            status = ssoti_sum_or_to(&self.num, rval, &fast.num, _dhl)
+            _status("add", status)
             return fast
 
         # end if
@@ -991,21 +1093,35 @@ cdef class ssotinum:
         """
 
         cdef ssotinum fast
+        cdef double rval
+        cdef int status
 
         if type(other) is float or type(other) is int:
 
             fast = ssotinum.__new__(ssotinum)
-            ssoti_sub_or_to(&self.num, other, &fast.num, _dhl)
+            rval = <double>other
+            status = ssoti_sub_or_to(&self.num, rval, &fast.num, _dhl)
+            _status("sub", status)
             return fast
 
         # end if
 
         cdef ssotinum rhs
+        cdef ssotinum result
 
         if isinstance(other, (ssotinum, sotinum, Real)):
 
             rhs = other if isinstance(other, ssotinum) else ssotinum(other, order=self.order)
-            return ssotinum.wrap(ssoti_sub_oo(&(<ssotinum>self).num, &rhs.num, _dhl))
+            result = ssotinum.__new__(ssotinum)
+
+            with nogil:
+
+                status = ssoti_sub_oo_to(&(<ssotinum>self).num, &rhs.num, &result.num, _dhl)
+
+            # end with
+
+            _status("sub", status)
+            return result
 
         # end if
 
@@ -1031,11 +1147,15 @@ cdef class ssotinum:
         """
 
         cdef ssotinum fast
+        cdef double rval
+        cdef int status
 
         if type(other) is float or type(other) is int:
 
             fast = ssotinum.__new__(ssotinum)
-            ssoti_sub_ro_to(other, &self.num, &fast.num, _dhl)
+            rval = <double>other
+            status = ssoti_sub_ro_to(rval, &self.num, &fast.num, _dhl)
+            _status("sub", status)
             return fast
 
         # end if
@@ -1068,11 +1188,15 @@ cdef class ssotinum:
         """
 
         cdef ssotinum fast
+        cdef double rval
+        cdef int status
 
         if type(other) is float or type(other) is int:
 
             fast = ssotinum.__new__(ssotinum)
-            ssoti_mul_or_to(&self.num, other, &fast.num, _dhl)
+            rval = <double>other
+            status = ssoti_mul_or_to(&self.num, rval, &fast.num, _dhl)
+            _status("mul", status)
             return fast
 
         # end if
@@ -1091,7 +1215,9 @@ cdef class ssotinum:
         elif isinstance(other, Real):
 
             result = ssotinum.__new__(ssotinum)
-            ssoti_mul_or_to(&(<ssotinum>self).num, other, &result.num, _dhl)
+            rval = float(other)
+            status = ssoti_mul_or_to(&(<ssotinum>self).num, rval, &result.num, _dhl)
+            _status("mul", status)
             return result
 
         else:
@@ -1101,7 +1227,14 @@ cdef class ssotinum:
         # end if
 
         result = ssotinum.__new__(ssotinum)
-        ssoti_mul_oo_to(&(<ssotinum>self).num, &rhs.num, &result.num, _dhl)
+
+        with nogil:
+
+            status = ssoti_mul_oo_to(&(<ssotinum>self).num, &rhs.num, &result.num, _dhl)
+
+        # end with
+
+        _status("mul", status)
         return result
 
     # end function
@@ -1124,11 +1257,15 @@ cdef class ssotinum:
         """
 
         cdef ssotinum fast
+        cdef double rval
+        cdef int status
 
         if type(other) is float or type(other) is int:
 
             fast = ssotinum.__new__(ssotinum)
-            ssoti_mul_or_to(&self.num, other, &fast.num, _dhl)
+            rval = <double>other
+            status = ssoti_mul_or_to(&self.num, rval, &fast.num, _dhl)
+            _status("mul", status)
             return fast
 
         # end if
@@ -1155,21 +1292,35 @@ cdef class ssotinum:
         """
 
         cdef ssotinum fast
+        cdef double rval
+        cdef int status
 
         if type(other) is float or type(other) is int:
 
             fast = ssotinum.__new__(ssotinum)
-            ssoti_div_or_to(&self.num, other, &fast.num, _dhl)
+            rval = <double>other
+            status = ssoti_div_or_to(&self.num, rval, &fast.num, _dhl)
+            _status("div", status)
             return fast
 
         # end if
 
         cdef ssotinum rhs
+        cdef ssotinum result
 
         if isinstance(other, (ssotinum, sotinum, Real)):
 
             rhs = other if isinstance(other, ssotinum) else ssotinum(other, order=self.order)
-            return ssotinum.wrap(ssoti_div_oo(&(<ssotinum>self).num, &rhs.num, _dhl))
+            result = ssotinum.__new__(ssotinum)
+
+            with nogil:
+
+                status = ssoti_div_oo_to(&(<ssotinum>self).num, &rhs.num, &result.num, _dhl)
+
+            # end with
+
+            _status("div", status)
+            return result
 
         # end if
 
@@ -1195,11 +1346,15 @@ cdef class ssotinum:
         """
 
         cdef ssotinum fast
+        cdef double rval
+        cdef int status
 
         if type(other) is float or type(other) is int:
 
             fast = ssotinum.__new__(ssotinum)
-            ssoti_div_ro_to(other, &self.num, &fast.num, _dhl)
+            rval = <double>other
+            status = ssoti_div_ro_to(rval, &self.num, &fast.num, _dhl)
+            _status("div", status)
             return fast
 
         # end if
@@ -1233,6 +1388,10 @@ cdef class ssotinum:
             Power when supported.
         """
 
+        cdef ssotinum_t res
+        cdef double exp_val
+        cdef int status
+
         if modulus is not None:
 
             return NotImplemented
@@ -1251,7 +1410,17 @@ cdef class ssotinum:
 
         # end if
 
-        return ssotinum.wrap(ssoti_pow(&(<ssotinum>self).num, exponent, _dhl))
+        exp_val = float(exponent)
+        res = ssoti_init()
+
+        with nogil:
+
+            status = ssoti_pow_to(&(<ssotinum>self).num, exp_val, &res, _dhl)
+
+        # end with
+
+        _ss_ok("pow", status, &res)
+        return ssotinum.wrap(res)
 
     # end function
     # ----------------------------------------------------------------------------------------------------

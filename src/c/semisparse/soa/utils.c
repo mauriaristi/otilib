@@ -11,33 +11,41 @@
 
 // *******************************************************************************************************
 // Makes res a zero nrows x ncols array over the given bases at truncation order trc (act_order 0).
-static void oarrss_util_setup(oarrss_t* res, const bases_t* bases, bases_t k, uint64_t nrows,
-                              uint64_t ncols, ord_t trc){
+static int oarrss_util_setup(oarrss_t* res, const bases_t* bases, bases_t k, uint64_t nrows,
+                             uint64_t ncols, ord_t trc){
 
-    uint64_t size = nrows * ncols;
-    ndir_t nimag = ssoti_nimag_checked(k, trc);
+    uint64_t size = 0;
+    ndir_t nimag = 0;
+    int st;
 
-    if (ncols != 0 && nrows > UINT64_MAX / ncols){
-        ssoti_out_of_memory();
+    st = oarrss_shape_size(nrows, ncols, &size);
+
+    if (st == OTI_OK){
+        st = ssoti_nimag_checked(k, trc, &nimag);
     }
 
-    oarrss_reserve(res, k, nrows, ncols, trc);
-
-    if (k > 0){
-        memcpy(res->p_bases, bases, (size_t)k * sizeof(bases_t));
+    if (st == OTI_OK){
+        st = oarrss_reserve(res, k, nrows, ncols, trc);
     }
+
+    if (st == OTI_OK){
+        st = oarrss_relayout(res, 0, 0, k, bases, trc);
+    }
+
+    if (st != OTI_OK){
+        return st;
+    }
+
+    oarrss_set_layout(res, 1 + (uint64_t)nimag, nrows, ncols);
 
     // The order offsets depend only on (k, p), so a lower truncation order keeps a valid layout.
     if (size > 0){
-        memset(res->p_data, 0, (size_t)(1 + nimag) * size * sizeof(coeff_t));
+        memset(oarrss_data(res), 0, (size_t)(1 + (uint64_t)nimag) * (size_t)size * sizeof(coeff_t));
     }
 
-    res->nbases    = k;
-    res->trc_order = trc;
-    res->act_order = 0;
-    res->nrows     = nrows;
-    res->ncols     = ncols;
-    res->size      = size;
+    oarrss_set_act_order(res, 0);
+
+    return OTI_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -47,7 +55,7 @@ static void oarrss_util_setup(oarrss_t* res, const bases_t* bases, bases_t k, ui
 // Tells whether res shares its buffer with arr (then results go through a temporary).
 static int oarrss_util_alias(const oarrss_t* res, const oarrss_t* arr){
 
-    return (res == arr) || (res->p_data != NULL && res->p_data == arr->p_data);
+    return (res == arr) || (oarrss_data(res) != NULL && oarrss_data(res) == oarrss_data(arr));
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -77,39 +85,53 @@ static int oarrss_util_zero(const coeff_t* x, uint64_t n){
 // Order-p blocks of arr in the layout of a union set of nu bases (pos from sshelp_union_bases()), or
 // NULL when they are all zero. A pointer into arr when arr's set is the union; otherwise a buffer
 // returned through *owned (caller frees).
-static const coeff_t* oarrss_util_order_view(const oarrss_t* arr, ord_t p, const bases_t* pos,
-                                             bases_t nu, coeff_t** owned){
+static int oarrss_util_order_view(const oarrss_t* arr, ord_t p, const bases_t* pos, bases_t nu,
+                                  const coeff_t** out, coeff_t** owned){
 
+    bases_t k = oarrss_nbases(arr);
+    ord_t trc = oarrss_trc_order(arr), act = oarrss_act_order(arr);
+    uint64_t sz = oarrss_size(arr);
+    const coeff_t* ad = oarrss_data(arr);
     ndir_t Nu;
     coeff_t* buf;
+    int st;
 
     *owned = NULL;
+    *out   = NULL;
 
     if (p == 0){
-        return arr->p_data;
+        *out = ad;
+        return OTI_OK;
     }
 
-    if (p > arr->act_order || p > arr->trc_order || arr->nbases == 0){
-        return NULL;
+    if (p > act || p > trc || k == 0){
+        return OTI_OK;
     }
 
-    if (arr->nbases == nu){
-        return arr->p_data + oarrss_block_index(nu, p, 0) * arr->size;
+    if (k == nu){
+        *out = ad + oarrss_block_index(nu, p, 0) * sz;
+        return OTI_OK;
     }
 
     Nu  = sshelp_ndir_order(nu, p);
-    buf = (coeff_t*)calloc((size_t)Nu * arr->size + 1, sizeof(coeff_t));
+    buf = (coeff_t*)calloc((size_t)Nu * sz + 1, sizeof(coeff_t));
 
     if (buf == NULL){
-        ssoti_out_of_memory();
+        return OTI_ERR_MEMORY;
     }
 
-    ssutil_expand_order_acc(arr->p_data + oarrss_block_index(arr->nbases, p, 0) * arr->size,
-                            arr->nbases, pos, nu, p, arr->size, 1.0, buf);
+    st = ssutil_expand_order_acc(ad + oarrss_block_index(k, p, 0) * sz,
+                                 k, pos, nu, p, sz, 1.0, buf);
+
+    if (st != OTI_OK){
+        free(buf);
+        return st;
+    }
 
     *owned = buf;
+    *out   = buf;
 
-    return buf;
+    return OTI_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -117,22 +139,25 @@ static const coeff_t* oarrss_util_order_view(const oarrss_t* arr, ord_t p, const
 
 // *******************************************************************************************************
 // Union of two arrays' active sets: one malloc'd buffer holding the union and both position maps.
-// Returns the buffer (caller frees); *nu, *pos_a and *pos_b point into it.
-static bases_t* oarrss_util_union(const oarrss_t* A, const oarrss_t* B, bases_t* nu, bases_t** pos_a,
-                                  bases_t** pos_b){
+static int oarrss_util_union(const oarrss_t* A, const oarrss_t* B, bases_t* nu, bases_t** pos_a,
+                             bases_t** pos_b, bases_t** out){
 
-    size_t nb = (size_t)A->nbases + B->nbases + 1;
+    bases_t ka = oarrss_nbases(A), kb = oarrss_nbases(B);
+    size_t nb = (size_t)ka + kb + 1;
     bases_t* buf = (bases_t*)malloc(3 * nb * sizeof(bases_t));
 
+    *out = NULL;
+
     if (buf == NULL){
-        ssoti_out_of_memory();
+        return OTI_ERR_MEMORY;
     }
 
     *pos_a = buf + nb;
     *pos_b = *pos_a + nb;
-    *nu    = sshelp_union_bases(A->p_bases, A->nbases, B->p_bases, B->nbases, buf, *pos_a, *pos_b);
+    *nu    = sshelp_union_bases(oarrss_bases(A), ka, oarrss_bases(B), kb, buf, *pos_a, *pos_b);
+    *out   = buf;
 
-    return buf;
+    return OTI_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -144,51 +169,59 @@ static bases_t* oarrss_util_union(const oarrss_t* A, const oarrss_t* B, bases_t*
 
 // *******************************************************************************************************
 // Shared body of oarrss_extract_im_to() and oarrss_extract_deriv_to().
-static void oarrss_extract_common(imdir_t idx, ord_t order, const oarrss_t* arr, int deriv,
-                                  oarrss_t* res){
+static int oarrss_extract_common(imdir_t idx, ord_t order, const oarrss_t* arr, int deriv,
+                                 oarrss_t* res){
 
-    bases_t k = arr->nbases, gl[256], r[256], d[256];
-    uint64_t m = arr->size, e;
+    bases_t k = oarrss_nbases(arr), gl[256], r[256], d[256];
+    const bases_t* ab = oarrss_bases(arr);
+    ord_t trc = oarrss_trc_order(arr), act = oarrss_act_order(arr);
+    uint64_t m = oarrss_size(arr), nr = oarrss_nrows(arr), nc = oarrss_ncols(arr), e;
+    const coeff_t* ad = oarrss_data(arr);
     ord_t trc_r, act_r, s, i;
-    oarrss_t tmp = oarrss_init();
+    oarrss_t tmp;
     oarrss_t* out;
-    int alias = oarrss_util_alias(res, arr);
-    sshelp_rank_tab_t tab;
+    int alias = oarrss_util_alias(res, arr), st = OTI_OK;
+    sshelp_rank_tab_t tab = {NULL, 0, 0};
+
+    oarrss_init_empty(&tmp);
 
     if (order == 0){
+        return oarrss_copy_to(arr, res);
+    }
 
-        oarrss_copy_to(arr, res);
-        return;
-
+    if (!oarrss_res_writeable(res)){
+        return OTI_ERR_READONLY;
     }
 
     out = alias ? &tmp : res;
 
     // As arrso_extract_im(): a direction above act_order gives a real zero.
-    if (order > arr->act_order || order > arr->trc_order){
+    if (order > act || order > trc){
 
-        oarrss_util_setup(out, NULL, 0, arr->nrows, arr->ncols, 0);
+        st = oarrss_util_setup(out, NULL, 0, nr, nc, 0);
 
     } else {
 
-        trc_r = (ord_t)(arr->trc_order - order);
-        act_r = (ord_t)(arr->act_order - order);
+        trc_r = (ord_t)(trc - order);
+        act_r = (ord_t)(act - order);
 
-        oarrss_util_setup(out, arr->p_bases, k, arr->nrows, arr->ncols, trc_r);
+        st = oarrss_util_setup(out, ab, k, nr, nc, trc_r);
 
-        if (ssutil_global_to_tuple(idx, order, arr->p_bases, k, gl)){
+        if (st == OTI_OK && ssutil_global_to_tuple(idx, order, ab, k, gl)){
 
             coeff_t fg = deriv ? ssutil_tuple_factor(gl, order) : 1.0;
+            coeff_t* od = oarrss_data(out);
             const coeff_t* src;
 
-            if (sshelp_rank_tab_init(&tab, k, arr->trc_order) != SSHELP_OK){
-                ssoti_out_of_memory();
+            if (sshelp_rank_tab_init(&tab, k, trc) != SSHELP_OK){
+                st = OTI_ERR_MEMORY;
+                goto cleanup;
             }
 
-            src = arr->p_data + oarrss_block_index(k, order, sshelp_rank(gl, order, &tab)) * m;
+            src = ad + oarrss_block_index(k, order, sshelp_rank(gl, order, &tab)) * m;
 
             for (e = 0; e < m; e++){
-                out->p_data[e] = fg * src[e];
+                od[e] = fg * src[e];
             }
 
             for (s = 1; s <= act_r; s++){
@@ -202,11 +235,11 @@ static void oarrss_extract_common(imdir_t idx, ord_t order, const oarrss_t* arr,
 
                 for (j = 0; j < Ns; j++){
 
-                    coeff_t* dst = out->p_data + oarrss_block_index(k, s, j) * m;
+                    coeff_t* dst = od + oarrss_block_index(k, s, j) * m;
                     coeff_t f = 1.0;
 
                     ssutil_merge_tuples(r, s, gl, order, d);
-                    src = arr->p_data + oarrss_block_index(k, so, sshelp_rank(d, so, &tab)) * m;
+                    src = ad + oarrss_block_index(k, so, sshelp_rank(d, so, &tab)) * m;
 
                     if (deriv){
                         f = ssutil_tuple_factor(d, so) / ssutil_tuple_factor(r, s);
@@ -223,36 +256,40 @@ static void oarrss_extract_common(imdir_t idx, ord_t order, const oarrss_t* arr,
             }
 
             sshelp_rank_tab_free(&tab);
-            out->act_order = act_r;
+            oarrss_set_act_order(out, act_r);
 
         }
 
     }
 
-    if (alias){
-
-        oarrss_copy_to(&tmp, res);
-        oarrss_free(&tmp);
-
+    if (alias && st == OTI_OK){
+        st = oarrss_copy_to(&tmp, res);
     }
 
-}
-// -------------------------------------------------------------------------------------------------------
+cleanup:
 
+    sshelp_rank_tab_free(&tab);
+    oarrss_free(&tmp);
 
-// *******************************************************************************************************
-void oarrss_extract_im_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_t* res){
-
-    oarrss_extract_common(idx, order, arr, 0, res);
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
-void oarrss_extract_deriv_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_t* res){
+int oarrss_extract_im_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_t* res){
 
-    oarrss_extract_common(idx, order, arr, 1, res);
+    return oarrss_extract_common(idx, order, arr, 0, res);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarrss_extract_deriv_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_t* res){
+
+    return oarrss_extract_common(idx, order, arr, 1, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -266,19 +303,26 @@ void oarrss_extract_deriv_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarr
 int oarrss_trunc_matmul_OO_to(ord_t orda, const oarrss_t* A, ord_t ordb, const oarrss_t* B,
                               oarrss_t* res, dhelpl_t dhl){
 
-    uint64_t nrows = A->nrows, ninner = A->ncols, ncols = B->ncols;
+    uint64_t nrows = oarrss_nrows(A), ninner = oarrss_ncols(A), ncols = oarrss_ncols(B);
     uint64_t sa = nrows * ninner, sr = nrows * ncols, e;
-    ord_t trc = (A->trc_order > B->trc_order) ? A->trc_order : B->trc_order;
+    ord_t trc_a = oarrss_trc_order(A), trc_b = oarrss_trc_order(B);
+    ord_t trc = (trc_a > trc_b) ? trc_a : trc_b;
     unsigned ordr = (unsigned)orda + ordb;
-    bases_t *p_u, *pos_a, *pos_b, nu;
+    bases_t *p_u = NULL, *pos_a = NULL, *pos_b = NULL, nu;
     const coeff_t *Ea = NULL, *Eb = NULL;
     coeff_t *own_a = NULL, *own_b = NULL, *work = NULL, *R;
-    oarrss_t tmp = oarrss_init();
+    oarrss_t tmp;
     oarrss_t* out;
-    int alias = oarrss_util_alias(res, A) || oarrss_util_alias(res, B);
+    int alias = oarrss_util_alias(res, A) || oarrss_util_alias(res, B), st = OTI_OK;
     ndir_t Na, Nb, i, j;
 
-    if (A->ncols != B->nrows){
+    oarrss_init_empty(&tmp);
+
+    if (!oarrss_res_writeable(res)){
+        return OTI_ERR_READONLY;
+    }
+
+    if (ninner != oarrss_nrows(B)){
         return OTI_LINALG_ERR_SIZE;
     }
 
@@ -286,7 +330,12 @@ int oarrss_trunc_matmul_OO_to(ord_t orda, const oarrss_t* A, ord_t ordb, const o
         return OTI_LINALG_ERR_SIZE;
     }
 
-    p_u = oarrss_util_union(A, B, &nu, &pos_a, &pos_b);
+    st = oarrss_util_union(A, B, &nu, &pos_a, &pos_b, &p_u);
+
+    if (st != OTI_OK){
+        return st;
+    }
+
     out = alias ? &tmp : res;
 
     Na = sshelp_ndir_order(nu, orda);
@@ -301,16 +350,21 @@ int oarrss_trunc_matmul_OO_to(ord_t orda, const oarrss_t* A, ord_t ordb, const o
 
     if (ordr <= trc){
 
-        Ea = oarrss_util_order_view(A, orda, pos_a, nu, &own_a);
-        Eb = oarrss_util_order_view(B, ordb, pos_b, nu, &own_b);
+        st = oarrss_util_order_view(A, orda, pos_a, nu, &Ea, &own_a);
+
+        if (st == OTI_OK){
+            st = oarrss_util_order_view(B, ordb, pos_b, nu, &Eb, &own_b);
+        }
 
     }
 
-    oarrss_util_setup(out, p_u, nu, nrows, ncols, trc);
+    if (st == OTI_OK){
+        st = oarrss_util_setup(out, p_u, nu, nrows, ncols, trc);
+    }
 
-    if (Ea != NULL && Eb != NULL && sr > 0 && ninner > 0){
+    if (st == OTI_OK && Ea != NULL && Eb != NULL && sr > 0 && ninner > 0){
 
-        R = out->p_data + oarrss_block_index(nu, (ord_t)ordr, 0) * sr;
+        R = oarrss_data(out) + oarrss_block_index(nu, (ord_t)ordr, 0) * sr;
 
         if (orda == 0){
 
@@ -335,44 +389,57 @@ int oarrss_trunc_matmul_OO_to(ord_t orda, const oarrss_t* A, ord_t ordb, const o
 
         } else {
 
-            oarrss_pairsrc_t src = oarrss_pairsrc_init(nu, orda, ordb, dhl);
+            oarrss_pairsrc_t src;
 
-            work = (coeff_t*)malloc((size_t)sr * Nb * sizeof(coeff_t) + 1);
+            st = oarrss_pairsrc_init(nu, orda, ordb, dhl, &src);
 
-            if (work == NULL){
-                ssoti_out_of_memory();
-            }
+            if (st == OTI_OK){
 
-            for (i = 0; i < Na; i++){
+                work = (coeff_t*)malloc((size_t)sr * Nb * sizeof(coeff_t) + 1);
 
-                const coeff_t* Ai = Ea + (uint64_t)i * sa;
-
-                if (oarrss_util_zero(Ai, sa)){
-                    continue;
+                if (work == NULL){
+                    oarrss_pairsrc_free(&src);
+                    st = OTI_ERR_MEMORY;
                 }
 
-                oti_dgemm('N', 'N', (int)nrows, (int)(ncols * Nb), (int)ninner, 1.0, Ai,
-                          (int)nrows, Eb, (int)ninner, 0.0, work, (int)nrows);
+            }
 
-                for (j = 0; j < Nb; j++){
+            if (st == OTI_OK){
 
-                    const coeff_t* Wj = work + (uint64_t)j * sr;
-                    coeff_t* Rd = R + (uint64_t)oarrss_pairsrc_idx(&src, i, j) * sr;
+                for (i = 0; i < Na; i++){
 
-                    for (e = 0; e < sr; e++){
-                        Rd[e] += Wj[e];
+                    const coeff_t* Ai = Ea + (uint64_t)i * sa;
+
+                    if (oarrss_util_zero(Ai, sa)){
+                        continue;
+                    }
+
+                    oti_dgemm('N', 'N', (int)nrows, (int)(ncols * Nb), (int)ninner, 1.0, Ai,
+                              (int)nrows, Eb, (int)ninner, 0.0, work, (int)nrows);
+
+                    for (j = 0; j < Nb; j++){
+
+                        const coeff_t* Wj = work + (uint64_t)j * sr;
+                        coeff_t* Rd = R + (uint64_t)oarrss_pairsrc_idx(&src, i, j) * sr;
+
+                        for (e = 0; e < sr; e++){
+                            Rd[e] += Wj[e];
+                        }
+
                     }
 
                 }
 
-            }
+                oarrss_pairsrc_free(&src);
+                free(work);
 
-            oarrss_pairsrc_free(&src);
-            free(work);
+            }
 
         }
 
-        out->act_order = (ord_t)ordr;
+        if (st == OTI_OK){
+            oarrss_set_act_order(out, (ord_t)ordr);
+        }
 
     }
 
@@ -382,12 +449,15 @@ int oarrss_trunc_matmul_OO_to(ord_t orda, const oarrss_t* A, ord_t ordb, const o
 
     if (alias){
 
-        oarrss_copy_to(&tmp, res);
+        if (st == OTI_OK){
+            st = oarrss_copy_to(&tmp, res);
+        }
+
         oarrss_free(&tmp);
 
     }
 
-    return 0;
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -396,43 +466,66 @@ int oarrss_trunc_matmul_OO_to(ord_t orda, const oarrss_t* A, ord_t ordb, const o
 // *******************************************************************************************************
 int oarrss_trunc_sub_OO_to(ord_t order, const oarrss_t* A, const oarrss_t* B, oarrss_t* res){
 
-    ord_t trc = (A->trc_order > B->trc_order) ? A->trc_order : B->trc_order;
-    uint64_t m = A->size, e;
-    bases_t *p_u, *pos_a, *pos_b, nu;
-    oarrss_t tmp = oarrss_init();
+    bases_t ka = oarrss_nbases(A), kb = oarrss_nbases(B);
+    ord_t trc_a = oarrss_trc_order(A), trc_b = oarrss_trc_order(B);
+    ord_t act_a = oarrss_act_order(A), act_b = oarrss_act_order(B);
+    ord_t trc = (trc_a > trc_b) ? trc_a : trc_b;
+    uint64_t nr = oarrss_nrows(A), nc = oarrss_ncols(A), m = oarrss_size(A), e;
+    const coeff_t *ad = oarrss_data(A), *bd = oarrss_data(B);
+    bases_t *p_u = NULL, *pos_a = NULL, *pos_b = NULL, nu;
+    oarrss_t tmp;
     oarrss_t* out;
-    int alias = oarrss_util_alias(res, A) || oarrss_util_alias(res, B);
+    int alias = oarrss_util_alias(res, A) || oarrss_util_alias(res, B), st = OTI_OK;
 
-    if (A->nrows != B->nrows || A->ncols != B->ncols){
+    oarrss_init_empty(&tmp);
+
+    if (!oarrss_res_writeable(res)){
+        return OTI_ERR_READONLY;
+    }
+
+    if (nr != oarrss_nrows(B) || nc != oarrss_ncols(B)){
         return OTI_LINALG_ERR_SIZE;
     }
 
-    p_u = oarrss_util_union(A, B, &nu, &pos_a, &pos_b);
+    st = oarrss_util_union(A, B, &nu, &pos_a, &pos_b, &p_u);
+
+    if (st != OTI_OK){
+        return st;
+    }
+
     out = alias ? &tmp : res;
 
-    oarrss_util_setup(out, p_u, nu, A->nrows, A->ncols, trc);
+    st = oarrss_util_setup(out, p_u, nu, nr, nc, trc);
 
-    if (order == 0){
+    if (st == OTI_OK){
 
-        for (e = 0; e < m; e++){
-            out->p_data[e] = A->p_data[e] - B->p_data[e];
+        if (order == 0){
+
+            coeff_t* od = oarrss_data(out);
+
+            for (e = 0; e < m; e++){
+                od[e] = ad[e] - bd[e];
+            }
+
+        } else if (order <= trc){
+
+            coeff_t* dst = oarrss_data(out) + oarrss_block_index(nu, order, 0) * m;
+
+            if (order <= act_a && order <= trc_a && ka > 0){
+                st = ssutil_expand_order_acc(ad + oarrss_block_index(ka, order, 0) * m,
+                                             ka, pos_a, nu, order, m, 1.0, dst);
+            }
+
+            if (st == OTI_OK && order <= act_b && order <= trc_b && kb > 0){
+                st = ssutil_expand_order_acc(bd + oarrss_block_index(kb, order, 0) * m,
+                                             kb, pos_b, nu, order, m, -1.0, dst);
+            }
+
+            if (st == OTI_OK){
+                oarrss_set_act_order(out, order);
+            }
+
         }
-
-    } else if (order <= trc){
-
-        coeff_t* dst = out->p_data + oarrss_block_index(nu, order, 0) * m;
-
-        if (order <= A->act_order && order <= A->trc_order && A->nbases > 0){
-            ssutil_expand_order_acc(A->p_data + oarrss_block_index(A->nbases, order, 0) * m,
-                                    A->nbases, pos_a, nu, order, m, 1.0, dst);
-        }
-
-        if (order <= B->act_order && order <= B->trc_order && B->nbases > 0){
-            ssutil_expand_order_acc(B->p_data + oarrss_block_index(B->nbases, order, 0) * m,
-                                    B->nbases, pos_b, nu, order, m, -1.0, dst);
-        }
-
-        out->act_order = order;
 
     }
 
@@ -440,12 +533,15 @@ int oarrss_trunc_sub_OO_to(ord_t order, const oarrss_t* A, const oarrss_t* B, oa
 
     if (alias){
 
-        oarrss_copy_to(&tmp, res);
+        if (st == OTI_OK){
+            st = oarrss_copy_to(&tmp, res);
+        }
+
         oarrss_free(&tmp);
 
     }
 
-    return 0;
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -454,60 +550,95 @@ int oarrss_trunc_sub_OO_to(ord_t order, const oarrss_t* A, const oarrss_t* B, oa
 // *******************************************************************************************************
 int oarrss_dot_product_OO_to(const oarrss_t* A, const oarrss_t* B, ssotinum_t* res, dhelpl_t dhl){
 
-    uint64_t m = A->size, e;
-    ord_t trc = (A->trc_order > B->trc_order) ? A->trc_order : B->trc_order;
-    ord_t atop = (A->act_order < A->trc_order) ? A->act_order : A->trc_order;
-    ord_t btop = (B->act_order < B->trc_order) ? B->act_order : B->trc_order;
+    uint64_t m = oarrss_size(A), e;
+    bases_t ka = oarrss_nbases(A), kb = oarrss_nbases(B);
+    ord_t trc_a = oarrss_trc_order(A), trc_b = oarrss_trc_order(B);
+    ord_t act_a = oarrss_act_order(A), act_b = oarrss_act_order(B);
+    ord_t trc = (trc_a > trc_b) ? trc_a : trc_b;
+    ord_t atop = (act_a < trc_a) ? act_a : trc_a;
+    ord_t btop = (act_b < trc_b) ? act_b : trc_b;
     ord_t p, q;
-    bases_t *p_u, *pos_a, *pos_b, nu;
+    bases_t *p_u = NULL, *pos_a = NULL, *pos_b = NULL, nu;
     coeff_t *own_a = NULL, *own_b = NULL, s;
     const coeff_t *Ea, *Eb;
-    ssotinum_t tmp;
+    ssotinum_t tmp = ssoti_init();
+    size_t nbytes = 0;
+    int st = OTI_OK;
 
-    if (A->size != B->size){
+    if (m != oarrss_size(B)){
         return OTI_LINALG_ERR_SIZE;
     }
 
-    p_u = oarrss_util_union(A, B, &nu, &pos_a, &pos_b);
+    st = oarrss_util_union(A, B, &nu, &pos_a, &pos_b, &p_u);
+
+    if (st != OTI_OK){
+        return st;
+    }
 
     // Operands over another set are expanded once into the union layout, orders 0..own trc.
-    if (A->nbases == nu){
+    if (ka == nu){
 
-        Ea = A->p_data;
+        Ea = oarrss_data(A);
 
     } else {
 
-        own_a = (coeff_t*)malloc((size_t)(1 + ssoti_nimag_checked(nu, A->trc_order)) * m
-                                 * sizeof(coeff_t) + 1);
+        st = oarrss_databytes(nu, trc_a, m, &nbytes);
 
-        if (own_a == NULL){
-            ssoti_out_of_memory();
+        if (st != OTI_OK){
+            goto cleanup;
         }
 
-        oarrss_kernel_expand(A, pos_a, nu, A->trc_order, own_a);
+        own_a = (coeff_t*)malloc(nbytes + 1);
+
+        if (own_a == NULL){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+
+        st = oarrss_kernel_expand(A, pos_a, nu, trc_a, own_a);
+
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+
         Ea = own_a;
 
     }
 
-    if (B->nbases == nu){
+    if (kb == nu){
 
-        Eb = B->p_data;
+        Eb = oarrss_data(B);
 
     } else {
 
-        own_b = (coeff_t*)malloc((size_t)(1 + ssoti_nimag_checked(nu, B->trc_order)) * m
-                                 * sizeof(coeff_t) + 1);
+        st = oarrss_databytes(nu, trc_b, m, &nbytes);
 
-        if (own_b == NULL){
-            ssoti_out_of_memory();
+        if (st != OTI_OK){
+            goto cleanup;
         }
 
-        oarrss_kernel_expand(B, pos_b, nu, B->trc_order, own_b);
+        own_b = (coeff_t*)malloc(nbytes + 1);
+
+        if (own_b == NULL){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+
+        st = oarrss_kernel_expand(B, pos_b, nu, trc_b, own_b);
+
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+
         Eb = own_b;
 
     }
 
-    tmp = ssoti_create_empty(p_u, nu, trc);
+    st = ssoti_create_empty_to(p_u, nu, trc, &tmp);
+
+    if (st != OTI_OK){
+        goto cleanup;
+    }
 
     s = 0.0;
 
@@ -532,10 +663,15 @@ int oarrss_dot_product_OO_to(const oarrss_t* A, const oarrss_t* B, ssotinum_t* r
                 continue;
             }
 
-            src = oarrss_pairsrc_init(nu, p, q, dhl);
-            Rq  = tmp.p_im + sshelp_order_offset(nu, (ord_t)(p + q));
-            bp  = oarrss_block_index(nu, p, 0);
-            bq  = oarrss_block_index(nu, q, 0);
+            st = oarrss_pairsrc_init(nu, p, q, dhl, &src);
+
+            if (st != OTI_OK){
+                goto cleanup;
+            }
+
+            Rq = tmp.p_im + sshelp_order_offset(nu, (ord_t)(p + q));
+            bp = oarrss_block_index(nu, p, 0);
+            bq = oarrss_block_index(nu, q, 0);
 
             for (i = 0; i < Np; i++){
 
@@ -568,15 +704,16 @@ int oarrss_dot_product_OO_to(const oarrss_t* A, const oarrss_t* B, ssotinum_t* r
     }
 
     tmp.act_order = ((unsigned)atop + btop < trc) ? (ord_t)(atop + btop) : trc;
+    st = ssoti_copy_to(&tmp, res);
 
-    ssoti_copy_to(&tmp, res);
+cleanup:
+
     ssoti_free(&tmp);
-
     free(own_a);
     free(own_b);
     free(p_u);
 
-    return 0;
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -587,18 +724,29 @@ int oarrss_dot_product_OO_to(const oarrss_t* A, const oarrss_t* B, ssotinum_t* r
 // -------------------------------------------------------------------------------------------------------
 
 // *******************************************************************************************************
-void oarrss_rom_eval_to(const oarrss_t* arr, const coeff_t* deltas, oarrss_t* res){
+int oarrss_rom_eval_to(const oarrss_t* arr, const coeff_t* deltas, oarrss_t* res){
 
-    bases_t k = arr->nbases, u[256];
-    uint64_t m = arr->size, e;
-    ord_t top = (arr->act_order < arr->trc_order) ? arr->act_order : arr->trc_order, p, i;
-    coeff_t* val = (coeff_t*)malloc((size_t)m * sizeof(coeff_t) + 1);
+    bases_t k = oarrss_nbases(arr), u[256];
+    uint64_t m = oarrss_size(arr), nr = oarrss_nrows(arr), nc = oarrss_ncols(arr), e;
+    ord_t trc = oarrss_trc_order(arr), act = oarrss_act_order(arr);
+    ord_t top = (act < trc) ? act : trc, p, i;
+    const coeff_t* ad = oarrss_data(arr);
+    coeff_t* val;
+    int st;
 
-    if (val == NULL){
-        ssoti_out_of_memory();
+    if (!oarrss_res_writeable(res)){
+        return OTI_ERR_READONLY;
     }
 
-    memcpy(val, arr->p_data, (size_t)m * sizeof(coeff_t));
+    val = (coeff_t*)malloc((size_t)m * sizeof(coeff_t) + 1);
+
+    if (val == NULL){
+        return OTI_ERR_MEMORY;
+    }
+
+    if (m > 0){
+        memcpy(val, ad, (size_t)m * sizeof(coeff_t));
+    }
 
     for (p = 1; p <= top; p++){
 
@@ -610,7 +758,7 @@ void oarrss_rom_eval_to(const oarrss_t* arr, const coeff_t* deltas, oarrss_t* re
 
         for (j = 0; j < Np; j++){
 
-            const coeff_t* blk = arr->p_data + oarrss_block_index(k, p, j) * m;
+            const coeff_t* blk = ad + oarrss_block_index(k, p, j) * m;
             coeff_t mono = 1.0;
 
             for (i = 0; i < p; i++){
@@ -631,9 +779,15 @@ void oarrss_rom_eval_to(const oarrss_t* arr, const coeff_t* deltas, oarrss_t* re
 
     }
 
-    oarrss_util_setup(res, NULL, 0, arr->nrows, arr->ncols, 0);
-    memcpy(res->p_data, val, (size_t)m * sizeof(coeff_t));
+    st = oarrss_util_setup(res, NULL, 0, nr, nc, 0);
+
+    if (st == OTI_OK && m > 0){
+        memcpy(oarrss_data(res), val, (size_t)m * sizeof(coeff_t));
+    }
+
     free(val);
+
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -666,13 +820,16 @@ static void oarrss_util_block_to_rowmajor(const coeff_t* blk, uint64_t nrows, ui
 void oarrss_get_all_ims_to(const oarrss_t* arr, bases_t nbasis, ord_t order, int derivs,
                            coeff_t* out){
 
-    bases_t k = arr->nbases, u[256], g[256];
-    uint64_t m = arr->size, nr = arr->nrows, nc = arr->ncols;
-    ord_t top = (arr->act_order < arr->trc_order) ? arr->act_order : arr->trc_order, p, i;
+    bases_t k = oarrss_nbases(arr), u[256], g[256];
+    const bases_t* ab = oarrss_bases(arr);
+    uint64_t m = oarrss_size(arr), nr = oarrss_nrows(arr), nc = oarrss_ncols(arr);
+    ord_t trc = oarrss_trc_order(arr), act = oarrss_act_order(arr);
+    ord_t top = (act < trc) ? act : trc, p, i;
+    const coeff_t* ad = oarrss_data(arr);
     ndir_t ntot = sshelp_ndir_total(nbasis, order);
 
     memset(out, 0, (size_t)(1 + ntot) * m * sizeof(coeff_t));
-    oarrss_util_block_to_rowmajor(arr->p_data, nr, nc, 1.0, out, nc);
+    oarrss_util_block_to_rowmajor(ad, nr, nc, 1.0, out, nc);
 
     if (order < top){
         top = order;
@@ -690,7 +847,7 @@ void oarrss_get_all_ims_to(const oarrss_t* arr, bases_t nbasis, ord_t order, int
         for (j = 0; j < Np; j++){
 
             for (i = 0; i < p; i++){
-                g[i] = arr->p_bases[u[i]];
+                g[i] = ab[u[i]];
             }
 
             if (g[p - 1] <= nbasis){
@@ -698,7 +855,7 @@ void oarrss_get_all_ims_to(const oarrss_t* arr, bases_t nbasis, ord_t order, int
                 coeff_t f = derivs ? ssutil_tuple_factor(u, p) : 1.0;
                 uint64_t d = base + sshelp_global_rank(g, p);
 
-                oarrss_util_block_to_rowmajor(arr->p_data + oarrss_block_index(k, p, j) * m, nr, nc,
+                oarrss_util_block_to_rowmajor(ad + oarrss_block_index(k, p, j) * m, nr, nc,
                                               f, out + d * m, nc);
 
             }
@@ -716,11 +873,13 @@ void oarrss_get_all_ims_to(const oarrss_t* arr, bases_t nbasis, ord_t order, int
 // *******************************************************************************************************
 bases_t oarrss_order_max_base(ord_t p, const oarrss_t* arr){
 
-    bases_t k = arr->nbases, u[256];
-    uint64_t m = arr->size;
+    bases_t k = oarrss_nbases(arr), u[256];
+    const bases_t* ab = oarrss_bases(arr);
+    uint64_t m = oarrss_size(arr);
+    const coeff_t* ad = oarrss_data(arr);
     ndir_t Np, j;
 
-    if (p == 0 || p > arr->act_order || p > arr->trc_order || k == 0){
+    if (p == 0 || p > oarrss_act_order(arr) || p > oarrss_trc_order(arr) || k == 0){
         return 0;
     }
 
@@ -729,10 +888,10 @@ bases_t oarrss_order_max_base(ord_t p, const oarrss_t* arr){
     // Colex order: the last nonzero direction has the largest last (= largest) base.
     for (j = Np; j > 0; j--){
 
-        if (!oarrss_util_zero(arr->p_data + oarrss_block_index(k, p, j - 1) * m, m)){
+        if (!oarrss_util_zero(ad + oarrss_block_index(k, p, j - 1) * m, m)){
 
             sshelp_unrank(j - 1, p, u);
-            return arr->p_bases[u[p - 1]];
+            return ab[u[p - 1]];
 
         }
 
@@ -747,8 +906,10 @@ bases_t oarrss_order_max_base(ord_t p, const oarrss_t* arr){
 // *******************************************************************************************************
 void oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, coeff_t* out){
 
-    bases_t k = arr->nbases, u[256], g[256];
-    uint64_t m = arr->size, nr = arr->nrows, nc = arr->ncols, ldo = nc * width;
+    bases_t k = oarrss_nbases(arr), u[256], g[256];
+    const bases_t* ab = oarrss_bases(arr);
+    uint64_t m = oarrss_size(arr), nr = oarrss_nrows(arr), nc = oarrss_ncols(arr), ldo = nc * width;
+    const coeff_t* ad = oarrss_data(arr);
     ord_t i;
     ndir_t Np, j;
 
@@ -760,12 +921,12 @@ void oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, co
 
     if (p == 0){
 
-        oarrss_util_block_to_rowmajor(arr->p_data, nr, nc, 1.0, out, ldo);
+        oarrss_util_block_to_rowmajor(ad, nr, nc, 1.0, out, ldo);
         return;
 
     }
 
-    if (p > arr->act_order || p > arr->trc_order || k == 0){
+    if (p > oarrss_act_order(arr) || p > oarrss_trc_order(arr) || k == 0){
         return;
     }
 
@@ -780,13 +941,13 @@ void oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, co
         imdir_t gidx;
 
         for (i = 0; i < p; i++){
-            g[i] = arr->p_bases[u[i]];
+            g[i] = ab[u[i]];
         }
 
         gidx = sshelp_global_rank(g, p);
 
         if (gidx < width){
-            oarrss_util_block_to_rowmajor(arr->p_data + oarrss_block_index(k, p, j) * m, nr, nc,
+            oarrss_util_block_to_rowmajor(ad + oarrss_block_index(k, p, j) * m, nr, nc,
                                           1.0, out + nc * (uint64_t)gidx, ldo);
         }
 
@@ -799,30 +960,36 @@ void oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, co
 
 
 // *******************************************************************************************************
-void oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_t* arr){
+int oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_t* arr){
 
-    uint64_t nr = arr->nrows, nc = arr->ncols, ldi = nc * width, r, c;
-    uint8_t *nz, *mark;
-    bases_t *newb, nnew;
+    uint64_t nr = oarrss_nrows(arr), nc = oarrss_ncols(arr), ldi = nc * width, r, c;
+    uint8_t *nz = NULL, *mark = NULL;
+    bases_t *newb = NULL, nnew;
     ndir_t gidx;
     uint32_t b;
-    int any = 0;
+    int any = 0, st = OTI_OK;
 
-    if (width == 0 || arr->size == 0){
-        return;
+    if (!oarrss_res_writeable(arr)){
+        return OTI_ERR_READONLY;
+    }
+
+    if (width == 0 || oarrss_size(arr) == 0){
+        return OTI_OK;
     }
 
     if (p == 0){
 
+        coeff_t* ad = oarrss_data(arr);
+
         for (r = 0; r < nr; r++){
 
             for (c = 0; c < nc; c++){
-                arr->p_data[r + c * nr] += in[r * ldi + c];
+                ad[r + c * nr] += in[r * ldi + c];
             }
 
         }
 
-        return;
+        return OTI_OK;
 
     }
 
@@ -830,7 +997,9 @@ void oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_
     mark = (uint8_t*)calloc(65536, 1);
 
     if (nz == NULL || mark == NULL){
-        ssoti_out_of_memory();
+        free(nz);
+        free(mark);
+        return OTI_ERR_MEMORY;
     }
 
     for (r = 0; r < nr; r++){
@@ -856,7 +1025,7 @@ void oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_
 
         free(nz);
         free(mark);
-        return;
+        return OTI_OK;
 
     }
 
@@ -864,7 +1033,9 @@ void oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_
     newb = (bases_t*)malloc((size_t)nnew * sizeof(bases_t) + 1);
 
     if (newb == NULL){
-        ssoti_out_of_memory();
+        free(nz);
+        free(mark);
+        return OTI_ERR_MEMORY;
     }
 
     nnew = 0;
@@ -878,44 +1049,53 @@ void oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_
     }
 
     // The sparse sum takes the larger truncation order.
-    if (arr->trc_order < p){
-        oarrss_reserve(arr, arr->cap_bases, nr, nc, p);
+    if (oarrss_trc_order(arr) < p){
+        st = oarrss_reserve(arr, oarrss_cap_bases(arr), nr, nc, p);
     }
 
-    oarrss_add_bases(newb, nnew, arr);
+    if (st == OTI_OK){
+        st = oarrss_add_bases(newb, nnew, arr);
+    }
 
-    for (gidx = 0; gidx < width; gidx++){
+    if (st == OTI_OK){
 
-        ndir_t l;
-        coeff_t* blk;
+        for (gidx = 0; gidx < width; gidx++){
 
-        if (!nz[gidx]){
-            continue;
-        }
+            bases_t k = oarrss_nbases(arr);
+            ndir_t l;
+            coeff_t* blk;
 
-        if (sshelp_global_to_local((imdir_t)gidx, p, arr->p_bases, arr->nbases, &l) != 1){
-            continue;
-        }
+            if (!nz[gidx]){
+                continue;
+            }
 
-        blk = arr->p_data + oarrss_block_index(arr->nbases, p, l) * arr->size;
+            if (sshelp_global_to_local((imdir_t)gidx, p, oarrss_bases(arr), k, &l) != 1){
+                continue;
+            }
 
-        for (r = 0; r < nr; r++){
+            blk = oarrss_data(arr) + oarrss_block_index(k, p, l) * oarrss_size(arr);
 
-            for (c = 0; c < nc; c++){
-                blk[r + c * nr] += in[r * ldi + c + nc * (uint64_t)gidx];
+            for (r = 0; r < nr; r++){
+
+                for (c = 0; c < nc; c++){
+                    blk[r + c * nr] += in[r * ldi + c + nc * (uint64_t)gidx];
+                }
+
             }
 
         }
 
-    }
+        if (oarrss_act_order(arr) < p){
+            oarrss_set_act_order(arr, p);
+        }
 
-    if (arr->act_order < p){
-        arr->act_order = p;
     }
 
     free(newb);
     free(nz);
     free(mark);
+
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -928,10 +1108,19 @@ void oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_
 // *******************************************************************************************************
 int oarrss_moving_average_to(const oarrss_t* arr, uint64_t size, oarrss_t* res){
 
-    uint64_t n = arr->size, k, j, b, nblocks;
+    uint64_t n = oarrss_size(arr), k, j, b, nblocks;
+    bases_t ka = oarrss_nbases(arr);
+    ord_t trc = oarrss_trc_order(arr), act = oarrss_act_order(arr);
     int64_t left, right;
-    ord_t top = (arr->act_order < arr->trc_order) ? arr->act_order : arr->trc_order;
+    ord_t top = (act < trc) ? act : trc;
+    const coeff_t* ad = oarrss_data(arr);
+    coeff_t* rd;
     coeff_t factor;
+    int st;
+
+    if (!oarrss_res_writeable(res)){
+        return OTI_ERR_READONLY;
+    }
 
     if (size == 0){
         return OTI_LINALG_ERR_SIZE;
@@ -940,15 +1129,21 @@ int oarrss_moving_average_to(const oarrss_t* arr, uint64_t size, oarrss_t* res){
     factor  = 1.0 / (coeff_t)size;
     left    = (int64_t)size - (int64_t)(size / 2) - 1;
     right   = (int64_t)size - left;
-    nblocks = 1 + sshelp_ndir_total(arr->nbases, top);
+    nblocks = 1 + sshelp_ndir_total(ka, top);
 
-    oarrss_util_setup(res, arr->p_bases, arr->nbases, n, 1, arr->trc_order);
+    st = oarrss_util_setup(res, oarrss_bases(arr), ka, n, 1, trc);
+
+    if (st != OTI_OK){
+        return st;
+    }
+
+    rd = oarrss_data(res);
 
     // Same operation order as the sparse filter, so every coefficient matches it exactly.
     for (b = 0; b < nblocks; b++){
 
-        const coeff_t* src = arr->p_data + b * n;
-        coeff_t* dst = res->p_data + b * n;
+        const coeff_t* src = ad + b * n;
+        coeff_t* dst = rd + b * n;
 
         for (k = 0; k < n; k++){
 
@@ -977,7 +1172,7 @@ int oarrss_moving_average_to(const oarrss_t* arr, uint64_t size, oarrss_t* res){
 
     }
 
-    res->act_order = arr->act_order;
+    oarrss_set_act_order(res, act);
 
     return 0;
 
@@ -989,27 +1184,23 @@ int oarrss_moving_average_to(const oarrss_t* arr, uint64_t size, oarrss_t* res){
 int oarrss_interp1d_o_to(const oarrss_t* xvals, const oarrss_t* yvals, const ssotinum_t* x,
                          ssotinum_t* res, dhelpl_t dhl){
 
-    uint64_t n = xvals->nrows, start, finish, mid, rang;
-    const coeff_t* xr = xvals->p_data;
+    uint64_t n = oarrss_nrows(xvals), start, finish, mid, rang;
+    const coeff_t* xr = oarrss_data(xvals);
     coeff_t xv = x->re;
-    ssotinum_t y0, y1, x0, x1, dy, dx, slope, t;
+    ssotinum_t y0 = ssoti_init(), y1 = ssoti_init(), x0 = ssoti_init(), x1 = ssoti_init();
+    ssotinum_t dy = ssoti_init(), dx = ssoti_init(), slope = ssoti_init(), t = ssoti_init();
+    int st;
 
-    if (n == 0 || xvals->size == 0 || yvals->nrows < n || yvals->ncols == 0){
+    if (n == 0 || oarrss_size(xvals) == 0 || oarrss_nrows(yvals) < n || oarrss_ncols(yvals) == 0){
         return OTI_LINALG_ERR_SIZE;
     }
 
     if (xv < xr[0] || n == 1){
-
-        oarrss_get_item_to(0, 0, yvals, res);
-        return 0;
-
+        return oarrss_get_item_to(0, 0, yvals, res);
     }
 
     if (xv > xr[n - 1]){
-
-        oarrss_get_item_to(n - 1, 0, yvals, res);
-        return 0;
-
+        return oarrss_get_item_to(n - 1, 0, yvals, res);
     }
 
     // Bisection of the sparse interp1d(), 1-based: x[mid-1] <= x.re <= x[mid] at the end.
@@ -1031,17 +1222,16 @@ int oarrss_interp1d_o_to(const oarrss_t* xvals, const oarrss_t* yvals, const sso
 
     }
 
-    y0 = oarrss_get_item(mid - 1, 0, yvals);
-    y1 = oarrss_get_item(mid, 0, yvals);
-    x0 = oarrss_get_item(mid - 1, 0, xvals);
-    x1 = oarrss_get_item(mid, 0, xvals);
-    dy = ssoti_sub_oo(&y1, &y0, dhl);
-    dx = ssoti_sub_oo(&x1, &x0, dhl);
-    slope = ssoti_div_oo(&dy, &dx, dhl);
-    t = ssoti_sub_oo(x, &x0, dhl);
-
-    ssoti_mul_oo_to(&slope, &t, &dy, dhl);
-    ssoti_sum_oo_to(&dy, &y0, res, dhl);
+    st = oarrss_get_item_to(mid - 1, 0, yvals, &y0);
+    if (st == OTI_OK){ st = oarrss_get_item_to(mid, 0, yvals, &y1); }
+    if (st == OTI_OK){ st = oarrss_get_item_to(mid - 1, 0, xvals, &x0); }
+    if (st == OTI_OK){ st = oarrss_get_item_to(mid, 0, xvals, &x1); }
+    if (st == OTI_OK){ st = ssoti_sub_oo_to(&y1, &y0, &dy, dhl); }
+    if (st == OTI_OK){ st = ssoti_sub_oo_to(&x1, &x0, &dx, dhl); }
+    if (st == OTI_OK){ st = ssoti_div_oo_to(&dy, &dx, &slope, dhl); }
+    if (st == OTI_OK){ st = ssoti_sub_oo_to(x, &x0, &t, dhl); }
+    if (st == OTI_OK){ st = ssoti_mul_oo_to(&slope, &t, &dy, dhl); }
+    if (st == OTI_OK){ st = ssoti_sum_oo_to(&dy, &y0, res, dhl); }
 
     ssoti_free(&y0);
     ssoti_free(&y1);
@@ -1052,7 +1242,7 @@ int oarrss_interp1d_o_to(const oarrss_t* xvals, const oarrss_t* yvals, const sso
     ssoti_free(&slope);
     ssoti_free(&t);
 
-    return 0;
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1062,30 +1252,38 @@ int oarrss_interp1d_o_to(const oarrss_t* xvals, const oarrss_t* yvals, const sso
 int oarrss_interp1d_O_to(const oarrss_t* xvals, const oarrss_t* yvals, const oarrss_t* X,
                          oarrss_t* res, dhelpl_t dhl){
 
-    ord_t trc = X->trc_order;
+    ord_t trc = oarrss_trc_order(X), xt = oarrss_trc_order(xvals), yt = oarrss_trc_order(yvals);
+    uint64_t nr = oarrss_nrows(X), nc = oarrss_ncols(X);
     ssotinum_t xe = ssoti_init(), ye = ssoti_init();
     uint64_t i, j;
-    int status = 0;
+    int status;
 
-    if (xvals->trc_order > trc){
-        trc = xvals->trc_order;
+    if (!oarrss_res_writeable(res)){
+        return OTI_ERR_READONLY;
     }
 
-    if (yvals->trc_order > trc){
-        trc = yvals->trc_order;
+    if (xt > trc){
+        trc = xt;
     }
 
-    oarrss_util_setup(res, NULL, 0, X->nrows, X->ncols, trc);
+    if (yt > trc){
+        trc = yt;
+    }
 
-    for (j = 0; j < X->ncols && status == 0; j++){
+    status = oarrss_util_setup(res, NULL, 0, nr, nc, trc);
 
-        for (i = 0; i < X->nrows && status == 0; i++){
+    for (j = 0; j < nc && status == 0; j++){
 
-            oarrss_get_item_to(i, j, X, &xe);
-            status = oarrss_interp1d_o_to(xvals, yvals, &xe, &ye, dhl);
+        for (i = 0; i < nr && status == 0; i++){
 
-            if (status == 0){
-                oarrss_set_item(&ye, i, j, res);
+            status = oarrss_get_item_to(i, j, X, &xe);
+
+            if (status == OTI_OK){
+                status = oarrss_interp1d_o_to(xvals, yvals, &xe, &ye, dhl);
+            }
+
+            if (status == OTI_OK){
+                status = oarrss_set_item(&ye, i, j, res);
             }
 
         }

@@ -6,6 +6,7 @@
 #endif
 
 #include "oti/semisparse.h"
+#include "oti/dense/soa/kernels.h"
 
 // Semi-sparse OTI numbers (PLAN-semisparse.md).
 

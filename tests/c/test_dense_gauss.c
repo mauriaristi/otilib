@@ -142,9 +142,10 @@ static oarrss_t ss_from_oarr(const oarr_t* a){
     }
 
     s = oarrss_zeros(b, oarr_nact(a), oarr_nrows(a), oarr_ncols(a), oarr_trc_order(a));
-    memcpy(s.p_data, oarr_data(a), (1 + sshelp_ndir_total(oarr_nact(a), oarr_trc_order(a))) * oarr_size(a)
-        * sizeof(coeff_t));
-    s.act_order = oarr_act_order(a);
+    memcpy(oarrss_data(&s), oarr_data(a),
+           (1 + sshelp_ndir_total(oarr_nact(a), oarr_trc_order(a))) * oarr_size(a)
+           * sizeof(coeff_t));
+    oarrss_set_act_order(&s, oarr_act_order(a));
 
     return s;
 
@@ -270,19 +271,20 @@ static int fe_matches_ss(const feoarr_t* fe, const feoarrss_t* s, double tol){
 
     uint64_t n, e;
     bases_t i;
-    int ok = oarr_nact(&fe->arr) == s->arr.nbases && oarr_trc_order(&fe->arr) == s->arr.trc_order
+    int ok = oarr_nact(&fe->arr) == oarrss_nbases(&s->arr)
+             && oarr_trc_order(&fe->arr) == oarrss_trc_order(&s->arr)
              && fearr_nrows(fe) == s->nrows && fearr_ncols(fe) == s->ncols && fearr_nip(fe) == s->nip
-             && oarr_size(&fe->arr) == s->arr.size;
+             && oarr_size(&fe->arr) == oarrss_size(&s->arr);
 
-    for (i = 0; ok && i < s->arr.nbases; i++){
-        ok = s->arr.p_bases[i] == i + 1;
+    for (i = 0; ok && i < oarrss_nbases(&s->arr); i++){
+        ok = oarrss_bases(&s->arr)[i] == i + 1;
     }
 
     n = ok ? (1 + sshelp_ndir_total(oarr_nact(&fe->arr),
                                     oarr_trc_order(&fe->arr))) * oarr_size(&fe->arr) : 0;
 
     for (e = 0; ok && e < n; e++){
-        ok = approx_equal(oarr_data(&fe->arr)[e], s->arr.p_data[e], tol);
+        ok = approx_equal(oarr_data(&fe->arr)[e], oarrss_data(&s->arr)[e], tol);
     }
 
     return ok;
@@ -1092,8 +1094,7 @@ static void test_dot_integrate(dhelpl_t dhl){
                 qi.nrows = 2;
                 qi.ncols = 3;
                 qi.nip   = 1;
-                qi.arr.nrows = 1;
-                qi.arr.ncols = 6;
+                oarrss_set_matrix_shape(&qi.arr, 1, 6);
                 ok = ok && fe_matches_ss(&fi, &qi, TOL_SS);
                 fearr_free(&fi);
             }

@@ -73,10 +73,18 @@ cdef omat _soa_from_real(np.ndarray data, ord_t order):
     cdef np.ndarray[np.float64_t, ndim=2, mode="fortran"] fdata = np.asfortranarray(
         data, dtype=np.float64)
     cdef omat native = omat.__new__(omat)
+    cdef coeff_t *p_data = <coeff_t *>fdata.data if fdata.size > 0 else NULL
+    cdef uint64_t nr = fdata.shape[0]
+    cdef uint64_t nc = fdata.shape[1]
+    cdef int status
 
-    _soa_ok("from_real", oarr_from_real_to(<coeff_t *>fdata.data if fdata.size > 0 else NULL,
-                                           fdata.shape[0], fdata.shape[1], order, &native.arr),
-            &native.arr)
+    with nogil:
+
+        status = oarr_from_real_to(p_data, nr, nc, order, &native.arr)
+
+    # end with
+
+    _soa_ok("from_real", status, &native.arr)
     return native
 
 # end function
@@ -102,8 +110,15 @@ cdef omat _soa_from_matso(matso value):
     cdef omat native = omat.__new__(omat)
     cdef omat result
     cdef tuple shape
+    cdef int status
 
-    _soa_ok("from_sparse", oarr_from_arrso_to(&value.arr, &native.arr, _dhl), &native.arr)
+    with nogil:
+
+        status = oarr_from_arrso_to(&value.arr, &native.arr, _dhl)
+
+    # end with
+
+    _soa_ok("from_sparse", status, &native.arr)
     result = native
 
     # A matso keeps a logical shape over its 2-D C struct (contracts 11.1): (n,) is stored n x 1 and
@@ -139,6 +154,8 @@ cdef omat _to_soa(object value):
     """
 
     cdef oarr_t native
+    cdef arro src
+    cdef int status
 
     if isinstance(value, omat):
 
@@ -146,8 +163,16 @@ cdef omat _to_soa(object value):
 
     # end if
 
+    src = value
     oarr_init_empty(&native)
-    _soa_ok("to_soa", arro_to_oarr(&(<arro>value).arr, &native), &native)
+
+    with nogil:
+
+        status = arro_to_oarr(&src.arr, &native)
+
+    # end with
+
+    _soa_ok("to_soa", status, &native)
     return omat.wrap(native)
 
 # end function
@@ -171,6 +196,8 @@ cdef arro _to_aos(object value):
     """
 
     cdef arro_t native
+    cdef omat src
+    cdef int status
 
     if isinstance(value, arro):
 
@@ -178,8 +205,16 @@ cdef arro _to_aos(object value):
 
     # end if
 
+    src = value
     native = arro_init()
-    _aos_ok("to_aos", arro_from_oarr(&(<omat>value).arr, &native), &native)
+
+    with nogil:
+
+        status = arro_from_oarr(&src.arr, &native)
+
+    # end with
+
+    _aos_ok("to_aos", status, &native)
     return arro.wrap(native)
 
 # end function
@@ -187,9 +222,12 @@ cdef arro _to_aos(object value):
 
 
 # ********************************************************************************************************
-cdef object _array_binary(omat left, object other, str op, bint reverse):
+cdef object _array_binary(omat left, object other, str op, bint reverse, object out=None):
     """
     Dispatch an elementwise SoA operation by operand type and side.
+
+    When ``out`` is an ``omat``, the C ``_to`` kernel writes straight into it (no temporary, no
+    buffer swap; buffer pointer, layout and reservation are preserved when it fits).
 
     Parameters
     ----------
@@ -201,130 +239,199 @@ cdef object _array_binary(omat left, object other, str op, bint reverse):
         Addition, subtraction, multiplication, or division.
     reverse : bool
         Whether other appears on the left.
+    out : object, optional
+        Output holder.
 
     Returns
     -------
     omat or NotImplemented
-        Elementwise result.
+        Elementwise result (``out`` itself when it is given).
     """
 
     cdef omat rhs
     cdef otinum scalar
-    cdef omat result = omat.__new__(omat)
+    cdef omat result
+    cdef bint direct = out is not None and isinstance(out, omat)
+    cdef tuple rshape
+    cdef int op_id
+    cdef coeff_t rval
     cdef int status
+
+    if op == "add":
+
+        op_id = 0
+
+    elif op == "sub":
+
+        op_id = 1
+
+    elif op == "mul":
+
+        op_id = 2
+
+    else:
+
+        op_id = 3
+
+    # end if
 
     if isinstance(other, omat):
 
         # The shapes broadcast (NumPy rules) in C; DN_ERR_SIZE (ValueError) when they cannot.
         rhs = other
 
-        if op == "add":
+        if direct:
 
-            status = oarr_sum_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
+            if left.shape == rhs.shape:
 
-        elif op == "sub":
-
-            if reverse:
-
-                status = oarr_sub_OO_to(&rhs.arr, &left.arr, &result.arr, _dhl)
+                rshape = left.shape
 
             else:
 
-                status = oarr_sub_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
+                try:
+
+                    rshape = np.broadcast_shapes(left.shape, rhs.shape)
+
+                except ValueError:
+
+                    raise ValueError(_ndmsg("operand_bcast", *((rhs.shape, left.shape) if reverse
+                                                              else (left.shape, rhs.shape)))) from None
+
+                # end try
 
             # end if
 
-        elif op == "mul":
-
-            status = oarr_mul_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
+            result = _soa_out_target(<omat>out, rshape)
 
         else:
 
-            if reverse:
+            result = omat.__new__(omat)
 
-                status = oarr_div_OO_to(&rhs.arr, &left.arr, &result.arr, _dhl)
+        # end if
+
+        with nogil:
+
+            if op_id == 0:
+
+                status = oarr_sum_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
+
+            elif op_id == 1:
+
+                if reverse:
+
+                    status = oarr_sub_OO_to(&rhs.arr, &left.arr, &result.arr, _dhl)
+
+                else:
+
+                    status = oarr_sub_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
+
+                # end if
+
+            elif op_id == 2:
+
+                status = oarr_mul_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
 
             else:
 
-                status = oarr_div_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
+                if reverse:
+
+                    status = oarr_div_OO_to(&rhs.arr, &left.arr, &result.arr, _dhl)
+
+                else:
+
+                    status = oarr_div_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, (otinum, sotinum)):
 
         scalar = other if isinstance(other, otinum) else otinum(other)
+        result = _soa_out_target(<omat>out, left.shape) if direct else omat.__new__(omat)
 
-        if op == "add":
+        with nogil:
 
-            status = oarr_sum_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
+            if op_id == 0:
 
-        elif op == "sub":
+                status = oarr_sum_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
 
-            if reverse:
+            elif op_id == 1:
 
-                status = oarr_sub_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
+                if reverse:
 
-            else:
+                    status = oarr_sub_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
 
-                status = oarr_sub_Oo_to(&left.arr, &scalar.num, &result.arr, _dhl)
+                else:
 
-            # end if
+                    status = oarr_sub_Oo_to(&left.arr, &scalar.num, &result.arr, _dhl)
 
-        elif op == "mul":
+                # end if
 
-            status = oarr_mul_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
+            elif op_id == 2:
 
-        else:
-
-            if reverse:
-
-                status = oarr_div_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
+                status = oarr_mul_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
 
             else:
 
-                status = oarr_div_Oo_to(&left.arr, &scalar.num, &result.arr, _dhl)
+                if reverse:
+
+                    status = oarr_div_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
+
+                else:
+
+                    status = oarr_div_Oo_to(&left.arr, &scalar.num, &result.arr, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, Real):
 
-        if op == "add":
+        rval = other
+        result = _soa_out_target(<omat>out, left.shape) if direct else omat.__new__(omat)
 
-            status = oarr_sum_rO_to(other, &left.arr, &result.arr, _dhl)
+        with nogil:
 
-        elif op == "sub":
+            if op_id == 0:
 
-            if reverse:
+                status = oarr_sum_rO_to(rval, &left.arr, &result.arr, _dhl)
 
-                status = oarr_sub_rO_to(other, &left.arr, &result.arr, _dhl)
+            elif op_id == 1:
+
+                if reverse:
+
+                    status = oarr_sub_rO_to(rval, &left.arr, &result.arr, _dhl)
+
+                else:
+
+                    status = oarr_sub_Or_to(&left.arr, rval, &result.arr, _dhl)
+
+                # end if
+
+            elif op_id == 2:
+
+                status = oarr_mul_rO_to(rval, &left.arr, &result.arr, _dhl)
 
             else:
 
-                status = oarr_sub_Or_to(&left.arr, other, &result.arr, _dhl)
+                if reverse:
+
+                    status = oarr_div_rO_to(rval, &left.arr, &result.arr, _dhl)
+
+                else:
+
+                    status = oarr_div_Or_to(&left.arr, rval, &result.arr, _dhl)
+
+                # end if
 
             # end if
 
-        elif op == "mul":
-
-            status = oarr_mul_rO_to(other, &left.arr, &result.arr, _dhl)
-
-        else:
-
-            if reverse:
-
-                status = oarr_div_rO_to(other, &left.arr, &result.arr, _dhl)
-
-            else:
-
-                status = oarr_div_Or_to(&left.arr, other, &result.arr, _dhl)
-
-            # end if
-
-        # end if
+        # end with
 
     else:
 
@@ -335,14 +442,26 @@ cdef object _array_binary(omat left, object other, str op, bint reverse):
     if status == DN_ERR_SIZE and isinstance(other, omat):
 
         # The shapes do not broadcast (NumPy's text; the C status carries no shapes).
-        oarr_free(&result.arr)
+        if not direct:
+
+            oarr_free(&result.arr)
+
+        # end if
+
         raise ValueError(_ndmsg("operand_bcast", *((other.shape, left.shape) if reverse
                                                   else (left.shape, other.shape))))
 
     # end if
 
+    if direct:
+
+        _status(op, status)
+        return out
+
+    # end if
+
     _soa_ok(op, status, &result.arr)
-    return result
+    return _finish(result, out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -374,7 +493,27 @@ cdef object _aos_binary(arro left, object other, str op, bint reverse):
     cdef otinum scalar
     cdef arro_t result = arro_init()
     cdef tuple shape
+    cdef int op_id
+    cdef coeff_t rval
     cdef int status
+
+    if op == "add":
+
+        op_id = 0
+
+    elif op == "sub":
+
+        op_id = 1
+
+    elif op == "mul":
+
+        op_id = 2
+
+    else:
+
+        op_id = 3
+
+    # end if
 
     if isinstance(other, arro):
 
@@ -410,113 +549,127 @@ cdef object _aos_binary(arro left, object other, str op, bint reverse):
 
         # end if
 
-        if op == "add":
+        with nogil:
 
-            status = arro_sum_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+            if op_id == 0:
 
-        elif op == "sub":
+                status = arro_sum_OO_to(&left.arr, &rhs.arr, &result, _dhl)
 
-            if reverse:
+            elif op_id == 1:
 
-                status = arro_sub_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+                if reverse:
 
-            else:
+                    status = arro_sub_OO_to(&rhs.arr, &left.arr, &result, _dhl)
 
-                status = arro_sub_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+                else:
 
-            # end if
+                    status = arro_sub_OO_to(&left.arr, &rhs.arr, &result, _dhl)
 
-        elif op == "mul":
+                # end if
 
-            status = arro_mul_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+            elif op_id == 2:
 
-        else:
-
-            if reverse:
-
-                status = arro_div_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+                status = arro_mul_OO_to(&left.arr, &rhs.arr, &result, _dhl)
 
             else:
 
-                status = arro_div_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+                if reverse:
+
+                    status = arro_div_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+
+                else:
+
+                    status = arro_div_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, (otinum, sotinum)):
 
         scalar = other if isinstance(other, otinum) else otinum(other)
 
-        if op == "add":
+        with nogil:
 
-            status = arro_sum_oO_to(&scalar.num, &left.arr, &result, _dhl)
+            if op_id == 0:
 
-        elif op == "sub":
+                status = arro_sum_oO_to(&scalar.num, &left.arr, &result, _dhl)
 
-            if reverse:
+            elif op_id == 1:
 
-                status = arro_sub_oO_to(&scalar.num, &left.arr, &result, _dhl)
+                if reverse:
 
-            else:
+                    status = arro_sub_oO_to(&scalar.num, &left.arr, &result, _dhl)
 
-                status = arro_sub_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+                else:
 
-            # end if
+                    status = arro_sub_Oo_to(&left.arr, &scalar.num, &result, _dhl)
 
-        elif op == "mul":
+                # end if
 
-            status = arro_mul_oO_to(&scalar.num, &left.arr, &result, _dhl)
+            elif op_id == 2:
 
-        else:
-
-            if reverse:
-
-                status = arro_div_oO_to(&scalar.num, &left.arr, &result, _dhl)
+                status = arro_mul_oO_to(&scalar.num, &left.arr, &result, _dhl)
 
             else:
 
-                status = arro_div_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+                if reverse:
+
+                    status = arro_div_oO_to(&scalar.num, &left.arr, &result, _dhl)
+
+                else:
+
+                    status = arro_div_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, Real):
 
-        if op == "add":
+        rval = other
 
-            status = arro_sum_rO_to(other, &left.arr, &result, _dhl)
+        with nogil:
 
-        elif op == "sub":
+            if op_id == 0:
 
-            if reverse:
+                status = arro_sum_rO_to(rval, &left.arr, &result, _dhl)
 
-                status = arro_sub_rO_to(other, &left.arr, &result, _dhl)
+            elif op_id == 1:
 
-            else:
+                if reverse:
 
-                status = arro_sub_Or_to(&left.arr, other, &result, _dhl)
+                    status = arro_sub_rO_to(rval, &left.arr, &result, _dhl)
 
-            # end if
+                else:
 
-        elif op == "mul":
+                    status = arro_sub_Or_to(&left.arr, rval, &result, _dhl)
 
-            status = arro_mul_rO_to(other, &left.arr, &result, _dhl)
+                # end if
 
-        else:
+            elif op_id == 2:
 
-            if reverse:
-
-                status = arro_div_rO_to(other, &left.arr, &result, _dhl)
+                status = arro_mul_rO_to(rval, &left.arr, &result, _dhl)
 
             else:
 
-                status = arro_div_Or_to(&left.arr, other, &result, _dhl)
+                if reverse:
+
+                    status = arro_div_rO_to(rval, &left.arr, &result, _dhl)
+
+                else:
+
+                    status = arro_div_Or_to(&left.arr, rval, &result, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     else:
 
@@ -746,18 +899,25 @@ cdef np.ndarray _array_get_im(object a, object direction, bint deriv):
 
     aos = a
     result = np.empty((arro_nrows(&aos.arr), arro_ncols(&aos.arr)), dtype=np.float64)
+    cdef imdir_t idx = pair[0]
+    cdef ord_t d_ord = pair[1]
+    cdef uint64_t nr = arro_nrows(&aos.arr)
+    cdef uint64_t nc = arro_ncols(&aos.arr)
+    cdef coeff_t *p_res = <coeff_t *>result.data
 
-    for i in range(arro_nrows(&aos.arr)):
+    with nogil:
 
-        for j in range(arro_ncols(&aos.arr)):
+        for i in range(nr):
 
-            result[i, j] = oti_get_item(pair[0], pair[1],
-                                        &arro_data(&aos.arr)[j + i * arro_ncols(&aos.arr)])
-            result[i, j] *= factor
+            for j in range(nc):
+
+                p_res[i * nc + j] = oti_get_item(idx, d_ord, &arro_data(&aos.arr)[j + i * nc]) * factor
+
+            # end for
 
         # end for
 
-    # end for
+    # end with
 
     return result.reshape(aos.shape)
 
@@ -837,17 +997,39 @@ cdef void _array_set_im(object a, object value, object direction, bint deriv) ex
     data = np.ascontiguousarray(np.broadcast_to(np.asarray(value, dtype=np.float64) / factor,
                                                 a.shape).reshape((rows, cols)))
     aos = a
+    cdef imdir_t idx = pair[0]
+    cdef ord_t d_ord = pair[1]
+    cdef coeff_t *p_data = <coeff_t *>data.data
+    cdef int status = DN_OK
 
-    for i in range(rows):
+    with nogil:
 
-        for j in range(cols):
+        for i in range(rows):
 
-            _status("set_im", oti_set_item(data[i, j], pair[0], pair[1],
-                                           &arro_data(&aos.arr)[j + i * arro_ncols(&aos.arr)]))
+            for j in range(cols):
+
+                status = oti_set_item(p_data[i * cols + j], idx, d_ord,
+                                      &arro_data(&aos.arr)[j + i * cols])
+
+                if status != DN_OK:
+
+                    break
+
+                # end if
+
+            # end for
+
+            if status != DN_OK:
+
+                break
+
+            # end if
 
         # end for
 
-    # end for
+    # end with
+
+    _status("set_im", status)
 
 # end function
 # --------------------------------------------------------------------------------------------------------

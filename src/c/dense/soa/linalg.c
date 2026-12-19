@@ -358,9 +358,13 @@ static int dnol_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl
         S = dnob_shape_f(b);
     }
 
+    bases_t rk = nu;
+    ord_t rtrc = trc;
+
     // X starts as b in the layout over nu bases and is solved in place order by order: x's own buffer
-    // unless x shares memory with an operand.
-    local = (b != NULL && dnol_shares(x, b)) || dnol_shares(x, A);
+    // unless x shares memory with an operand or is compact in C order.
+    local = (b != NULL && dnol_shares(x, b)) || dnol_shares(x, A)
+            || (oarr_owns(x) && dnob_shape_is(x, &S) && !dnob_block_layout_ok(x, ND_LAYOUT_F));
 
     if (local){
 
@@ -368,7 +372,7 @@ static int dnol_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl
 
     } else {
 
-        status = dnob_result_shape_s(x, nu, &S, trc, NULL);
+        status = dnob_out_shape_s(x, nu, &S, trc, &rk, &rtrc, NULL);
 
         if (status != DN_OK){
             return status;
@@ -448,18 +452,51 @@ static int dnol_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl
 
     } // end if
 
-    // Store a call-local solution (x may alias b).
+    // Store a call-local solution (x may alias b or be C-compact), keeping a fitting reservation.
     if (local){
 
-        status = dnob_result_shape_s(x, nu, &S, trc, NULL);
+        if (oarr_owns(x) && dnob_shape_is(x, &S) && oarr_nact(x) >= nu && oarr_trc_order(x) >= trc
+            && dnob_compact_layout(x) != DNOB_LAYOUT_NONE){
 
-        if (status != DN_OK){
-            goto cleanup;
+            oarr_t tmp;
+
+            oarr_init_empty(&tmp);
+            status = dnob_result_shape_s(&tmp, nu, &S, trc, NULL);
+
+            if (status == DN_OK){
+
+                if (sx > 0){
+                    memcpy(oarr_data(&tmp), X, (size_t)((1 + nimag) * sx) * sizeof(coeff_t));
+                }
+
+                oarr_set_act_order(&tmp, (atop == 0 && act_b == 0) ? 0 : trc);
+                status = oarr_assign_to(&tmp, x);
+
+            }
+
+            oarr_free(&tmp);
+
+            if (status != DN_OK){
+                goto cleanup;
+            }
+
+        } else {
+
+            status = dnob_result_shape_s(x, nu, &S, trc, NULL);
+
+            if (status != DN_OK){
+                goto cleanup;
+            }
+
+            if (sx > 0){
+                memcpy(oarr_data(x), X, (size_t)((1 + nimag) * sx) * sizeof(coeff_t));
+            }
+
         }
 
-        if (sx > 0){
-            memcpy(oarr_data(x), X, (size_t)((1 + nimag) * sx) * sizeof(coeff_t));
-        }
+    } else if (rk > nu || rtrc > trc){
+
+        dnob_expand_inplace(X, nu, trc, rk, rtrc, sx);
 
     }
 
@@ -1278,6 +1315,7 @@ static int dnol_solve_nd(const oarr_t* K, const oarr_t* b, oarr_t* x, dhelpl_t d
     B.x[0]   = K;
     B.x[1]   = b;
     B.number = 0;
+    B.atomic = 0;
 
     dnoa_part(K, 2, 0, B.bdim, B.bshape, &B.xp[0]);
     dnoa_part(b, (bd == 1) ? 1 : 2, 0, B.bdim, B.bshape, &B.xp[1]);
@@ -1322,6 +1360,7 @@ static int dnol_inv_nd(const oarr_t* A, oarr_t* res, dhelpl_t dhl){
     B.x[0]   = A;
     B.x[1]   = NULL;
     B.number = 0;
+    B.atomic = 0;
 
     dnoa_part(A, 2, 0, B.bdim, B.bshape, &B.xp[0]);
 
@@ -1341,14 +1380,18 @@ static int dnol_inv_nd(const oarr_t* A, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_det_nd_to(const oarr_t* A, int32_t singular, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(NULL, res, oarr_det_nd_to(A, singular, c_.res, dhl));
-
     dnoa_batch_t B;
     int64_t n;
 
     if (A == NULL || res == NULL || (singular != OARR_DET_ERROR && singular != OARR_DET_EXACT)){
         return DN_ERR_ARGUMENT;
     }
+
+    if (!(res->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
+    DNOB_IN1(NULL, res, oarr_det_nd_to(A, singular, c_.res, dhl));
 
     if (dnol_square_batch(A, &B, &n) != DN_OK){
         return DN_ERR_SIZE;
@@ -1361,6 +1404,7 @@ int oarr_det_nd_to(const oarr_t* A, int32_t singular, oarr_t* res, dhelpl_t dhl)
     B.x[0]   = A;
     B.x[1]   = NULL;
     B.number = 1;
+    B.atomic = 1;
 
     dnoa_part(A, 2, 0, B.bdim, B.bshape, &B.xp[0]);
 

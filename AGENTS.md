@@ -226,8 +226,18 @@ these local documents and are for context only.
 
 ## Semi-sparse gotchas
 - **Order limit.** Truncation orders and direction orders are limited to `_MAXORDER_OTI` (150) in
-  Python, as dense (`ValueError: order must be between 0 and 150`); the C stack buffers hold 151
-  entries and the remaining C `exit()` paths go in Phase U.
+  both Python (`ValueError: order must be between 0 and 150`) and C (`OTI_ERR_INDEX` / empty / `NaN`).
+  All `exit()` paths and `#pragma omp` directives under `src/c/semisparse/` were removed in Phase U.
+- **Unified with dense (`oarrss_t = oarr_t`, Phase U).** `oarrss_t` is `typedef oarr_t oarrss_t;`
+  and `oarrss_lu_t` is `typedef oarr_lu_t oarrss_lu_t;`, with `OTI_META_BASES` / `OTI_META_EMBEDDED`
+  in the `nd_alloc_extra` zone (`NDB_INLINE_MAX` = 65536). Use `oarrss_*` inline accessors and
+  `oarrss_init_empty()` (never 560-byte `oarrss_init()` copies). Mutating/allocating C functions
+  return `int` (`OTI_OK` or negative `OTI_ERR_*`), and `ssoti_e_to` / `ssoti_to_soti_to` are the
+  status-returning companions. `oarrss_mul_*`, `oarrss_matmul_OO_to`, and `oarrss_lu_solve` read
+  operands in place through workspace basis remap tables (`oti_basis_map_t`) without expanding
+  operands to the union layout. Real-only arrays (`cap_bases == 0`) skip label allocation in
+  `meta.c`. Python `oarrss`, `arrss`, and `_ssfe` carry `@cython.freelist(32)`, release the GIL
+  (`with nogil:`) around non-O(1) C calls, and write `out=` in place.
 - **Logical shape over 2-D C structs.**
   - `oarrss` / `arrss` carry `_ndim` (0, 1 or 2): `(n,)` is stored n x 1 and `()` is 1 x 1.
   - Every Python path that builds an array from an operand must keep its ndim (`_nd` / `_same_nd` in
@@ -487,6 +497,17 @@ these local documents and are for context only.
     `_soa_store_out`).
   - A read-only dense array (`ND_WRITEABLE` clear) is never written: every writer returns
     `OTI_ERR_READONLY` (`dnob_res_direct` sends a read-only `res` through `oarr_assign_to`).
+  - **NULL convention (Phase U).** Pointer arguments in the dense C API must not be NULL unless the
+    function's documentation explicitly states NULL is allowed; debug builds (`OTI_ND_DEBUG`) assert
+    non-NULL at public entry points (`DN_ASSERT_NN`), while release builds do not check per function.
+    All six dense `*_free(NULL)` functions are safe no-ops and `oarr_memory_size(NULL)` returns `0`.
+  - **In-place layouts and `out=` (Phase U).** Shared compact C-order or F-order operands run in
+    place without packing (`dnob_compact_layout`, `B^T @ A^T` for `C @ C` matrix products); a single
+    `nd_iter`-based strided SoA driver handles views and broadcasting. C `_to` functions preserve
+    `res`'s buffer pointer, capacity, compact layout, and `(nact, trc)` reservation; `oarr_det_nd_to`
+    is atomic on failure; `oarr_reshape_root` returns `OTI_ERR_BUSY` before `OTI_ERR_LAYOUT` when
+    changing shape on a shared/exported root. `pyoti.dense` releases the GIL (`with nogil:`) around
+    non-O(1) C calls and keeps `@cython.freelist(32)` on `_dnfe` (shared by `otife` and `omatfe`).
 - **Gauss-point types** (`otife` / `omatfe`, C `feoarr_t`).
   - Same layout as semi-sparse: one `oarr_t` whose blocks are `(nblocks, nip, nrows, ncols)` (read
     with `fearr_nrows / fearr_ncols / fearr_nip`), points fastest, one nact and one trc for all

@@ -2,6 +2,7 @@
 
 
 # ********************************************************************************************************
+@cython.freelist(32)
 cdef class arrss:
     """
     Array-of-structures semi-sparse array (logical ndim 0, 1 or 2) with an active set per element.
@@ -106,7 +107,15 @@ cdef class arrss:
             AoS matrix.
         """
 
-        return _nd(arrss.wrap(arrss_from_arrso(&value.arr, _dhl)), len(value.shape))
+        cdef arrss_t result
+
+        with nogil:
+
+            result = arrss_from_arrso(&value.arr, _dhl)
+
+        # end with
+
+        return _nd(arrss.wrap(result), len(value.shape))
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -129,7 +138,15 @@ cdef class arrss:
         """
 
         cdef arrss_t result = arrss_init()
-        arrss_from_oarrss(&value.arr, &result)
+        cdef int status
+
+        with nogil:
+
+            status = arrss_from_oarrss(&value.arr, &result)
+
+        # end with
+
+        _aos_ok("from_soa", status, &result)
         return _nd(arrss.wrap(result), value._ndim)
 
     # end function
@@ -146,7 +163,14 @@ cdef class arrss:
             Sparse array.
         """
 
-        cdef arrso_t result = arrss_to_arrso(&self.arr, _dhl)
+        cdef arrso_t result
+
+        with nogil:
+
+            result = arrss_to_arrso(&self.arr, _dhl)
+
+        # end with
+
         return _sparse_like(matso.create(&result), self._ndim)
 
     # end function
@@ -163,8 +187,18 @@ cdef class arrss:
             SoA copy.
         """
 
-        cdef oarrss_t result = oarrss_init()
-        arrss_to_oarrss(&self.arr, &result)
+        cdef oarrss_t result
+        cdef int status
+
+        oarrss_init_empty(&result)
+
+        with nogil:
+
+            status = arrss_to_oarrss(&self.arr, &result)
+
+        # end with
+
+        _soa_ok("to_soa", status, &result)
         return _nd(oarrss.wrap(result), self._ndim)
 
     # end function
@@ -327,6 +361,7 @@ cdef class arrss:
         """
 
         cdef arrss_t result = arrss_init()
+        cdef int status
 
         if self._ndim < 2:
 
@@ -334,7 +369,13 @@ cdef class arrss:
 
         # end if
 
-        arrss_transpose_to(&self.arr, &result)
+        with nogil:
+
+            status = arrss_transpose_to(&self.arr, &result)
+
+        # end with
+
+        _aos_ok("T", status, &result)
         return arrss.wrap(result)
 
     # end function
@@ -424,7 +465,17 @@ cdef class arrss:
             Independent copy.
         """
 
-        return _nd(arrss.wrap(arrss_copy(&self.arr)), self._ndim)
+        cdef arrss_t copied = arrss_init()
+        cdef int status
+
+        with nogil:
+
+            status = arrss_copy_to(&self.arr, &copied)
+
+        # end with
+
+        _aos_ok("copy", status, &copied)
+        return _nd(arrss.wrap(copied), self._ndim)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -747,22 +798,37 @@ cdef class arrss:
             Elementwise absolute value.
         """
 
-        cdef arrss result = _nd(arrss.wrap(arrss_copy(&self.arr)), self._ndim)
+        cdef arrss result = self.copy()
         cdef uint64_t index
         cdef ssotinum_t negated
+        cdef int status = 0
 
-        for index in range(result.arr.size):
+        with nogil:
 
-            if result.arr.p_data[index].re < 0:
+            for index in range(result.arr.size):
 
-                negated = ssoti_neg(&result.arr.p_data[index], _dhl)
-                ssoti_free(&result.arr.p_data[index])
-                result.arr.p_data[index] = negated
+                if result.arr.p_data[index].re < 0:
 
-            # end if
+                    negated = ssoti_init()
+                    status = ssoti_neg_to(&result.arr.p_data[index], &negated, _dhl)
 
-        # end for
+                    if status != 0:
 
+                        ssoti_free(&negated)
+                        break
+
+                    # end if
+
+                    ssoti_free(&result.arr.p_data[index])
+                    result.arr.p_data[index] = negated
+
+                # end if
+
+            # end for
+
+        # end with
+
+        _status("abs", status)
         return result
 
     # end function
@@ -886,7 +952,17 @@ cdef class arrss:
 
         cdef tuple pair = _direction(humdir)
         cdef arrss_t result = arrss_init()
-        arrss_truncate_im_to(pair[0], pair[1], &self.arr, &result, _dhl)
+        cdef imdir_t d_idx = <imdir_t>pair[0]
+        cdef ord_t d_ord = <ord_t>pair[1]
+        cdef int status
+
+        with nogil:
+
+            status = arrss_truncate_im_to(d_idx, d_ord, &self.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("truncate", status, &result)
         return _nd(arrss.wrap(result), self._ndim)
 
     # end function
@@ -909,7 +985,16 @@ cdef class arrss:
         """
 
         cdef arrss_t result = arrss_init()
-        arrss_truncate_order_to(order, &self.arr, &result, _dhl)
+        cdef ord_t c_ord = <ord_t>order
+        cdef int status
+
+        with nogil:
+
+            status = arrss_truncate_order_to(c_ord, &self.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("truncate_order", status, &result)
         return _nd(arrss.wrap(result), self._ndim)
 
     # end function
@@ -932,7 +1017,16 @@ cdef class arrss:
         """
 
         cdef arrss_t result = arrss_init()
-        arrss_get_order_im_to(order, &self.arr, &result, _dhl)
+        cdef ord_t c_ord = <ord_t>order
+        cdef int status
+
+        with nogil:
+
+            status = arrss_get_order_im_to(c_ord, &self.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("get_order_im", status, &result)
         return _nd(arrss.wrap(result), self._ndim)
 
     # end function
@@ -950,7 +1044,15 @@ cdef class arrss:
         """
 
         cdef arrss_t result = arrss_init()
-        arrss_compact_to(&self.arr, &result, _dhl)
+        cdef int status
+
+        with nogil:
+
+            status = arrss_compact_to(&self.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("compact", status, &result)
         return _nd(arrss.wrap(result), self._ndim)
 
     # end function
@@ -968,7 +1070,15 @@ cdef class arrss:
         """
 
         cdef arrss_t result = arrss_init()
-        arrss_neg_to(&self.arr, &result, _dhl)
+        cdef int status
+
+        with nogil:
+
+            status = arrss_neg_to(&self.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("neg", status, &result)
         return _nd(arrss.wrap(result), self._ndim)
 
     # end function
@@ -1161,6 +1271,8 @@ cdef class arrss:
         """
 
         cdef arrss_t result = arrss_init()
+        cdef double exp_val
+        cdef int status
 
         if modulus is not None or not isinstance(exponent, Real):
 
@@ -1168,7 +1280,15 @@ cdef class arrss:
 
         # end if
 
-        arrss_pow_to(&(<arrss>self).arr, exponent, &result, _dhl)
+        exp_val = float(exponent)
+
+        with nogil:
+
+            status = arrss_pow_to(&(<arrss>self).arr, exp_val, &result, _dhl)
+
+        # end with
+
+        _aos_ok("pow", status, &result)
         return _nd(arrss.wrap(result), self._ndim)
 
     # end function
@@ -1194,6 +1314,7 @@ cdef class arrss:
         cdef arrss left = self
         cdef arrss right
         cdef arrss product
+        cdef int status
 
         if not isinstance(other, arrss):
 
@@ -1225,7 +1346,13 @@ cdef class arrss:
 
         # end if
 
-        arrss_matmul_OO_to(&left.arr, &right.arr, &result, _dhl)
+        with nogil:
+
+            status = arrss_matmul_OO_to(&left.arr, &right.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("matmul", status, &result)
         product = arrss.wrap(result)
 
         if (<arrss>self)._ndim == 1 and right._ndim == 1:

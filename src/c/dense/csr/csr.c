@@ -503,6 +503,10 @@ void lilo_free(lilo_t* lil){
 
     uint64_t e;
 
+    if (lil == NULL){
+        return;
+    }
+
     for (e = 0; e < lil->nnz; e++){
         oti_free(&lil->p_val[e]);
     }
@@ -520,6 +524,7 @@ void lilo_free(lilo_t* lil){
 
 // *******************************************************************************************************
 const otinum_t* lilo_get(const lilo_t* lil, uint64_t i, uint64_t j){
+    DN_ASSERT_NN(lil);
 
     uint64_t e;
 
@@ -601,6 +606,7 @@ static int dncs_set(lilo_t* lil, uint64_t i, uint64_t j, const otinum_t* val, dh
 
 // *******************************************************************************************************
 int lilo_set(lilo_t* lil, uint64_t i, uint64_t j, const otinum_t* val){
+    DN_ASSERT_NN(lil); DN_ASSERT_NN(val);
 
     dhelpl_t none;
 
@@ -619,6 +625,7 @@ int lilo_set(lilo_t* lil, uint64_t i, uint64_t j, const otinum_t* val){
 
 // *******************************************************************************************************
 int lilo_set_r(lilo_t* lil, uint64_t i, uint64_t j, coeff_t val){
+    DN_ASSERT_NN(lil);
 
     int created, status;
     uint64_t e;
@@ -693,6 +700,7 @@ static int dncs_add(lilo_t* lil, uint64_t i, uint64_t j, const otinum_t* val, dh
 
 // *******************************************************************************************************
 int lilo_add(lilo_t* lil, uint64_t i, uint64_t j, const otinum_t* val, dhelpl_t dhl){
+    DN_ASSERT_NN(lil); DN_ASSERT_NN(val);
 
     if (i >= lil->nrows || j >= lil->ncols){
         return CSRO_ERR_INDEX;
@@ -707,6 +715,7 @@ int lilo_add(lilo_t* lil, uint64_t i, uint64_t j, const otinum_t* val, dhelpl_t 
 // *******************************************************************************************************
 int lilo_add_block(lilo_t* lil, const uint64_t* rows, uint64_t nr, const uint64_t* cols,
                    uint64_t nc, const oarr_t* blk, dhelpl_t dhl){
+    DN_ASSERT_NN(lil); DN_ASSERT_NN(rows); DN_ASSERT_NN(cols); DN_ASSERT_NN(blk);
 
     DNOB_IN1(blk, NULL, lilo_add_block(lil, rows, nr, cols, nc, c_.in[0], dhl));
 
@@ -802,6 +811,7 @@ int lilo_add_block(lilo_t* lil, const uint64_t* rows, uint64_t nr, const uint64_
 
 // *******************************************************************************************************
 int lilo_copy_to(const lilo_t* src, lilo_t* dst){
+    DN_ASSERT_NN(src); DN_ASSERT_NN(dst);
 
     uint64_t e;
     int status;
@@ -866,6 +876,7 @@ int lilo_copy_to(const lilo_t* src, lilo_t* dst){
 
 // *******************************************************************************************************
 ord_t lilo_trc_order(const lilo_t* lil){
+    DN_ASSERT_NN(lil);
 
     ord_t trc = 0;
     uint64_t e;
@@ -886,6 +897,7 @@ ord_t lilo_trc_order(const lilo_t* lil){
 
 // *******************************************************************************************************
 int lilo_sorted(const lilo_t* lil, uint64_t* perm, int64_t* indptr){
+    DN_ASSERT_NN(lil); DN_ASSERT_NN(perm); DN_ASSERT_NN(indptr);
 
     uint64_t n = lil->nnz, e, c, r;
     uint64_t *bycol, *cstart;
@@ -957,6 +969,7 @@ int lilo_sorted(const lilo_t* lil, uint64_t* perm, int64_t* indptr){
 
 // *******************************************************************************************************
 int lilo_to_csr(const lilo_t* lil, oarr_t* val, int64_t* indices, int64_t* indptr){
+    DN_ASSERT_NN(lil); DN_ASSERT_NN(val); DN_ASSERT_NN(indices); DN_ASSERT_NN(indptr);
 
     DNOB_IN1(NULL, val, lilo_to_csr(lil, c_.res, indices, indptr));
 
@@ -1048,6 +1061,7 @@ int lilo_to_csr(const lilo_t* lil, oarr_t* val, int64_t* indices, int64_t* indpt
 
 // *******************************************************************************************************
 int csro_check(const csro_t* K){
+    DN_ASSERT_NN(K);
 
     const oarr_t* V = K->p_val;
     uint64_t nnz = oarr_size(V), r;
@@ -1089,6 +1103,7 @@ int csro_check(const csro_t* K){
 
 // *******************************************************************************************************
 int csro_to_dense(const csro_t* K, oarr_t* res){
+    DN_ASSERT_NN(K); DN_ASSERT_NN(res);
 
     DNOB_IN1(NULL, res, csro_to_dense(K, c_.res));
 
@@ -1144,6 +1159,7 @@ int csro_to_dense(const csro_t* K, oarr_t* res){
 
 // *******************************************************************************************************
 int csro_matmul_to(const csro_t* K, const oarr_t* x, oarr_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(K); DN_ASSERT_NN(x); DN_ASSERT_NN(res);
 
     DNOB_IN1(x, res, csro_matmul_to(K, c_.in[0], c_.res, dhl));
 
@@ -1206,6 +1222,7 @@ int csro_matmul_to(const csro_t* K, const oarr_t* x, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int csro_solve_init(const csro_t* K, const oarr_t* b, oarr_t* u){
+    DN_ASSERT_NN(K); DN_ASSERT_NN(b); DN_ASSERT_NN(u);
 
     DNOB_IN1(b, u, csro_solve_init(K, c_.in[0], c_.res));
 
@@ -1253,6 +1270,7 @@ int csro_solve_init(const csro_t* K, const oarr_t* b, oarr_t* u){
 
 // *******************************************************************************************************
 int csro_solve_rhs(const csro_t* K, oarr_t* u, ord_t n, dhelpl_t dhl){
+    DN_ASSERT_NN(K); DN_ASSERT_NN(u);
 
     const oarr_t* V = K->p_val;
     ord_t aK = (oarr_act_order(V) < oarr_trc_order(V)) ? oarr_act_order(V) : oarr_trc_order(V);

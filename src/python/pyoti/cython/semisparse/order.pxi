@@ -25,6 +25,8 @@ cdef object _order_out(object result, object out):
         ``result`` when ``out`` is None, otherwise ``out`` itself.
     """
 
+    cdef int status
+
     if out is None:
 
         return result
@@ -33,26 +35,40 @@ cdef object _order_out(object result, object out):
 
     if isinstance(result, ssotinum) and isinstance(out, ssotinum):
 
-        ssoti_copy_to(&(<ssotinum>result).num, &(<ssotinum>out).num)
+        status = ssoti_copy_to(&(<ssotinum>result).num, &(<ssotinum>out).num)
+        _status("out", status)
 
     elif isinstance(result, oarrss) and isinstance(out, oarrss):
 
         if _out_fits(out.shape, result.shape):
 
-            _assign_out(out, result)
+            _soa_store_out(<oarrss>out, <oarrss>result)
 
         else:
 
             # 1.x behaviour: an out of another shape takes the result's shape (never with exports).
             _check_no_exports(out)
-            oarrss_copy_to(&(<oarrss>result).arr, &(<oarrss>out).arr)
+
+            with nogil:
+
+                status = oarrss_copy_to(&(<oarrss>result).arr, &(<oarrss>out).arr)
+
+            # end with
+
+            _status("out", status)
             (<oarrss>out)._ndim = (<oarrss>result)._ndim
 
         # end if
 
     elif isinstance(result, arrss) and isinstance(out, arrss):
 
-        arrss_copy_to(&(<arrss>result).arr, &(<arrss>out).arr)
+        with nogil:
+
+            status = arrss_copy_to(&(<arrss>result).arr, &(<arrss>out).arr)
+
+        # end with
+
+        _status("out", status)
         (<arrss>out)._ndim = (<arrss>result)._ndim
 
     else:
@@ -86,8 +102,9 @@ cdef oarrss _order_to_soa(object value, str op):
         SoA array (the operand itself when it already is one).
     """
 
-    cdef oarrss_t res = oarrss_init()
+    cdef oarrss_t res
     cdef object real
+    cdef int status
 
     if isinstance(value, oarrss):
 
@@ -97,7 +114,15 @@ cdef oarrss _order_to_soa(object value, str op):
 
     if isinstance(value, arrss):
 
-        arrss_to_oarrss(&(<arrss>value).arr, &res)
+        oarrss_init_empty(&res)
+
+        with nogil:
+
+            status = arrss_to_oarrss(&(<arrss>value).arr, &res)
+
+        # end with
+
+        _soa_ok(op, status, &res)
         return _nd(oarrss.wrap(res), (<arrss>value)._ndim)
 
     # end if
@@ -132,8 +157,15 @@ cdef arrss _order_to_aos(oarrss value):
     """
 
     cdef arrss_t res = arrss_init()
+    cdef int status
 
-    arrss_from_oarrss(&value.arr, &res)
+    with nogil:
+
+        status = arrss_from_oarrss(&value.arr, &res)
+
+    # end with
+
+    _aos_ok("to_aos", status, &res)
     return _nd(arrss.wrap(res), value._ndim)
 
 # end function
@@ -200,8 +232,12 @@ def get_order_im(order, val, out=None):
     """
 
     cdef ssotinum_t sres = ssoti_init()
-    cdef oarrss_t ores = oarrss_init()
+    cdef oarrss_t ores
     cdef arrss_t ares = arrss_init()
+    cdef ord_t c_ord
+    cdef int status
+
+    oarrss_init_empty(&ores)
 
     if order < 0 or order > _MAXORDER_OTI:
 
@@ -209,19 +245,39 @@ def get_order_im(order, val, out=None):
 
     # end if
 
+    c_ord = <ord_t>order
+
     if isinstance(val, ssotinum):
 
-        ssoti_get_order_im_to(order, &(<ssotinum>val).num, &sres)
+        with nogil:
+
+            status = ssoti_get_order_im_to(c_ord, &(<ssotinum>val).num, &sres)
+
+        # end with
+
+        _ss_ok("get_order_im", status, &sres)
         return _order_out(ssotinum.wrap(sres), out)
 
     elif isinstance(val, oarrss):
 
-        oarrss_get_order_im_to(order, &(<oarrss>val).arr, &ores)
+        with nogil:
+
+            status = oarrss_get_order_im_to(c_ord, &(<oarrss>val).arr, &ores)
+
+        # end with
+
+        _soa_ok("get_order_im", status, &ores)
         return _order_out(_same_nd(oarrss.wrap(ores), val), out)
 
     elif isinstance(val, arrss):
 
-        arrss_get_order_im_to(order, &(<arrss>val).arr, &ares, _dhl)
+        with nogil:
+
+            status = arrss_get_order_im_to(c_ord, &(<arrss>val).arr, &ares, _dhl)
+
+        # end with
+
+        _aos_ok("get_order_im", status, &ares)
         return _order_out(_same_nd(arrss.wrap(ares), val), out)
 
     # end if
@@ -258,36 +314,49 @@ cdef object _order_extract(object humdir, object val, object out, bint deriv):
     cdef imdir_t idx = pair[0]
     cdef ord_t order = pair[1]
     cdef ssotinum_t sres = ssoti_init()
-    cdef oarrss_t ores = oarrss_init()
+    cdef oarrss_t ores
     cdef arrss A, R
     cdef uint64_t e
+    cdef int status = 0
+
+    oarrss_init_empty(&ores)
 
     if isinstance(val, ssotinum):
 
-        if deriv:
+        with nogil:
 
-            ssoti_extract_deriv_to(idx, order, &(<ssotinum>val).num, &sres)
+            if deriv:
 
-        else:
+                status = ssoti_extract_deriv_to(idx, order, &(<ssotinum>val).num, &sres)
 
-            ssoti_extract_im_to(idx, order, &(<ssotinum>val).num, &sres)
+            else:
 
-        # end if
+                status = ssoti_extract_im_to(idx, order, &(<ssotinum>val).num, &sres)
 
+            # end if
+
+        # end with
+
+        _ss_ok("extract_deriv" if deriv else "extract_im", status, &sres)
         return _order_out(ssotinum.wrap(sres), out)
 
     elif isinstance(val, oarrss):
 
-        if deriv:
+        with nogil:
 
-            oarrss_extract_deriv_to(idx, order, &(<oarrss>val).arr, &ores)
+            if deriv:
 
-        else:
+                status = oarrss_extract_deriv_to(idx, order, &(<oarrss>val).arr, &ores)
 
-            oarrss_extract_im_to(idx, order, &(<oarrss>val).arr, &ores)
+            else:
 
-        # end if
+                status = oarrss_extract_im_to(idx, order, &(<oarrss>val).arr, &ores)
 
+            # end if
+
+        # end with
+
+        _soa_ok("extract_deriv" if deriv else "extract_im", status, &ores)
         return _order_out(_same_nd(oarrss.wrap(ores), val), out)
 
     elif isinstance(val, arrss):
@@ -295,20 +364,31 @@ cdef object _order_extract(object humdir, object val, object out, bint deriv):
         A = val
         R = arrss.wrap(arrss_zeros(A.arr.nrows, A.arr.ncols, 0))
 
-        for e in range(A.arr.size):
+        with nogil:
 
-            if deriv:
+            for e in range(A.arr.size):
 
-                ssoti_extract_deriv_to(idx, order, &A.arr.p_data[e], &R.arr.p_data[e])
+                if deriv:
 
-            else:
+                    status = ssoti_extract_deriv_to(idx, order, &A.arr.p_data[e], &R.arr.p_data[e])
 
-                ssoti_extract_im_to(idx, order, &A.arr.p_data[e], &R.arr.p_data[e])
+                else:
 
-            # end if
+                    status = ssoti_extract_im_to(idx, order, &A.arr.p_data[e], &R.arr.p_data[e])
 
-        # end for
+                # end if
 
+                if status != 0:
+
+                    break
+
+                # end if
+
+            # end for
+
+        # end with
+
+        _status("extract_deriv" if deriv else "extract_im", status)
         return _order_out(_same_nd(R, A), out)
 
     # end if
@@ -426,6 +506,8 @@ def get_order_im_array(ordi, tmp):
     cdef bases_t mb = 0, mbe
     cdef uint64_t i, j, nr, nc
     cdef object width
+    cdef ord_t c_ordi
+    cdef ndir_t c_width
     cdef np.ndarray[np.float64_t, ndim=2] res
 
     if ordi < 0 or ordi > _MAXORDER_OTI:
@@ -444,12 +526,18 @@ def get_order_im_array(ordi, tmp):
 
         # end if
 
+        c_ordi = <ord_t>ordi
         width = _order_width(ordi, mb)
-        res = np.empty((S.arr.nrows, S.arr.ncols * width), dtype=np.float64)
+        c_width = <ndir_t>width
+        res = np.empty((oarrss_nrows(&S.arr), oarrss_ncols(&S.arr) * width), dtype=np.float64)
 
         if res.size > 0:
 
-            oarrss_get_order_im_array_to(ordi, &S.arr, width, <coeff_t *>res.data)
+            with nogil:
+
+                oarrss_get_order_im_array_to(c_ordi, &S.arr, c_width, <coeff_t *>res.data)
+
+            # end with
 
         # end if
 
@@ -528,6 +616,8 @@ def set_order_im_from_array(ordi, arr, tmp):
     cdef arrss A
     cdef uint64_t nr, nc, i, j
     cdef ndir_t width
+    cdef ord_t c_ordi
+    cdef int status = 0
 
     if ordi < 0 or ordi > _MAXORDER_OTI:
 
@@ -537,8 +627,8 @@ def set_order_im_from_array(ordi, arr, tmp):
 
     if isinstance(tmp, oarrss):
 
-        nr = (<oarrss>tmp).arr.nrows
-        nc = (<oarrss>tmp).arr.ncols
+        nr = oarrss_nrows(&(<oarrss>tmp).arr)
+        nc = oarrss_ncols(&(<oarrss>tmp).arr)
 
     elif isinstance(tmp, arrss):
 
@@ -567,6 +657,8 @@ def set_order_im_from_array(ordi, arr, tmp):
 
     # end if
 
+    c_ordi = <ord_t>ordi
+
     if isinstance(tmp, oarrss):
 
         S = tmp
@@ -576,7 +668,15 @@ def set_order_im_from_array(ordi, arr, tmp):
             # A live view forbids a relayout (G1.3): apply the values to a copy and copy them back
             # only when the layout did not change.
             trial = S.copy()
-            oarrss_add_order_im_array(ordi, <coeff_t *>vals.data, width, &(<oarrss>trial).arr)
+
+            with nogil:
+
+                status = oarrss_add_order_im_array(c_ordi, <coeff_t *>vals.data, width,
+                                                   &(<oarrss>trial).arr)
+
+            # end with
+
+            _status("set_order_im_array", status)
 
             if not _same_layout(&(<oarrss>trial).arr, &S.arr):
 
@@ -584,34 +684,63 @@ def set_order_im_from_array(ordi, arr, tmp):
 
             # end if
 
-            if S.arr.size > 0:
+            if oarrss_size(&S.arr) > 0:
 
-                memcpy(S.arr.p_data, (<oarrss>trial).arr.p_data,
-                       (1 + sshelp_ndir_total(S.arr.nbases, S.arr.trc_order)) * S.arr.size
-                       * sizeof(coeff_t))
+                with nogil:
+
+                    memcpy(oarrss_data(&S.arr), oarrss_data(&(<oarrss>trial).arr),
+                           (1 + sshelp_ndir_total(oarrss_nbases(&S.arr), oarrss_trc_order(&S.arr)))
+                           * oarrss_size(&S.arr) * sizeof(coeff_t))
+
+                # end with
 
             # end if
 
-            S.arr.act_order = (<oarrss>trial).arr.act_order
+            oarrss_set_act_order(&S.arr, oarrss_act_order(&(<oarrss>trial).arr))
             return None
 
         # end if
 
-        oarrss_add_order_im_array(ordi, <coeff_t *>vals.data, width, &S.arr)
+        with nogil:
+
+            status = oarrss_add_order_im_array(c_ordi, <coeff_t *>vals.data, width, &S.arr)
+
+        # end with
+
+        _status("set_order_im_array", status)
 
     else:
 
         A = tmp
 
-        for i in range(nr):
+        with nogil:
 
-            for j in range(nc):
+            for i in range(nr):
 
-                ssoti_add_order_im_global(ordi, &vals[i, j], width, nc, &A.arr.p_data[j + i * nc])
+                for j in range(nc):
+
+                    status = ssoti_add_order_im_global(c_ordi, &vals[i, j], width, nc,
+                                                       &A.arr.p_data[j + i * nc])
+
+                    if status != 0:
+
+                        break
+
+                    # end if
+
+                # end for
+
+                if status != 0:
+
+                    break
+
+                # end if
 
             # end for
 
-        # end for
+        # end with
+
+        _status("set_order_im_array", status)
 
     # end if
 
@@ -658,11 +787,14 @@ def trunc_dot(ordlhs, lhs, ordrhs, rhs, out=None):
     """
 
     cdef oarrss L, R
-    cdef oarrss_t res = oarrss_init()
+    cdef oarrss_t res
+    cdef ord_t c_ordlhs, c_ordrhs
     cdef int status
     cdef int vectors
     cdef object product
     cdef bint aos = isinstance(lhs, arrss) and isinstance(rhs, arrss)
+
+    oarrss_init_empty(&res)
 
     if ordlhs < 0 or ordlhs > _MAXORDER_OTI or ordrhs < 0 or ordrhs > _MAXORDER_OTI:
 
@@ -694,20 +826,22 @@ def trunc_dot(ordlhs, lhs, ordrhs, rhs, out=None):
 
     # end if
 
-    if L.arr.ncols != R.arr.nrows:
+    if oarrss_ncols(&L.arr) != oarrss_nrows(&R.arr):
 
         raise ValueError("trunc_dot: shapes {0} and {1} not aligned".format(lhs.shape, rhs.shape))
 
     # end if
 
-    status = oarrss_trunc_matmul_OO_to(ordlhs, &L.arr, ordrhs, &R.arr, &res, _dhl)
+    c_ordlhs = <ord_t>ordlhs
+    c_ordrhs = <ord_t>ordrhs
 
-    if status != 0:
+    with nogil:
 
-        oarrss_free(&res)
-        _status("trunc_dot", status)
+        status = oarrss_trunc_matmul_OO_to(c_ordlhs, &L.arr, c_ordrhs, &R.arr, &res, _dhl)
 
-    # end if
+    # end with
+
+    _soa_ok("trunc_dot", status, &res)
 
     product = oarrss.wrap(res)
 
@@ -766,10 +900,13 @@ def trunc_sub(order, Olhs, Orhs, out=None):
     """
 
     cdef ssotinum_t sres = ssoti_init()
-    cdef oarrss_t ores = oarrss_init()
+    cdef oarrss_t ores
     cdef arrss A, B, C
     cdef uint64_t e
-    cdef int status
+    cdef ord_t c_ord
+    cdef int status = 0
+
+    oarrss_init_empty(&ores)
 
     if order < 0 or order > _MAXORDER_OTI:
 
@@ -777,22 +914,28 @@ def trunc_sub(order, Olhs, Orhs, out=None):
 
     # end if
 
+    c_ord = <ord_t>order
+
     if isinstance(Olhs, ssotinum) and isinstance(Orhs, ssotinum):
 
-        ssoti_trunc_sub_to(order, &(<ssotinum>Olhs).num, &(<ssotinum>Orhs).num, &sres)
+        with nogil:
+
+            status = ssoti_trunc_sub_to(c_ord, &(<ssotinum>Olhs).num, &(<ssotinum>Orhs).num, &sres)
+
+        # end with
+
+        _ss_ok("trunc_sub", status, &sres)
         return _order_out(ssotinum.wrap(sres), out)
 
     elif isinstance(Olhs, oarrss) and isinstance(Orhs, oarrss):
 
-        status = oarrss_trunc_sub_OO_to(order, &(<oarrss>Olhs).arr, &(<oarrss>Orhs).arr, &ores)
+        with nogil:
 
-        if status != 0:
+            status = oarrss_trunc_sub_OO_to(c_ord, &(<oarrss>Olhs).arr, &(<oarrss>Orhs).arr, &ores)
 
-            oarrss_free(&ores)
-            _status("trunc_sub", status)
+        # end with
 
-        # end if
-
+        _soa_ok("trunc_sub", status, &ores)
         return _order_out(_same_nd(oarrss.wrap(ores), Olhs), out)
 
     elif isinstance(Olhs, arrss) and isinstance(Orhs, arrss):
@@ -809,12 +952,24 @@ def trunc_sub(order, Olhs, Orhs, out=None):
 
         C = arrss.wrap(arrss_zeros(A.arr.nrows, A.arr.ncols, 0))
 
-        for e in range(A.arr.size):
+        with nogil:
 
-            ssoti_trunc_sub_to(order, &A.arr.p_data[e], &B.arr.p_data[e], &C.arr.p_data[e])
+            for e in range(A.arr.size):
 
-        # end for
+                status = ssoti_trunc_sub_to(c_ord, &A.arr.p_data[e], &B.arr.p_data[e],
+                                            &C.arr.p_data[e])
 
+                if status != 0:
+
+                    break
+
+                # end if
+
+            # end for
+
+        # end with
+
+        _status("trunc_sub", status)
         return _order_out(_same_nd(C, A), out)
 
     # end if
@@ -857,10 +1012,13 @@ def dot_product(lhs, rhs, out=None):
     """
 
     cdef oarrss L, R
-    cdef oarrss_t Lt = oarrss_init(), Rt = oarrss_init()
+    cdef oarrss_t Lt, Rt
     cdef ssotinum_t res = ssoti_init()
     cdef bint same, vectors
     cdef int status
+
+    oarrss_init_empty(&Lt)
+    oarrss_init_empty(&Rt)
 
     # Gauss-point operands (semisparse/gauss/base.pxi) handle every mix, and out=, themselves.
     if isinstance(lhs, _ssfe) or isinstance(rhs, _ssfe):
@@ -879,37 +1037,54 @@ def dot_product(lhs, rhs, out=None):
     L = _order_to_soa(lhs, "dot_product")
     R = _order_to_soa(rhs, "dot_product")
 
-    if L.arr.size != R.arr.size:
+    if oarrss_size(&L.arr) != oarrss_size(&R.arr):
 
-        raise ValueError(_ndmsg("size_mismatch", "dot_product", (L.arr.nrows, L.arr.ncols),
-                                (R.arr.nrows, R.arr.ncols)))
+        raise ValueError(_ndmsg("size_mismatch", "dot_product",
+                                (oarrss_nrows(&L.arr), oarrss_ncols(&L.arr)),
+                                (oarrss_nrows(&R.arr), oarrss_ncols(&R.arr))))
 
     # end if
 
-    same = L.arr.nrows == R.arr.nrows and L.arr.ncols == R.arr.ncols
-    vectors = (L.arr.nrows == 1 or L.arr.ncols == 1) and (R.arr.nrows == 1 or R.arr.ncols == 1)
+    same = (oarrss_nrows(&L.arr) == oarrss_nrows(&R.arr)
+            and oarrss_ncols(&L.arr) == oarrss_ncols(&R.arr))
+    vectors = ((oarrss_nrows(&L.arr) == 1 or oarrss_ncols(&L.arr) == 1)
+               and (oarrss_nrows(&R.arr) == 1 or oarrss_ncols(&R.arr) == 1))
 
     if same or vectors:
 
-        status = oarrss_dot_product_OO_to(&L.arr, &R.arr, &res, _dhl)
+        with nogil:
+
+            status = oarrss_dot_product_OO_to(&L.arr, &R.arr, &res, _dhl)
+
+        # end with
 
     else:
 
         # Column-major storage of the transposes is the row-major order of the operands.
-        oarrss_transpose_to(&L.arr, &Lt, _dhl)
-        oarrss_transpose_to(&R.arr, &Rt, _dhl)
-        status = oarrss_dot_product_OO_to(&Lt, &Rt, &res, _dhl)
-        oarrss_free(&Lt)
-        oarrss_free(&Rt)
+        with nogil:
+
+            status = oarrss_transpose_to(&L.arr, &Lt, _dhl)
+
+            if status == 0:
+
+                status = oarrss_transpose_to(&R.arr, &Rt, _dhl)
+
+            # end if
+
+            if status == 0:
+
+                status = oarrss_dot_product_OO_to(&Lt, &Rt, &res, _dhl)
+
+            # end if
+
+            oarrss_free(&Lt)
+            oarrss_free(&Rt)
+
+        # end with
 
     # end if
 
-    if status != 0:
-
-        ssoti_free(&res)
-        _status("dot_product", status)
-
-    # end if
+    _ss_ok("dot_product", status, &res)
 
     return _order_out(ssotinum.wrap(res), out)
 
@@ -955,8 +1130,10 @@ def interp1d(x, xvals, yvals, out=None):
     cdef oarrss P
     cdef ssotinum px
     cdef ssotinum_t sres = ssoti_init()
-    cdef oarrss_t ores = oarrss_init()
+    cdef oarrss_t ores
     cdef int status
+
+    oarrss_init_empty(&ores)
 
     if isinstance(x, Real):
 
@@ -967,28 +1144,27 @@ def interp1d(x, xvals, yvals, out=None):
     if isinstance(x, ssotinum):
 
         px = x
-        status = oarrss_interp1d_o_to(&X.arr, &Y.arr, &px.num, &sres, _dhl)
 
-        if status != 0:
+        with nogil:
 
-            ssoti_free(&sres)
-            _status("interp1d", status)
+            status = oarrss_interp1d_o_to(&X.arr, &Y.arr, &px.num, &sres, _dhl)
 
-        # end if
+        # end with
 
+        _ss_ok("interp1d", status, &sres)
         return _order_out(ssotinum.wrap(sres), out)
 
     elif isinstance(x, (oarrss, arrss)):
 
         P = _order_to_soa(x, "interp1d")
-        status = oarrss_interp1d_O_to(&X.arr, &Y.arr, &P.arr, &ores, _dhl)
 
-        if status != 0:
+        with nogil:
 
-            oarrss_free(&ores)
-            _status("interp1d", status)
+            status = oarrss_interp1d_O_to(&X.arr, &Y.arr, &P.arr, &ores, _dhl)
 
-        # end if
+        # end with
+
+        _soa_ok("interp1d", status, &ores)
 
         if isinstance(x, arrss):
 
@@ -1035,8 +1211,11 @@ def moving_average(data, size):
     """
 
     cdef oarrss D = _order_to_soa(data, "moving_average")
-    cdef oarrss_t res = oarrss_init()
+    cdef oarrss_t res
+    cdef uint64_t c_size
     cdef int status
+
+    oarrss_init_empty(&res)
 
     if not isinstance(data, (oarrss, arrss)):
 
@@ -1050,14 +1229,15 @@ def moving_average(data, size):
 
     # end if
 
-    status = oarrss_moving_average_to(&D.arr, size, &res)
+    c_size = <uint64_t>size
 
-    if status != 0:
+    with nogil:
 
-        oarrss_free(&res)
-        _status("moving_average", status)
+        status = oarrss_moving_average_to(&D.arr, c_size, &res)
 
-    # end if
+    # end with
+
+    _soa_ok("moving_average", status, &res)
 
     if isinstance(data, arrss):
 
@@ -1099,27 +1279,43 @@ def inv_block(arr, out=None):
     -0.25
     """
 
-    cdef oarrss_t ores = oarrss_init()
+    cdef oarrss_t ores
     cdef arrss_t ares = arrss_init()
+    cdef oarrss soa_out
     cdef int status
+
+    oarrss_init_empty(&ores)
 
     if isinstance(arr, oarrss):
 
-        if (<oarrss>arr).arr.nrows != (<oarrss>arr).arr.ncols:
+        if oarrss_nrows(&(<oarrss>arr).arr) != oarrss_ncols(&(<oarrss>arr).arr):
 
             raise ValueError("inv_block: matrix must be square")
 
         # end if
 
-        status = oarrss_inv_to(&(<oarrss>arr).arr, &ores, _dhl)
+        if _soa_direct_ok(out, arr.shape, &(<oarrss>arr).arr, NULL):
 
-        if status != 0:
+            soa_out = <oarrss>out
 
-            oarrss_free(&ores)
+            with nogil:
+
+                status = oarrss_inv_to(&(<oarrss>arr).arr, &soa_out.arr, _dhl)
+
+            # end with
+
             _status("inv_block", status)
+            return out
 
         # end if
 
+        with nogil:
+
+            status = oarrss_inv_to(&(<oarrss>arr).arr, &ores, _dhl)
+
+        # end with
+
+        _soa_ok("inv_block", status, &ores)
         return _order_out(_same_nd(oarrss.wrap(ores), arr), out)
 
     elif isinstance(arr, arrss):
@@ -1130,15 +1326,13 @@ def inv_block(arr, out=None):
 
         # end if
 
-        status = arrss_inv_to(&(<arrss>arr).arr, &ares, _dhl)
+        with nogil:
 
-        if status != 0:
+            status = arrss_inv_to(&(<arrss>arr).arr, &ares, _dhl)
 
-            arrss_free(&ares)
-            _status("inv_block", status)
+        # end with
 
-        # end if
-
+        _aos_ok("inv_block", status, &ares)
         return _order_out(_same_nd(arrss.wrap(ares), arr), out)
 
     # end if
@@ -1281,9 +1475,12 @@ def _order_rom_eval(value, bases, deltas):
     cdef ssotinum s
     cdef oarrss S
     cdef arrss A, R
-    cdef oarrss_t ores = oarrss_init()
+    cdef oarrss_t ores
     cdef uint64_t e
     cdef coeff_t val
+    cdef int status
+
+    oarrss_init_empty(&ores)
 
     if isinstance(value, (oarrss, arrss)) and (bases is None or isinstance(deltas, Real)):
 
@@ -1322,8 +1519,15 @@ def _order_rom_eval(value, bases, deltas):
     elif isinstance(value, oarrss):
 
         S = value
-        loc = _order_local_deltas(S.arr.p_bases, S.arr.nbases, gd)
-        oarrss_rom_eval_to(&S.arr, <coeff_t *>loc.data, &ores)
+        loc = _order_local_deltas(oarrss_bases(&S.arr), oarrss_nbases(&S.arr), gd)
+
+        with nogil:
+
+            status = oarrss_rom_eval_to(&S.arr, <coeff_t *>loc.data, &ores)
+
+        # end with
+
+        _soa_ok("rom_eval", status, &ores)
         return _same_nd(oarrss.wrap(ores), value)
 
     elif isinstance(value, arrss):
@@ -1408,7 +1612,12 @@ def _order_rom_eval_array(ssotinum value, bases, deltas):
 
     if npts > 0:
 
-        status = ssoti_rom_eval_points(&value.num, <coeff_t *>D.data, npts, <coeff_t *>res.data)
+        with nogil:
+
+            status = ssoti_rom_eval_points(&value.num, <coeff_t *>D.data, npts,
+                                           <coeff_t *>res.data)
+
+        # end with
 
         if status != 0:
 
@@ -1528,6 +1737,8 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
     cdef oarrss S
     cdef arrss A
     cdef uint64_t i, j, nr, nc
+    cdef bases_t c_nbasis
+    cdef ord_t c_order
 
     if nbasis < 0 or nbasis > 65535 or order < 0 or order > _MAXORDER_OTI:
 
@@ -1539,12 +1750,19 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
 
     if isinstance(value, oarrss):
 
+        c_nbasis = <bases_t>nbasis
+        c_order = <ord_t>order
+
         S = value
-        res = np.empty((ndir, S.arr.nrows, S.arr.ncols), dtype=np.float64)
+        res = np.empty((ndir, oarrss_nrows(&S.arr), oarrss_ncols(&S.arr)), dtype=np.float64)
 
         if res.size > 0:
 
-            oarrss_get_all_ims_to(&S.arr, nbasis, order, derivs, <coeff_t *>res.data)
+            with nogil:
+
+                oarrss_get_all_ims_to(&S.arr, c_nbasis, c_order, derivs, <coeff_t *>res.data)
+
+            # end with
 
         # end if
 

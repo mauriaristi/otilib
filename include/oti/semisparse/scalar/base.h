@@ -67,6 +67,14 @@ ssotinum_t ssoti_create_r(coeff_t re, ord_t trc_order);
  *         direction needs a base label above 65535.
  */
 ssotinum_t ssoti_e(imdir_t idx, ord_t order, ord_t trc_order);
+
+/**
+ * @brief Basis direction into an existing number (status-returning variant of ssoti_e()).
+ *
+ * @return OTI_OK, OTI_ERR_INDEX (base label > 65535 or order > _MAXORDER_OTI), OTI_ERR_BUSY, or
+ *         OTI_ERR_MEMORY.
+ */
+int ssoti_e_to(imdir_t idx, ord_t order, ord_t trc_order, ssotinum_t* res);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -80,7 +88,7 @@ ssotinum_t ssoti_e(imdir_t idx, ord_t order, ord_t trc_order);
  * @param[in]     cap       Required base capacity.
  * @param[in]     trc_order Required truncation order.
  */
-void ssoti_reserve(ssotinum_t* num, bases_t cap, ord_t trc_order);
+int ssoti_reserve(ssotinum_t* num, bases_t cap, ord_t trc_order);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -115,7 +123,7 @@ ssotinum_t ssoti_copy(const ssotinum_t* num);
  * @param[in]     num Number to copy.
  * @param[in,out] res Destination; grown as needed.
  */
-void ssoti_copy_to(const ssotinum_t* num, ssotinum_t* res);
+int ssoti_copy_to(const ssotinum_t* num, ssotinum_t* res);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -132,7 +140,7 @@ void ssoti_copy_to(const ssotinum_t* num, ssotinum_t* res);
  * @param[in]     k     Number of bases to add.
  * @param[in,out] num   Number (must own its memory).
  */
-void ssoti_add_bases(const bases_t* bases, bases_t k, ssotinum_t* num);
+int ssoti_add_bases(const bases_t* bases, bases_t k, ssotinum_t* num);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -174,7 +182,7 @@ coeff_t ssoti_get_item(imdir_t idx, ord_t order, const ssotinum_t* num);
  * @param[in]     order Direction order; 0 sets the real part.
  * @param[in,out] num   Number.
  */
-void ssoti_set_item(coeff_t val, imdir_t idx, ord_t order, ssotinum_t* num);
+int ssoti_set_item(coeff_t val, imdir_t idx, ord_t order, ssotinum_t* num);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -254,6 +262,13 @@ ssotinum_t ssoti_from_soti(const sotinum_t* num, dhelpl_t dhl);
  * @return Newly allocated sparse number. Caller must free via soti_free().
  */
 sotinum_t ssoti_to_soti(const ssotinum_t* num, dhelpl_t dhl);
+
+/**
+ * @brief Converts a semi-sparse number to a sparse number into @p res (status-returning variant).
+ *
+ * @return OTI_OK, OTI_ERR_SIZE (global index overflow), or OTI_ERR_MEMORY.
+ */
+int ssoti_to_soti_to(const ssotinum_t* num, sotinum_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -287,7 +302,7 @@ ssotinum_t ssoti_truncate_im(imdir_t idx, ord_t order, const ssotinum_t* num);
  * @param[in]     num   Number.
  * @param[in,out] res   Result; may alias @p num.
  */
-void ssoti_truncate_im_to(imdir_t idx, ord_t order, const ssotinum_t* num, ssotinum_t* res);
+int ssoti_truncate_im_to(imdir_t idx, ord_t order, const ssotinum_t* num, ssotinum_t* res);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -317,7 +332,7 @@ ssotinum_t ssoti_truncate_order(ord_t order, const ssotinum_t* num);
  * @param[in]     num   Number.
  * @param[in,out] res   Result; may alias @p num.
  */
-void ssoti_truncate_order_to(ord_t order, const ssotinum_t* num, ssotinum_t* res);
+int ssoti_truncate_order_to(ord_t order, const ssotinum_t* num, ssotinum_t* res);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -347,7 +362,7 @@ ssotinum_t ssoti_get_order_im(ord_t order, const ssotinum_t* num);
  * @param[in]     num   Number.
  * @param[in,out] res   Result; may alias @p num.
  */
-void ssoti_get_order_im_to(ord_t order, const ssotinum_t* num, ssotinum_t* res);
+int ssoti_get_order_im_to(ord_t order, const ssotinum_t* num, ssotinum_t* res);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -376,7 +391,7 @@ ssotinum_t ssoti_compact(const ssotinum_t* num);
  * @param[in]     num Number.
  * @param[in,out] res Result; may alias @p num (then compacted in place, without shrinking).
  */
-void ssoti_compact_to(const ssotinum_t* num, ssotinum_t* res);
+int ssoti_compact_to(const ssotinum_t* num, ssotinum_t* res);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------

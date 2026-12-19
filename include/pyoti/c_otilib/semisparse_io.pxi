@@ -1,6 +1,6 @@
 # Semi-sparse C declarations, Phase 3: save / read.
 # (PLAN-semisparse-sparse-leveling.md). Declare against "oti/semisparse.h".
-cdef extern from "oti/semisparse.h":
+cdef extern from "oti/semisparse.h" nogil:
     ctypedef struct ssio_info_t:
         int type
         int version

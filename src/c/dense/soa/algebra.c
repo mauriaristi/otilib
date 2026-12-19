@@ -13,10 +13,10 @@
 
 
 // *******************************************************************************************************
-// True when `res` is `x` or shares its buffer, so writing into `res` would overwrite `x`.
+// Overlap check between `res` and `x` (contracts 3.2): ND_SHARE_NONE, ND_SHARE_EXACT, or ND_SHARE_MAYBE.
 static inline int dnoa_aliases(const oarr_t* res, const oarr_t* x){
 
-    return (res == x) || (oarr_data(res) != NULL && oarr_data(res) == oarr_data(x));
+    return dnob_may_alias(res, x) != ND_SHARE_NONE;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -79,17 +79,20 @@ typedef struct {
     coeff_t*    p_r; ///< Where the result is written.
     oarr_t      own; ///< Call-local array (the result, when `res` aliases an operand), else empty.
     int       local; ///< Nonzero when the result is built in `own`.
-    size_t        n; ///< Reals of the result layout.
+    size_t        n; ///< Reals of the destination layout (res_k, res_trc).
     bases_t    nact; ///< Result nact.
     ord_t       trc; ///< Result truncation order.
+    bases_t   res_k; ///< Actual nact of the buffer being written (>= nact on reserved `res`).
+    ord_t   res_trc; ///< Actual trc_order of the buffer being written (>= trc on reserved `res`).
 } dnoa_out_t;
 // -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
 // Prepares the destination. With `local` set the result is built in a new array and `res` is not
-// touched until dnoa_out_end(); otherwise `res` is shaped now (its values become unspecified). On a
-// failure `res` is unchanged and nothing is allocated.
+// touched until dnoa_out_end(); otherwise `res` is shaped via dnob_out_shape_s() (preserving its
+// buffer, capacity and reservation when it already fits). On a failure `res` is unchanged and nothing
+// is allocated.
 static int dnoa_out_begin_s(dnoa_out_t* out, oarr_t* res, int local, bases_t nact, ord_t trc,
                             const dnob_shape_t* S){
 
@@ -97,10 +100,12 @@ static int dnoa_out_begin_s(dnoa_out_t* out, oarr_t* res, int local, bases_t nac
     int status;
 
     // `own` is initialized only on the local path (dnoa_out_end() / dnoa_out_abort() read it only
-    // there), and the size pass runs once: in dnob_result_shape_s() on the direct path.
-    out->local = 0;
-    out->nact  = nact;
-    out->trc   = trc;
+    // there), and the size pass runs once: in dnob_out_shape_s() on the direct path.
+    out->local   = 0;
+    out->nact    = nact;
+    out->trc     = trc;
+    out->res_k   = nact;
+    out->res_trc = trc;
 
     if (local){
 
@@ -132,7 +137,7 @@ static int dnoa_out_begin_s(dnoa_out_t* out, oarr_t* res, int local, bases_t nac
 
     }
 
-    status = dnob_result_shape_s(res, nact, S, trc, &out->n);
+    status   = dnob_out_shape_s(res, nact, S, trc, &out->res_k, &out->res_trc, &out->n);
     out->p_r = oarr_data(res);
 
     return status;
@@ -142,12 +147,14 @@ static int dnoa_out_begin_s(dnoa_out_t* out, oarr_t* res, int local, bases_t nac
 
 
 // *******************************************************************************************************
-// dnoa_out_begin_s() for the element shape of `like` (an elementwise result keeps its operands' shape).
-static int dnoa_out_begin(dnoa_out_t* out, oarr_t* res, int local, bases_t nact, ord_t trc,
-                          const oarr_t* like){
+// dnoa_out_begin_s() for the element shape of `like` in the given layout.
+static int dnoa_out_begin_l(dnoa_out_t* out, oarr_t* res, int local, bases_t nact, ord_t trc,
+                            const oarr_t* like, int32_t layout){
 
     dnob_shape_t S = dnob_shape_f(like);
 
+    S.layout = layout;
+
     return dnoa_out_begin_s(out, res, local, nact, trc, &S);
 
 }
@@ -155,12 +162,14 @@ static int dnoa_out_begin(dnoa_out_t* out, oarr_t* res, int local, bases_t nact,
 
 
 // *******************************************************************************************************
-// dnoa_out_begin_s() for the matrix shape nrows x ncols.
-static int dnoa_out_begin2(dnoa_out_t* out, oarr_t* res, int local, bases_t nact, ord_t trc,
-                           uint64_t nrows, uint64_t ncols){
+// dnoa_out_begin_s() for the matrix shape nrows x ncols in the given layout.
+static int dnoa_out_begin2_l(dnoa_out_t* out, oarr_t* res, int local, bases_t nact, ord_t trc,
+                             uint64_t nrows, uint64_t ncols, int32_t layout){
 
     dnob_shape_t S = dnob_shape2(nrows, ncols);
 
+    S.layout = layout;
+
     return dnoa_out_begin_s(out, res, local, nact, trc, &S);
 
 }
@@ -168,18 +177,34 @@ static int dnoa_out_begin2(dnoa_out_t* out, oarr_t* res, int local, bases_t nact
 
 
 // *******************************************************************************************************
-// Finishes a result: moves a call-local array into `res` (releasing its old buffer) and sets
-// act_order.
+// Finishes a result: stores a call-local array into `res` (in place via oarr_assign_to() when `res`
+// keeps the same shape, compact layout and a fitting reservation; else moved) and sets act_order.
 static void dnoa_out_end(dnoa_out_t* out, oarr_t* res, ord_t act){
 
+    ord_t eff = (act < out->trc) ? act : out->trc;
+
     if (out->local){
+
+        oarr_set_act_order(&out->own, eff);
+
+        if (oarr_owns(res) && dnob_same_shape(&out->own, res)
+            && oarr_nact(res) >= out->nact && oarr_trc_order(res) >= out->trc
+            && dnob_block_layout_ok(res, dnob_shape_of(&out->own).layout)
+            && oarr_assign_to(&out->own, res) == DN_OK){
+
+            oarr_free(&out->own);
+            out->local = 0;
+
+            return;
+
+        }
 
         dnob_move(&out->own, res);
         out->local = 0;
 
     }
 
-    oarr_set_act_order(res, (act < out->trc) ? act : out->trc);
+    oarr_set_act_order(res, eff);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -290,8 +315,9 @@ static void dnoa_axpby_kernel(coeff_t sa, const oarr_t* a, coeff_t sb, const oar
 
 
 // *******************************************************************************************************
-// res = sa * a + sb * b (sums and subtractions of arrays).
-static int dnoa_axpby_to(coeff_t sa, const oarr_t* a, coeff_t sb, const oarr_t* b, oarr_t* res){
+// res = sa * a + sb * b (sums and subtractions of same-shape compact arrays sharing `layout`).
+static int dnoa_axpby_to(coeff_t sa, const oarr_t* a, coeff_t sb, const oarr_t* b, int32_t layout,
+                         oarr_t* res){
 
     bases_t k = dnoa_max_bases(oarr_nact(a), oarr_nact(b));
     ord_t trc = dnoa_max_ord(oarr_trc_order(a), oarr_trc_order(b));
@@ -302,18 +328,20 @@ static int dnoa_axpby_to(coeff_t sa, const oarr_t* a, coeff_t sb, const oarr_t* 
         return DN_ERR_SIZE;
     }
 
-    // In place is safe when every aliased operand already has the result layout.
-    local = (dnoa_aliases(res, a) && !dnoa_layout_is(a, k, trc))
-            || (dnoa_aliases(res, b) && !dnoa_layout_is(b, k, trc));
+    // In place is safe when every aliased operand already has the destination layout.
+    local = (dnoa_aliases(res, a) && (!dnoa_layout_is(a, k, trc) || dnob_may_alias(res, a) != ND_SHARE_EXACT
+                                      || !dnoa_layout_is(a, oarr_nact(res), oarr_trc_order(res))))
+            || (dnoa_aliases(res, b) && (!dnoa_layout_is(b, k, trc) || dnob_may_alias(res, b) != ND_SHARE_EXACT
+                                         || !dnoa_layout_is(b, oarr_nact(res), oarr_trc_order(res))));
 
-    status = dnoa_out_begin(&out, res, local, k, trc, a);
+    status = dnoa_out_begin_l(&out, res, local, k, trc, a, layout);
 
     if (status != DN_OK){
         return status;
     }
 
     if (out.n > 0){
-        dnoa_axpby_kernel(sa, a, sb, b, k, trc, out.p_r);
+        dnoa_axpby_kernel(sa, a, sb, b, out.res_k, out.res_trc, out.p_r);
     }
 
     dnoa_out_end(&out, res, dnoa_max_ord(oarr_act_order(a), oarr_act_order(b)));
@@ -324,111 +352,1008 @@ static int dnoa_axpby_to(coeff_t sa, const oarr_t* a, coeff_t sb, const oarr_t* 
 // -------------------------------------------------------------------------------------------------------
 
 
-/// Shortest run (extent of the first element axis) for which strided views are iterated, not packed.
-#define DNOA_RUN_MIN 8
+// *******************************************************************************************************
+// Checks whether a direct compact fast path applies to `res` for inputs sharing compact layout `L`.
+static inline int dnoa_fast_res_ok(const oarr_t* res, const oarr_t* like, int32_t L){
+
+    dnob_shape_t S;
+
+    if (L == DNOB_LAYOUT_NONE || !dnob_res_direct(res)){
+        return 0;
+    }
+
+    if (!oarr_owns(res)){
+        return 1;
+    }
+
+    S = dnob_shape_f(like);
+
+    return !dnob_shape_is(res, &S) || dnob_block_layout_ok(res, L);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// -------------------------------------------------------------------------------------------------------
+// ------------------------------     STRIDED SOA DRIVER (nd_iter)     ---------------------------------
+// -------------------------------------------------------------------------------------------------------
+// One elementwise driver over nd_iter handles views (arbitrary/negative/zero strides), transposed
+// views, mixed C/F layouts, broadcasting, 0-D arrays, opposite-layout destinations and guarded view
+// destinations without packing operands. A call-local temporary is allocated only when `res` overlaps
+// an operand in a way that contracts 3.4 forbids writing in place.
+
+/// Target byte budget of the tile buffers used by the strided mul / feval callbacks.
+#define DNOA_STRIDE_BUDGET ((size_t)65536)
+
+/// Default tile length (elements) of the strided mul / feval callbacks.
+#define DNOA_STRIDE_TILE ((int64_t)64)
 
 // *******************************************************************************************************
-// res = sa * a + sb * b for operands of one shape of which at least one is a strided view, without
-// packing them (W1 critic 6, 7c): an element iterator over the outer axes (F order) calls
-// dnoa_axpby_run() on each run of the first axis, where both operands have unit stride, with their own
-// pointers and block strides; the values are those of the packed path, element by element. Returns 1
-// (nothing done, `res` untouched) when the case does not apply: broadcasting, a first axis that is
-// strided or shorter than DNOA_RUN_MIN, or a `res` that is not direct or shares memory with an operand.
-static int dnoa_axpby_views(coeff_t sa, const oarr_t* a, coeff_t sb, const oarr_t* b, oarr_t* res){
+// Temporary element-only ndarr_t descriptor of `a` (shape S, element strides strides[1..]).
+static void dnoa_elem_desc(const oarr_t* a, int wr, ndarr_t* out){
 
-    bases_t k;
-    ord_t trc;
-    dnob_shape_t S;
-    dnoa_out_t out;
-    int64_t idx[DNOB_MAX_SDIM], L, nouter, t, r, oa, ob, m;
-    int32_t sdim, d;
+    int32_t d, sdim = oarr_ndim(a);
+
+    nd_init_empty(out);
+    out->data  = a->blocks.data;
+    out->dtype = OTI_F64;
+    out->buf   = a->blocks.buf;
+    out->ndim  = sdim;
+    out->flags = wr ? (a->blocks.flags & ND_WRITEABLE) : 0;
+
+    for (d = 0; d < sdim; d++){
+
+        out->shape[d]   = a->blocks.shape[1 + d];
+        out->strides[d] = a->blocks.strides[1 + d];
+
+    }
+
+    nd_update_flags(out);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Prepares the destination of a strided elementwise op over broadcast element shape S and layout
+// (k, trc): writes directly into `res` whenever allowed (preserving buffer, capacity, reservation,
+// strides and guards), or into a call-local `tmp` when overlap requires a snapshot (contracts 3.4).
+static int dnoa_strided_dest(oarr_t* res, int32_t nin, const oarr_t* const* ins, const dnob_shape_t* S,
+                             bases_t k, ord_t trc, int is_axpby, oarr_t* tmp, oarr_t** p_dst,
+                             int* p_use_tmp, bases_t* p_rk, ord_t* p_rtrc){
+
+    int32_t i;
+    int bad_overlap = 0, view, owns, sole;
+    ndarr_t elem_r;
     int status;
 
-    if (a == NULL || b == NULL || res == NULL || (dnob_canon(a) && dnob_canon(b))
-        || !dnob_same_shape(a, b)){
-        return 1;
+    *p_use_tmp = 0;
+    *p_dst     = res;
+    *p_rk      = k;
+    *p_rtrc    = trc;
+    oarr_init_empty(tmp);
+
+    if (res == NULL){
+        return DN_ERR_ARGUMENT;
     }
 
-    sdim = oarr_ndim(a);
-
-    if (sdim < 1 || oarr_shape(a, 0) < DNOA_RUN_MIN || a->blocks.strides[1] != 1
-        || b->blocks.strides[1] != 1 || !dnob_res_direct(res) || dnoa_aliases(res, a)
-        || dnoa_aliases(res, b) || (res->blocks.buf != NULL && (res->blocks.buf == a->blocks.buf
-                                                                || res->blocks.buf == b->blocks.buf))){
-        return 1;
+    if (!(res->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
     }
 
-    k   = dnoa_max_bases(oarr_nact(a), oarr_nact(b));
-    trc = dnoa_max_ord(oarr_trc_order(a), oarr_trc_order(b));
-    S   = dnob_shape_f(a);
+    view = dnob_is_view(res);
+    owns = oarr_owns(res);
+    sole = owns && dnob_can_replace(res);
 
-    status = dnoa_out_begin_s(&out, res, 0, k, trc, &S);
+    for (i = 0; i < nin && !bad_overlap; i++){
+
+        int sh = dnob_may_alias(res, ins[i]);
+
+        if (sh == ND_SHARE_NONE){
+            continue;
+        }
+
+        if (is_axpby && sh == ND_SHARE_EXACT && (view || owns)
+            && dnob_shape_is(res, S) && oarr_nact(res) >= k && oarr_trc_order(res) >= trc
+            && dnoa_layout_is(ins[i], oarr_nact(res), oarr_trc_order(res))){
+            continue;
+        }
+
+        bad_overlap = 1;
+
+    }
+
+    if (view || (owns && !sole)){
+
+        if (!dnob_shape_is(res, S)){
+            return DN_ERR_SIZE;
+        }
+
+        if (oarr_nact(res) < k || oarr_trc_order(res) < trc){
+            return OTI_ERR_BUSY;
+        }
+
+        dnoa_elem_desc(res, 1, &elem_r);
+
+        if (nd_internal_overlap(&elem_r)){
+            return OTI_ERR_LAYOUT;
+        }
+
+        if (bad_overlap){
+
+            status = dnob_result_shape_s(tmp, k, S, trc, NULL);
+
+            if (status != DN_OK){
+                return status;
+            }
+
+            *p_dst     = tmp;
+            *p_use_tmp = 1;
+            return DN_OK;
+
+        }
+
+        *p_rk   = oarr_nact(res);
+        *p_rtrc = oarr_trc_order(res);
+        return DN_OK;
+
+    }
+
+    if (owns && dnob_shape_is(res, S) && oarr_nact(res) >= k && oarr_trc_order(res) >= trc
+        && !bad_overlap){
+
+        dnoa_elem_desc(res, 1, &elem_r);
+
+        if (nd_internal_overlap(&elem_r)){
+            return OTI_ERR_LAYOUT;
+        }
+
+        *p_rk   = oarr_nact(res);
+        *p_rtrc = oarr_trc_order(res);
+        return DN_OK;
+
+    }
+
+    if (bad_overlap){
+
+        status = dnob_result_shape_s(tmp, k, S, trc, NULL);
+
+        if (status != DN_OK){
+            return status;
+        }
+
+        *p_dst     = tmp;
+        *p_use_tmp = 1;
+        return DN_OK;
+
+    }
+
+    return dnob_result_shape_s(res, k, S, trc, NULL);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Finishes a strided elementwise op: assigns or moves `tmp` into `res` when staged, sets act_order.
+static int dnoa_strided_end(int status, oarr_t* tmp, int use_tmp, oarr_t* res, ord_t act, ord_t trc){
+
+    ord_t eff = (act < trc) ? act : trc;
+
+    if (status != DN_OK){
+
+        if (use_tmp){
+            oarr_free(tmp);
+        }
+
+        return status;
+
+    }
+
+    if (use_tmp){
+
+        oarr_set_act_order(tmp, eff);
+
+        if (dnob_is_view(res) || (oarr_owns(res) && (!dnob_can_replace(res)
+            || (dnob_same_shape(tmp, res) && oarr_nact(res) >= oarr_nact(tmp)
+                && oarr_trc_order(res) >= oarr_trc_order(tmp)
+                && dnob_compact_layout(res) != DNOB_LAYOUT_NONE)))){
+
+            status = dnob_same_shape(tmp, res) ? oarr_assign_to(tmp, res) : DN_ERR_SIZE;
+            oarr_free(tmp);
+
+            return status;
+
+        }
+
+        dnob_move(tmp, res);
+        return DN_OK;
+
+    }
+
+    oarr_set_act_order(res, eff);
+
+    return DN_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Strided linear-combination job: R = sa * A + sb * B (or sa * A + shift, or sn * num + sa * A).
+typedef struct {
+    const oarr_t* a;
+    const oarr_t* b;
+    const otinum_t* num;
+    coeff_t sa, sb, sn, shift;
+    int64_t ba, bb, br;
+    bases_t rk;
+    ord_t rtrc;
+    int kind; ///< 0: sa*a + sb*b, 1: sn*num + sa*a, 2: sa*a + shift.
+} dnoa_slinear_t;
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnoa_slinear_cb(void* arg, int64_t n, char* const* ptrs, const int64_t* bstrides){
+
+    const dnoa_slinear_t* j = (const dnoa_slinear_t*)arg;
+    const coeff_t* pa = (const coeff_t*)ptrs[0];
+    int64_t ea = bstrides[0] / (int64_t)sizeof(coeff_t);
+    coeff_t* pr;
+    int64_t er, eb = 0;
+    const coeff_t* pb = NULL;
+    ord_t p;
+
+    if (j->kind == 0){
+
+        pb = (const coeff_t*)ptrs[1];
+        eb = bstrides[1] / (int64_t)sizeof(coeff_t);
+        pr = (coeff_t*)ptrs[2];
+        er = bstrides[2] / (int64_t)sizeof(coeff_t);
+
+        if (ea == 1 && eb == 1 && er == 1){
+
+            dnoa_axpby_run(j->sa, j->a, pa, j->ba, j->sb, j->b, pb, j->bb, j->rk, j->rtrc, pr,
+                           j->br, (uint64_t)n);
+            return OTI_OK;
+
+        }
+
+    } else {
+
+        pr = (coeff_t*)ptrs[1];
+        er = bstrides[1] / (int64_t)sizeof(coeff_t);
+
+    }
+
+    for (p = 0; p <= j->rtrc; p++){
+
+        ndir_t Nr = (p == 0) ? 1 : sshelp_ndir_order(j->rk, p);
+        ndir_t Na = dnoa_nblk(oarr_nact(j->a), oarr_trc_order(j->a), oarr_act_order(j->a), p);
+        ndir_t Nb = (j->kind == 0) ? dnoa_nblk(oarr_nact(j->b), oarr_trc_order(j->b),
+                                               oarr_act_order(j->b), p)
+                  : (j->kind == 1) ? dnoa_nblk(j->num->nact, j->num->trc_order, j->num->act_order, p)
+                                   : 0;
+        int64_t r0 = (int64_t)oarr_block_index(j->rk, p, 0);
+        int64_t a0 = (Na > 0) ? (int64_t)oarr_block_index(oarr_nact(j->a), p, 0) : 0;
+        int64_t b0 = (j->kind == 0 && Nb > 0)
+                     ? (int64_t)oarr_block_index(oarr_nact(j->b), p, 0) : 0;
+        const coeff_t* cn = (j->kind == 1 && Nb > 0)
+                            ? ((p == 0) ? &j->num->re
+                                        : j->num->p_im + sshelp_order_offset(j->num->nact, p))
+                            : NULL;
+        ndir_t i;
+        int64_t x;
+
+        for (i = 0; i < Nr; i++){
+
+            coeff_t* Ri = pr + (r0 + (int64_t)i) * j->br;
+            const coeff_t* Ai = (i < Na) ? pa + (a0 + (int64_t)i) * j->ba : NULL;
+
+            if (j->kind == 0){
+
+                const coeff_t* Bi = (i < Nb) ? pb + (b0 + (int64_t)i) * j->bb : NULL;
+
+                if (Ai != NULL && Bi != NULL){
+
+                    for (x = 0; x < n; x++){
+                        Ri[x * er] = j->sa * Ai[x * ea] + j->sb * Bi[x * eb];
+                    }
+
+                } else if (Ai != NULL){
+
+                    for (x = 0; x < n; x++){
+                        Ri[x * er] = j->sa * Ai[x * ea];
+                    }
+
+                } else if (Bi != NULL){
+
+                    for (x = 0; x < n; x++){
+                        Ri[x * er] = j->sb * Bi[x * eb];
+                    }
+
+                } else {
+
+                    for (x = 0; x < n; x++){
+                        Ri[x * er] = 0.0;
+                    }
+
+                }
+
+            } else if (j->kind == 1){
+
+                coeff_t c = (i < Nb) ? j->sn * cn[i] : 0.0;
+
+                if (Ai != NULL){
+
+                    for (x = 0; x < n; x++){
+                        Ri[x * er] = c + j->sa * Ai[x * ea];
+                    }
+
+                } else {
+
+                    for (x = 0; x < n; x++){
+                        Ri[x * er] = c;
+                    }
+
+                }
+
+            } else {
+
+                coeff_t c = (p == 0) ? j->shift : 0.0;
+
+                if (Ai != NULL){
+
+                    for (x = 0; x < n; x++){
+                        Ri[x * er] = j->sa * Ai[x * ea] + c;
+                    }
+
+                } else {
+
+                    for (x = 0; x < n; x++){
+                        Ri[x * er] = c;
+                    }
+
+                }
+
+            }
+
+        }
+
+    }
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnoa_strided_axpby(coeff_t sa, const oarr_t* a, coeff_t sb, const oarr_t* b, oarr_t* res){
+
+    const oarr_t* ins[2];
+    dnob_shape_t S;
+    bases_t k = dnoa_max_bases(oarr_nact(a), oarr_nact(b)), rk;
+    ord_t trc = dnoa_max_ord(oarr_trc_order(a), oarr_trc_order(b)), rtrc;
+    oarr_t tmp, *dst;
+    ndarr_t ops[3];
+    const ndarr_t* opp[3];
+    int32_t fl[3] = {ND_ITER_IN, ND_ITER_IN, ND_ITER_OUT};
+    nd_iter_t it;
+    dnoa_slinear_t j;
+    int use_tmp, status;
+
+    ins[0] = a;
+    ins[1] = b;
+
+    if (dnob_bcast_shape(2, ins, &S) != DN_OK){
+        return DN_ERR_SIZE;
+    }
+
+    status = dnoa_strided_dest(res, 2, ins, &S, k, trc, 1, &tmp, &dst, &use_tmp, &rk, &rtrc);
 
     if (status != DN_OK){
         return status;
     }
 
-    L = oarr_shape(a, 0);
-    m = (int64_t)oarr_size(res);
-
-    for (nouter = 1, d = 1; d < sdim; d++){
-        nouter *= oarr_shape(a, d);
+    if (oarr_size(dst) == 0){
+        return dnoa_strided_end(DN_OK, &tmp, use_tmp, res,
+                                dnoa_max_ord(oarr_act_order(a), oarr_act_order(b)), trc);
     }
 
-    for (t = 0; t < nouter && out.n > 0; t++){
+    dnoa_elem_desc(a, 0, &ops[0]);
+    dnoa_elem_desc(b, 0, &ops[1]);
+    dnoa_elem_desc(dst, 1, &ops[2]);
+    opp[0] = &ops[0]; opp[1] = &ops[1]; opp[2] = &ops[2];
 
-        // Outer index of run t (F order: axis 1 fastest), and each operand's element offset.
-        for (r = t, d = 1; d < sdim; d++){
+    status = nd_iter_init(&it, 3, opp, fl, ND_ITER_ORDER_K);
 
-            idx[d] = r % oarr_shape(a, d);
-            r     /= oarr_shape(a, d);
+    if (status == OTI_OK && it.size > 0){
 
-        }
+        j.a = a; j.b = b; j.num = NULL;
+        j.sa = sa; j.sb = sb; j.sn = 0.0; j.shift = 0.0;
+        j.ba = oarr_bstride(a); j.bb = oarr_bstride(b); j.br = oarr_bstride(dst);
+        j.rk = rk; j.rtrc = rtrc; j.kind = 0;
 
-        for (oa = 0, ob = 0, d = 1; d < sdim; d++){
-
-            oa += idx[d] * a->blocks.strides[1 + d];
-            ob += idx[d] * b->blocks.strides[1 + d];
-
-        }
-
-        dnoa_axpby_run(sa, a, oarr_data(a) + oa, oarr_bstride(a), sb, b, oarr_data(b) + ob,
-                       oarr_bstride(b), k, trc, out.p_r + t * L, m, (uint64_t)L);
+        status = nd_iter_run(&it, 0, it.size, dnoa_slinear_cb, &j);
 
     }
 
-    dnoa_out_end(&out, res, dnoa_max_ord(oarr_act_order(a), oarr_act_order(b)));
-
-    return DN_OK;
+    return dnoa_strided_end(status, &tmp, use_tmp, res,
+                            dnoa_max_ord(oarr_act_order(a), oarr_act_order(b)), trc);
 
 }
 // -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
-// res = sn * num + sa * arr, the scalar broadcast over the elements.
+static int dnoa_strided_axpby_oO(coeff_t sn, const otinum_t* num, coeff_t sa, const oarr_t* a,
+                                 oarr_t* res){
+
+    const oarr_t* ins[1];
+    dnob_shape_t S = dnob_shape_f(a);
+    bases_t k = dnoa_max_bases(num->nact, oarr_nact(a)), rk;
+    ord_t trc = dnoa_max_ord(num->trc_order, oarr_trc_order(a)), rtrc;
+    oarr_t tmp, *dst;
+    ndarr_t ops[2];
+    const ndarr_t* opp[2];
+    int32_t fl[2] = {ND_ITER_IN, ND_ITER_OUT};
+    nd_iter_t it;
+    dnoa_slinear_t j;
+    int use_tmp, status;
+
+    ins[0] = a;
+    status = dnoa_strided_dest(res, 1, ins, &S, k, trc, 1, &tmp, &dst, &use_tmp, &rk, &rtrc);
+
+    if (status != DN_OK){
+        return status;
+    }
+
+    if (oarr_size(dst) == 0){
+        return dnoa_strided_end(DN_OK, &tmp, use_tmp, res,
+                                dnoa_max_ord(num->act_order, oarr_act_order(a)), trc);
+    }
+
+    dnoa_elem_desc(a, 0, &ops[0]);
+    dnoa_elem_desc(dst, 1, &ops[1]);
+    opp[0] = &ops[0]; opp[1] = &ops[1];
+
+    status = nd_iter_init(&it, 2, opp, fl, ND_ITER_ORDER_K);
+
+    if (status == OTI_OK && it.size > 0){
+
+        j.a = a; j.b = NULL; j.num = num;
+        j.sa = sa; j.sb = 0.0; j.sn = sn; j.shift = 0.0;
+        j.ba = oarr_bstride(a); j.bb = 0; j.br = oarr_bstride(dst);
+        j.rk = rk; j.rtrc = rtrc; j.kind = 1;
+
+        status = nd_iter_run(&it, 0, it.size, dnoa_slinear_cb, &j);
+
+    }
+
+    return dnoa_strided_end(status, &tmp, use_tmp, res,
+                            dnoa_max_ord(num->act_order, oarr_act_order(a)), trc);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnoa_strided_affine(coeff_t scale, const oarr_t* a, coeff_t shift, oarr_t* res){
+
+    const oarr_t* ins[1];
+    dnob_shape_t S = dnob_shape_f(a);
+    bases_t k = oarr_nact(a), rk;
+    ord_t trc = oarr_trc_order(a), rtrc;
+    oarr_t tmp, *dst;
+    ndarr_t ops[2];
+    const ndarr_t* opp[2];
+    int32_t fl[2] = {ND_ITER_IN, ND_ITER_OUT};
+    nd_iter_t it;
+    dnoa_slinear_t j;
+    int use_tmp, status;
+
+    ins[0] = a;
+    status = dnoa_strided_dest(res, 1, ins, &S, k, trc, 1, &tmp, &dst, &use_tmp, &rk, &rtrc);
+
+    if (status != DN_OK){
+        return status;
+    }
+
+    if (oarr_size(dst) == 0){
+        return dnoa_strided_end(DN_OK, &tmp, use_tmp, res, oarr_act_order(a), trc);
+    }
+
+    dnoa_elem_desc(a, 0, &ops[0]);
+    dnoa_elem_desc(dst, 1, &ops[1]);
+    opp[0] = &ops[0]; opp[1] = &ops[1];
+
+    status = nd_iter_init(&it, 2, opp, fl, ND_ITER_ORDER_K);
+
+    if (status == OTI_OK && it.size > 0){
+
+        j.a = a; j.b = NULL; j.num = NULL;
+        j.sa = scale; j.sb = 0.0; j.sn = 0.0; j.shift = shift;
+        j.ba = oarr_bstride(a); j.bb = 0; j.br = oarr_bstride(dst);
+        j.rk = rk; j.rtrc = rtrc; j.kind = 2;
+
+        status = nd_iter_run(&it, 0, it.size, dnoa_slinear_cb, &j);
+
+    }
+
+    return dnoa_strided_end(status, &tmp, use_tmp, res, oarr_act_order(a), trc);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Gathers `t` elements of orders 0..top from strided block pointer `src` (block stride sb, elem
+// stride es) into contiguous `dst` (block stride t).
+static void dnoa_gather_tile(const coeff_t* src, int64_t sb, int64_t es, uint64_t nb, int64_t t,
+                             coeff_t* dst){
+
+    uint64_t b;
+    int64_t e;
+
+    for (b = 0; b < nb; b++){
+
+        const coeff_t* sbk = src + (int64_t)b * sb;
+        coeff_t* dbk = dst + (int64_t)b * t;
+
+        if (es == 1){
+
+            memcpy(dbk, sbk, (size_t)t * sizeof(coeff_t));
+
+        } else {
+
+            for (e = 0; e < t; e++){
+                dbk[e] = sbk[e * es];
+            }
+
+        }
+
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Scatters `t` elements of a contiguous (k, trc) tile `src` (block stride t) into strided `dst` over
+// (rk, rtrc) (block stride sr, elem stride es), zeroing any extra directions and orders of `dst`.
+static void dnoa_scatter_tile(const coeff_t* src, bases_t k, ord_t trc, int64_t t, coeff_t* dst,
+                              int64_t sr, int64_t es, bases_t rk, ord_t rtrc){
+
+    ord_t p;
+    int64_t e;
+
+    for (p = 0; p <= rtrc; p++){
+
+        ndir_t Nr = (p == 0) ? 1 : sshelp_ndir_order(rk, p);
+        ndir_t Ns = (p > trc) ? 0 : ((p == 0) ? 1 : sshelp_ndir_order(k, p));
+        int64_t r0 = (int64_t)oarr_block_index(rk, p, 0);
+        int64_t s0 = (Ns > 0) ? (int64_t)oarr_block_index(k, p, 0) : 0;
+        ndir_t i;
+
+        for (i = 0; i < Ns; i++){
+
+            const coeff_t* sbk = src + (s0 + (int64_t)i) * t;
+            coeff_t* dbk = dst + (r0 + (int64_t)i) * sr;
+
+            if (es == 1){
+
+                memcpy(dbk, sbk, (size_t)t * sizeof(coeff_t));
+
+            } else {
+
+                for (e = 0; e < t; e++){
+                    dbk[e * es] = sbk[e];
+                }
+
+            }
+
+        }
+
+        for (i = Ns; i < Nr; i++){
+
+            coeff_t* dbk = dst + (r0 + (int64_t)i) * sr;
+
+            if (es == 1){
+
+                memset(dbk, 0, (size_t)t * sizeof(coeff_t));
+
+            } else {
+
+                for (e = 0; e < t; e++){
+                    dbk[e * es] = 0.0;
+                }
+
+            }
+
+        }
+
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Whole-array nonzero block scan over an nd_iter run (preserves 0 * inf block-skip semantics).
+typedef struct {
+    int64_t sb;
+    uint64_t nb;
+    uint8_t* nz;
+} dnoa_nzscan_t;
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnoa_nzscan_cb(void* arg, int64_t n, char* const* ptrs, const int64_t* bstrides){
+
+    const dnoa_nzscan_t* s = (const dnoa_nzscan_t*)arg;
+    const coeff_t* pa = (const coeff_t*)ptrs[0];
+    int64_t ea = bstrides[0] / (int64_t)sizeof(coeff_t);
+    uint64_t b;
+    int64_t e;
+
+    for (b = 0; b < s->nb; b++){
+
+        if (s->nz[b]){
+            continue;
+        }
+
+        const coeff_t* blk = pa + (int64_t)b * s->sb;
+
+        for (e = 0; e < n; e++){
+
+            if (blk[e * ea] != 0.0){
+
+                s->nz[b] = 1;
+                break;
+
+            }
+
+        }
+
+    }
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Strided multiplication job (mul_OO and mul_oO): tiled calls to dnok_mul_acc() over nd_iter.
+typedef struct {
+    const coeff_t* scalar_c;
+    const uint8_t* anz;
+    coeff_t* ta;
+    coeff_t* tb;
+    coeff_t* tr;
+    uint64_t nba, nbb, nbr;
+    int64_t ba, bb, br, tile;
+    bases_t ka, kb, k, rk;
+    ord_t atop, btop, trc, rtrc;
+    int a_bcast;
+    dhelpl_t dhl;
+} dnoa_smul_t;
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnoa_smul_cb(void* arg, int64_t n, char* const* ptrs, const int64_t* bstrides){
+
+    dnoa_smul_t* j = (dnoa_smul_t*)arg;
+    int64_t off, t;
+
+    if (j->a_bcast){
+
+        const coeff_t* pb = (const coeff_t*)ptrs[0];
+        int64_t eb = bstrides[0] / (int64_t)sizeof(coeff_t);
+        coeff_t* pr = (coeff_t*)ptrs[1];
+        int64_t er = bstrides[1] / (int64_t)sizeof(coeff_t);
+
+        for (off = 0; off < n; off += j->tile){
+
+            t = (n - off < j->tile) ? (n - off) : j->tile;
+            dnoa_gather_tile(pb + off * eb, j->bb, eb, j->nbb, t, j->tb);
+            memset(j->tr, 0, (size_t)j->nbr * (size_t)t * sizeof(coeff_t));
+            dnok_mul_acc(j->scalar_c, 1, j->ka, 1, 0, j->atop, j->tb, t, j->kb, 0, j->btop,
+                         j->tr, t, j->k, j->trc, t, NULL, j->dhl);
+            dnoa_scatter_tile(j->tr, j->k, j->trc, t, pr + off * er, j->br, er, j->rk, j->rtrc);
+
+        }
+
+    } else {
+
+        const coeff_t* pa = (const coeff_t*)ptrs[0];
+        int64_t ea = bstrides[0] / (int64_t)sizeof(coeff_t);
+        const coeff_t* pb = (const coeff_t*)ptrs[1];
+        int64_t eb = bstrides[1] / (int64_t)sizeof(coeff_t);
+        coeff_t* pr = (coeff_t*)ptrs[2];
+        int64_t er = bstrides[2] / (int64_t)sizeof(coeff_t);
+
+        for (off = 0; off < n; off += j->tile){
+
+            t = (n - off < j->tile) ? (n - off) : j->tile;
+            dnoa_gather_tile(pa + off * ea, j->ba, ea, j->nba, t, j->ta);
+            dnoa_gather_tile(pb + off * eb, j->bb, eb, j->nbb, t, j->tb);
+            memset(j->tr, 0, (size_t)j->nbr * (size_t)t * sizeof(coeff_t));
+            dnok_mul_acc(j->ta, t, j->ka, 0, 0, j->atop, j->tb, t, j->kb, 0, j->btop,
+                         j->tr, t, j->k, j->trc, t, j->anz, j->dhl);
+            dnoa_scatter_tile(j->tr, j->k, j->trc, t, pr + off * er, j->br, er, j->rk, j->rtrc);
+
+        }
+
+    }
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int64_t dnoa_pick_tile(uint64_t nblocks_total, int64_t nelems){
+
+    int64_t cap = (nblocks_total > 0) ? (int64_t)(DNOA_STRIDE_BUDGET / (nblocks_total * sizeof(coeff_t)))
+                                      : DNOA_STRIDE_TILE;
+    int64_t t = DNOA_STRIDE_TILE;
+
+    if (cap < 1){
+        cap = 1;
+    }
+
+    if (t > cap){
+        t = cap;
+    }
+
+    if (nelems > 0 && t > nelems){
+        t = nelems;
+    }
+
+    return (t >= 1) ? t : 1;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnoa_strided_mul_OO(const oarr_t* a, const oarr_t* b, oarr_t* res, dhelpl_t dhl){
+
+    const oarr_t* ins[2];
+    dnob_shape_t S;
+    bases_t ka = oarr_nact(a), kb = oarr_nact(b), k = dnoa_max_bases(ka, kb), rk;
+    ord_t trc = dnoa_max_ord(oarr_trc_order(a), oarr_trc_order(b)), rtrc;
+    ord_t atop = (oarr_act_order(a) < trc) ? oarr_act_order(a) : trc;
+    ord_t btop = (oarr_act_order(b) < trc) ? oarr_act_order(b) : trc;
+    oarr_t tmp, *dst;
+    ndarr_t ops[3], da;
+    const ndarr_t* opp[3];
+    int32_t fl[3] = {ND_ITER_IN, ND_ITER_IN, ND_ITER_OUT}, fla[1] = {ND_ITER_IN};
+    nd_iter_t it, ita;
+    uint8_t nz_stack[DNOK_NZ_STACK], *nz = NULL;
+    coeff_t* buf = NULL;
+    dnoa_smul_t j;
+    uint64_t nba = dnob_nblocks(ka, atop), nbb = dnob_nblocks(kb, btop), nbr = dnob_nblocks(k, trc);
+    int use_tmp, status;
+
+    ins[0] = a;
+    ins[1] = b;
+
+    if (dnob_bcast_shape(2, ins, &S) != DN_OK){
+        return DN_ERR_SIZE;
+    }
+
+    status = dnoa_strided_dest(res, 2, ins, &S, k, trc, 0, &tmp, &dst, &use_tmp, &rk, &rtrc);
+
+    if (status != DN_OK){
+        return status;
+    }
+
+    if (oarr_size(dst) == 0){
+        return dnoa_strided_end(DN_OK, &tmp, use_tmp, res, dnoa_prod_act(atop, btop, trc), trc);
+    }
+
+    dnoa_elem_desc(a, 0, &ops[0]);
+    dnoa_elem_desc(b, 0, &ops[1]);
+    dnoa_elem_desc(dst, 1, &ops[2]);
+    opp[0] = &ops[0]; opp[1] = &ops[1]; opp[2] = &ops[2];
+
+    status = nd_iter_init(&it, 3, opp, fl, ND_ITER_ORDER_K);
+
+    if (status == OTI_OK && it.size > 0){
+
+        int64_t tile = dnoa_pick_tile(nba + nbb + nbr, it.size);
+        size_t total = (size_t)(nba + nbb + nbr) * (size_t)tile;
+
+        if (nba <= DNOK_NZ_STACK){
+            nz = nz_stack;
+            memset(nz, 0, (size_t)nba);
+        } else {
+            nz = (uint8_t*)calloc((size_t)nba, 1);
+        }
+
+        if (nz != NULL){
+
+            dnoa_nzscan_t sc;
+
+            dnoa_elem_desc(a, 0, &da);
+            opp[0] = &da;
+
+            if (nd_iter_init(&ita, 1, opp, fla, ND_ITER_ORDER_K) == OTI_OK && ita.size > 0){
+
+                sc.sb = oarr_bstride(a);
+                sc.nb = nba;
+                sc.nz = nz;
+                (void)nd_iter_run(&ita, 0, ita.size, dnoa_nzscan_cb, &sc);
+
+            }
+
+            opp[0] = &ops[0];
+
+        }
+
+        buf = (coeff_t*)malloc(total * sizeof(coeff_t) + 1);
+
+        if (buf == NULL){
+
+            status = DN_ERR_MEMORY;
+
+        } else {
+
+            j.scalar_c = NULL; j.anz = nz;
+            j.ta = buf; j.tb = buf + (size_t)nba * (size_t)tile;
+            j.tr = j.tb + (size_t)nbb * (size_t)tile;
+            j.nba = nba; j.nbb = nbb; j.nbr = nbr;
+            j.ba = oarr_bstride(a); j.bb = oarr_bstride(b); j.br = oarr_bstride(dst);
+            j.tile = tile; j.ka = ka; j.kb = kb; j.k = k; j.rk = rk;
+            j.atop = atop; j.btop = btop; j.trc = trc; j.rtrc = rtrc;
+            j.a_bcast = 0; j.dhl = dhl;
+
+            status = nd_iter_run(&it, 0, it.size, dnoa_smul_cb, &j);
+            free(buf);
+
+        }
+
+        if (nz != nz_stack){
+            free(nz);
+        }
+
+    }
+
+    return dnoa_strided_end(status, &tmp, use_tmp, res, dnoa_prod_act(atop, btop, trc), trc);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnoa_strided_mul_oO(const otinum_t* num, const oarr_t* a, oarr_t* res, dhelpl_t dhl){
+
+    const oarr_t* ins[1];
+    dnob_shape_t S = dnob_shape_f(a);
+    bases_t ka = num->nact, kb = oarr_nact(a), k = dnoa_max_bases(ka, kb), rk;
+    ord_t trc = dnoa_max_ord(num->trc_order, oarr_trc_order(a)), rtrc;
+    ord_t ntop = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
+    ord_t btop = (oarr_act_order(a) < trc) ? oarr_act_order(a) : trc;
+    ndir_t nimag = sshelp_ndir_total(ka, ntop);
+    uint64_t nbb = dnob_nblocks(kb, btop), nbr = dnob_nblocks(k, trc);
+    coeff_t *C = NULL, *buf = NULL;
+    oarr_t tmp, *dst;
+    ndarr_t ops[2];
+    const ndarr_t* opp[2];
+    int32_t fl[2] = {ND_ITER_IN, ND_ITER_OUT};
+    nd_iter_t it;
+    dnoa_smul_t j;
+    int use_tmp, status;
+
+    if ((size_t)nimag >= SIZE_MAX / sizeof(coeff_t)){
+        return DN_ERR_MEMORY;
+    }
+
+    C = (coeff_t*)malloc((1 + (size_t)nimag) * sizeof(coeff_t));
+
+    if (C == NULL){
+        return DN_ERR_MEMORY;
+    }
+
+    C[0] = num->re;
+
+    if (nimag > 0){
+        memcpy(C + 1, num->p_im, (size_t)nimag * sizeof(coeff_t));
+    }
+
+    ins[0] = a;
+    status = dnoa_strided_dest(res, 1, ins, &S, k, trc, 0, &tmp, &dst, &use_tmp, &rk, &rtrc);
+
+    if (status != DN_OK){
+
+        free(C);
+        return status;
+
+    }
+
+    if (oarr_size(dst) == 0){
+
+        free(C);
+        return dnoa_strided_end(DN_OK, &tmp, use_tmp, res, dnoa_prod_act(ntop, btop, trc), trc);
+
+    }
+
+    dnoa_elem_desc(a, 0, &ops[0]);
+    dnoa_elem_desc(dst, 1, &ops[1]);
+    opp[0] = &ops[0]; opp[1] = &ops[1];
+
+    status = nd_iter_init(&it, 2, opp, fl, ND_ITER_ORDER_K);
+
+    if (status == OTI_OK && it.size > 0){
+
+        int64_t tile = dnoa_pick_tile(nbb + nbr, it.size);
+        size_t total = (size_t)(nbb + nbr) * (size_t)tile;
+
+        buf = (coeff_t*)malloc(total * sizeof(coeff_t) + 1);
+
+        if (buf == NULL){
+
+            status = DN_ERR_MEMORY;
+
+        } else {
+
+            j.scalar_c = C; j.anz = NULL;
+            j.ta = NULL; j.tb = buf; j.tr = buf + (size_t)nbb * (size_t)tile;
+            j.nba = 0; j.nbb = nbb; j.nbr = nbr;
+            j.ba = 0; j.bb = oarr_bstride(a); j.br = oarr_bstride(dst);
+            j.tile = tile; j.ka = ka; j.kb = kb; j.k = k; j.rk = rk;
+            j.atop = ntop; j.btop = btop; j.trc = trc; j.rtrc = rtrc;
+            j.a_bcast = 1; j.dhl = dhl;
+
+            status = nd_iter_run(&it, 0, it.size, dnoa_smul_cb, &j);
+            free(buf);
+
+        }
+
+    }
+
+    free(C);
+
+    return dnoa_strided_end(status, &tmp, use_tmp, res, dnoa_prod_act(ntop, btop, trc), trc);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// res = sn * num + sa * arr, the scalar broadcast over the elements (compact array in `layout`).
 static int dnoa_axpby_oO_to(coeff_t sn, const otinum_t* num, coeff_t sa, const oarr_t* arr,
-                            oarr_t* res){
+                            int32_t layout, oarr_t* res){
 
     bases_t k = dnoa_max_bases(num->nact, oarr_nact(arr));
     ord_t trc = dnoa_max_ord(num->trc_order, oarr_trc_order(arr)), p;
     uint64_t m = oarr_size(arr);
     dnoa_out_t out;
-    int status;
+    int local, status;
 
-    status = dnoa_out_begin(&out, res, dnoa_aliases(res, arr) && !dnoa_layout_is(arr, k, trc), k, trc,
-                            arr);
+    local = dnoa_aliases(res, arr) && (!dnoa_layout_is(arr, k, trc)
+                                       || dnob_may_alias(res, arr) != ND_SHARE_EXACT
+                                       || !dnoa_layout_is(arr, oarr_nact(res), oarr_trc_order(res)));
+
+    status = dnoa_out_begin_l(&out, res, local, k, trc, arr, layout);
 
     if (status != DN_OK){
         return status;
     }
 
-    for (p = 0; p <= trc && out.n > 0; p++){
+    for (p = 0; p <= out.res_trc && out.n > 0; p++){
 
-        ndir_t Nr = (p == 0) ? 1 : sshelp_ndir_order(k, p);
+        ndir_t Nr = (p == 0) ? 1 : sshelp_ndir_order(out.res_k, p);
         ndir_t Na = dnoa_nblk(oarr_nact(arr), oarr_trc_order(arr), oarr_act_order(arr), p);
         ndir_t Nn = dnoa_nblk(num->nact, num->trc_order, num->act_order, p), i;
-        coeff_t* Rp = out.p_r + oarr_block_index(k, p, 0) * m;
+        coeff_t* Rp = out.p_r + oarr_block_index(out.res_k, p, 0) * m;
         const coeff_t* Ap = (Na > 0) ? oarr_data(arr) + oarr_block_index(oarr_nact(arr), p, 0) * m : NULL;
         const coeff_t* Cn = (p == 0) ? &num->re
                                      : num->p_im + ((Nn > 0) ? sshelp_order_offset(num->nact, p) : 0);
@@ -468,36 +1393,75 @@ static int dnoa_axpby_oO_to(coeff_t sn, const otinum_t* num, coeff_t sa, const o
 
 
 // *******************************************************************************************************
-// res = scale * arr + shift (shift added to the real block only).
-static int dnoa_affine_to(coeff_t scale, const oarr_t* arr, coeff_t shift, oarr_t* res){
+// res = scale * arr + shift (shift added to the real block only), compact array in `layout`,
+// preserving a valid reservation on `res`.
+static int dnoa_affine_to(coeff_t scale, const oarr_t* arr, coeff_t shift, int32_t layout, oarr_t* res){
 
-    size_t n, x;
-    int status = oarr_copy_to(arr, res);
+    bases_t k = oarr_nact(arr);
+    ord_t trc = oarr_trc_order(arr), p;
+    uint64_t m = oarr_size(arr);
+    dnoa_out_t out;
+    int local, status;
+
+    local = dnoa_aliases(res, arr) && (dnob_may_alias(res, arr) != ND_SHARE_EXACT
+                                       || !dnoa_layout_is(arr, oarr_nact(res), oarr_trc_order(res)));
+
+    status = dnoa_out_begin_l(&out, res, local, k, trc, arr, layout);
 
     if (status != DN_OK){
         return status;
     }
 
-    n = (size_t)(1 + sshelp_ndir_total(oarr_nact(res), oarr_trc_order(res))) * oarr_size(res);
+    for (p = 0; p <= out.res_trc && out.n > 0; p++){
 
-    if (scale != 1.0){
+        ndir_t Nr = (p == 0) ? 1 : sshelp_ndir_order(out.res_k, p);
+        ndir_t Na = dnoa_nblk(k, trc, oarr_act_order(arr), p), i;
+        coeff_t* Rp = out.p_r + oarr_block_index(out.res_k, p, 0) * m;
+        const coeff_t* Ap = (Na > 0) ? oarr_data(arr) + oarr_block_index(k, p, 0) * m : NULL;
+        coeff_t s = (p == 0) ? shift : 0.0;
 
-        for (x = 0; x < n; x++){
-            oarr_data(res)[x] *= scale;
+        for (i = 0; i < Nr; i++){
+
+            coeff_t* Ri = Rp + i * m;
+            uint64_t e;
+
+            if (i < Na){
+
+                const coeff_t* Ai = Ap + i * m;
+
+                if (scale == 1.0 && s == 0.0){
+
+                    if (Ri != Ai){
+                        memcpy(Ri, Ai, (size_t)m * sizeof(coeff_t));
+                    }
+
+                } else if (s == 0.0){
+
+                    for (e = 0; e < m; e++){
+                        Ri[e] = scale * Ai[e];
+                    }
+
+                } else {
+
+                    for (e = 0; e < m; e++){
+                        Ri[e] = scale * Ai[e] + s;
+                    }
+
+                }
+
+            } else {
+
+                for (e = 0; e < m; e++){
+                    Ri[e] = s;
+                }
+
+            }
+
         }
 
     }
 
-    if (shift != 0.0){
-
-        coeff_t* d = oarr_data(res);
-        size_t m = (size_t)oarr_size(res);
-
-        for (x = 0; x < m; x++){
-            d[x] += shift;
-        }
-
-    }
+    dnoa_out_end(&out, res, oarr_act_order(arr));
 
     return DN_OK;
 
@@ -512,29 +1476,25 @@ static int dnoa_affine_to(coeff_t scale, const oarr_t* arr, coeff_t shift, oarr_
 // *******************************************************************************************************
 int oarr_sum_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
 
-    int status;
+    int32_t L;
+
+    (void)dhl;
 
     if (arr1 == NULL || arr2 == NULL || res == NULL){
         return DN_ERR_ARGUMENT;
     }
 
-    // The common case first, one flag test: two canonical roots go straight to the entry check. Strided
-    // views of one shape are iterated without packing (dnoa_axpby_views(); 1 = not that case).
-    if (!(arr1->flags & arr2->flags & OARR_CANON)){
+    if (dnob_same_shape(arr1, arr2)){
 
-        status = dnoa_axpby_views(1.0, arr1, 1.0, arr2, res);
+        L = dnob_shared_layout(arr1, arr2);
 
-        if (status <= 0){
-            return status;
+        if (dnoa_fast_res_ok(res, arr1, L)){
+            return dnoa_axpby_to(1.0, arr1, 1.0, arr2, L, res);
         }
 
     }
 
-    DNOB_IN2B(arr1, arr2, res, oarr_sum_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
-
-    (void)dhl;
-
-    return dnoa_axpby_to(1.0, arr1, 1.0, arr2, res);
+    return dnoa_strided_axpby(1.0, arr1, 1.0, arr2, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -543,16 +1503,21 @@ int oarr_sum_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 // *******************************************************************************************************
 int oarr_sum_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    int32_t L;
+
+    (void)dhl;
+
     if (num == NULL || arr1 == NULL || res == NULL){
         return DN_ERR_ARGUMENT;
     }
 
-    DNOB_IN1(arr1, res, oarr_sum_oO_to(num, c_.in[0], c_.res, dhl));
+    L = dnob_compact_layout(arr1);
 
-    (void)dhl;
+    if (dnoa_fast_res_ok(res, arr1, L)){
+        return dnoa_axpby_oO_to(1.0, num, 1.0, arr1, L, res);
+    }
 
-    return dnoa_axpby_oO_to(1.0, num, 1.0, arr1, res);
+    return dnoa_strided_axpby_oO(1.0, num, 1.0, arr1, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -561,11 +1526,21 @@ int oarr_sum_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_
 // *******************************************************************************************************
 int oarr_sum_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_sum_rO_to(val, c_.in[0], c_.res, dhl));
+    int32_t L;
 
     (void)dhl;
 
-    return dnoa_affine_to(1.0, arr1, val, res);
+    if (arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
+
+    L = dnob_compact_layout(arr1);
+
+    if (dnoa_fast_res_ok(res, arr1, L)){
+        return dnoa_affine_to(1.0, arr1, val, L, res);
+    }
+
+    return dnoa_strided_affine(1.0, arr1, val, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -574,29 +1549,25 @@ int oarr_sum_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_sub_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
 
-    int status;
+    int32_t L;
+
+    (void)dhl;
 
     if (arr1 == NULL || arr2 == NULL || res == NULL){
         return DN_ERR_ARGUMENT;
     }
 
-    // The common case first, one flag test: two canonical roots go straight to the entry check. Strided
-    // views of one shape are iterated without packing (dnoa_axpby_views(); 1 = not that case).
-    if (!(arr1->flags & arr2->flags & OARR_CANON)){
+    if (dnob_same_shape(arr1, arr2)){
 
-        status = dnoa_axpby_views(1.0, arr1, -1.0, arr2, res);
+        L = dnob_shared_layout(arr1, arr2);
 
-        if (status <= 0){
-            return status;
+        if (dnoa_fast_res_ok(res, arr1, L)){
+            return dnoa_axpby_to(1.0, arr1, -1.0, arr2, L, res);
         }
 
     }
 
-    DNOB_IN2B(arr1, arr2, res, oarr_sub_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
-
-    (void)dhl;
-
-    return dnoa_axpby_to(1.0, arr1, -1.0, arr2, res);
+    return dnoa_strided_axpby(1.0, arr1, -1.0, arr2, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -605,16 +1576,21 @@ int oarr_sub_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 // *******************************************************************************************************
 int oarr_sub_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    int32_t L;
+
+    (void)dhl;
+
     if (num == NULL || arr1 == NULL || res == NULL){
         return DN_ERR_ARGUMENT;
     }
 
-    DNOB_IN1(arr1, res, oarr_sub_oO_to(num, c_.in[0], c_.res, dhl));
+    L = dnob_compact_layout(arr1);
 
-    (void)dhl;
+    if (dnoa_fast_res_ok(res, arr1, L)){
+        return dnoa_axpby_oO_to(1.0, num, -1.0, arr1, L, res);
+    }
 
-    return dnoa_axpby_oO_to(1.0, num, -1.0, arr1, res);
+    return dnoa_strided_axpby_oO(1.0, num, -1.0, arr1, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -623,11 +1599,21 @@ int oarr_sub_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_
 // *******************************************************************************************************
 int oarr_sub_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_sub_rO_to(val, c_.in[0], c_.res, dhl));
+    int32_t L;
 
     (void)dhl;
 
-    return dnoa_affine_to(-1.0, arr1, val, res);
+    if (arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
+
+    L = dnob_compact_layout(arr1);
+
+    if (dnoa_fast_res_ok(res, arr1, L)){
+        return dnoa_affine_to(-1.0, arr1, val, L, res);
+    }
+
+    return dnoa_strided_affine(-1.0, arr1, val, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -636,16 +1622,21 @@ int oarr_sub_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_sub_Oo_to(const oarr_t* arr1, const otinum_t* num, oarr_t* res, dhelpl_t dhl){
 
-    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    int32_t L;
+
+    (void)dhl;
+
     if (num == NULL || arr1 == NULL || res == NULL){
         return DN_ERR_ARGUMENT;
     }
 
-    DNOB_IN1(arr1, res, oarr_sub_Oo_to(c_.in[0], num, c_.res, dhl));
+    L = dnob_compact_layout(arr1);
 
-    (void)dhl;
+    if (dnoa_fast_res_ok(res, arr1, L)){
+        return dnoa_axpby_oO_to(-1.0, num, 1.0, arr1, L, res);
+    }
 
-    return dnoa_axpby_oO_to(-1.0, num, 1.0, arr1, res);
+    return dnoa_strided_axpby_oO(-1.0, num, 1.0, arr1, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -654,11 +1645,21 @@ int oarr_sub_Oo_to(const oarr_t* arr1, const otinum_t* num, oarr_t* res, dhelpl_
 // *******************************************************************************************************
 int oarr_sub_Or_to(const oarr_t* arr1, coeff_t val, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_sub_Or_to(c_.in[0], val, c_.res, dhl));
+    int32_t L;
 
     (void)dhl;
 
-    return dnoa_affine_to(1.0, arr1, -val, res);
+    if (arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
+
+    L = dnob_compact_layout(arr1);
+
+    if (dnoa_fast_res_ok(res, arr1, L)){
+        return dnoa_affine_to(1.0, arr1, -val, L, res);
+    }
+
+    return dnoa_strided_affine(1.0, arr1, -val, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -667,37 +1668,47 @@ int oarr_sub_Or_to(const oarr_t* arr1, coeff_t val, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_mul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN2B(arr1, arr2, res, oarr_mul_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
+    int32_t L;
 
-    bases_t k = dnoa_max_bases(oarr_nact(arr1), oarr_nact(arr2));
-    ord_t trc = dnoa_max_ord(oarr_trc_order(arr1), oarr_trc_order(arr2));
-    dnoa_out_t out;
-    int status;
-
-    if (!dnob_same_shape(arr1, arr2)){
-        return DN_ERR_SIZE;
+    if (arr1 == NULL || arr2 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
     }
 
-    // The product accumulates while it reads the operands: an aliased result is built locally.
-    status = dnoa_out_begin(&out, res, dnoa_aliases(res, arr1) || dnoa_aliases(res, arr2), k, trc,
-                            arr1);
+    if (dnob_same_shape(arr1, arr2)){
 
-    if (status != DN_OK){
-        return status;
+        L = dnob_shared_layout(arr1, arr2);
+
+        if (dnoa_fast_res_ok(res, arr1, L)){
+
+            bases_t k = dnoa_max_bases(oarr_nact(arr1), oarr_nact(arr2));
+            ord_t trc = dnoa_max_ord(oarr_trc_order(arr1), oarr_trc_order(arr2));
+            dnoa_out_t out;
+            int status = dnoa_out_begin_l(&out, res,
+                                          dnoa_aliases(res, arr1) || dnoa_aliases(res, arr2),
+                                          k, trc, arr1, L);
+
+            if (status != DN_OK){
+                return status;
+            }
+
+            if (out.n > 0){
+
+                memset(out.p_r, 0, out.n * sizeof(coeff_t));
+                dnok_mul_acc_all(oarr_data(arr1), oarr_nact(arr1), 0, 0, oarr_act_order(arr1),
+                                 oarr_data(arr2), oarr_nact(arr2), 0, oarr_act_order(arr2),
+                                 out.res_k, trc, oarr_size(arr1), out.p_r, dhl);
+
+            }
+
+            dnoa_out_end(&out, res, dnoa_prod_act(oarr_act_order(arr1), oarr_act_order(arr2), trc));
+
+            return DN_OK;
+
+        }
+
     }
 
-    if (out.n > 0){
-
-        memset(out.p_r, 0, out.n * sizeof(coeff_t));
-        dnok_mul_acc_all(oarr_data(arr1), oarr_nact(arr1), 0, 0, oarr_act_order(arr1), oarr_data(arr2),
-                         oarr_nact(arr2), 0,
-                         oarr_act_order(arr2), k, trc, oarr_size(arr1), out.p_r, dhl);
-
-    }
-
-    dnoa_out_end(&out, res, dnoa_prod_act(oarr_act_order(arr1), oarr_act_order(arr2), trc));
-
-    return DN_OK;
+    return dnoa_strided_mul_OO(arr1, arr2, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -706,60 +1717,65 @@ int oarr_mul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 // *******************************************************************************************************
 int oarr_mul_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    int32_t L;
+
     if (num == NULL || arr1 == NULL || res == NULL){
         return DN_ERR_ARGUMENT;
     }
 
-    DNOB_IN1(arr1, res, oarr_mul_oO_to(num, c_.in[0], c_.res, dhl));
+    L = dnob_compact_layout(arr1);
 
-    bases_t k = dnoa_max_bases(num->nact, oarr_nact(arr1));
-    ord_t trc = dnoa_max_ord(num->trc_order, oarr_trc_order(arr1));
-    ord_t ntop = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
-    ndir_t nimag = sshelp_ndir_total(num->nact, ntop);
-    coeff_t* C;
-    dnoa_out_t out;
-    int status;
+    if (dnoa_fast_res_ok(res, arr1, L)){
 
-    // The scalar's coefficients with the real part first, the block order of the kernel (call-local).
-    if ((size_t)nimag >= SIZE_MAX / sizeof(coeff_t)){
-        return DN_ERR_MEMORY;
-    }
+        bases_t k = dnoa_max_bases(num->nact, oarr_nact(arr1));
+        ord_t trc = dnoa_max_ord(num->trc_order, oarr_trc_order(arr1));
+        ord_t ntop = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
+        ndir_t nimag = sshelp_ndir_total(num->nact, ntop);
+        coeff_t* C;
+        dnoa_out_t out;
+        int status;
 
-    C = (coeff_t*)malloc((1 + (size_t)nimag) * sizeof(coeff_t));
+        if ((size_t)nimag >= SIZE_MAX / sizeof(coeff_t)){
+            return DN_ERR_MEMORY;
+        }
 
-    if (C == NULL){
-        return DN_ERR_MEMORY;
-    }
+        C = (coeff_t*)malloc((1 + (size_t)nimag) * sizeof(coeff_t));
 
-    C[0] = num->re;
+        if (C == NULL){
+            return DN_ERR_MEMORY;
+        }
 
-    if (nimag > 0){
-        memcpy(C + 1, num->p_im, (size_t)nimag * sizeof(coeff_t));
-    }
+        C[0] = num->re;
 
-    status = dnoa_out_begin(&out, res, dnoa_aliases(res, arr1), k, trc, arr1);
+        if (nimag > 0){
+            memcpy(C + 1, num->p_im, (size_t)nimag * sizeof(coeff_t));
+        }
 
-    if (status != DN_OK){
+        status = dnoa_out_begin_l(&out, res, dnoa_aliases(res, arr1), k, trc, arr1, L);
+
+        if (status != DN_OK){
+
+            free(C);
+            return status;
+
+        }
+
+        if (out.n > 0){
+
+            memset(out.p_r, 0, out.n * sizeof(coeff_t));
+            dnok_mul_acc_all(C, num->nact, 1, 0, ntop, oarr_data(arr1), oarr_nact(arr1), 0,
+                             oarr_act_order(arr1), out.res_k, trc, oarr_size(arr1), out.p_r, dhl);
+
+        }
 
         free(C);
-        return status;
+        dnoa_out_end(&out, res, dnoa_prod_act(ntop, oarr_act_order(arr1), trc));
+
+        return DN_OK;
 
     }
 
-    if (out.n > 0){
-
-        memset(out.p_r, 0, out.n * sizeof(coeff_t));
-        dnok_mul_acc_all(C, num->nact, 1, 0, ntop, oarr_data(arr1), oarr_nact(arr1), 0,
-                         oarr_act_order(arr1), k,
-                         trc, oarr_size(arr1), out.p_r, dhl);
-
-    }
-
-    free(C);
-    dnoa_out_end(&out, res, dnoa_prod_act(ntop, oarr_act_order(arr1), trc));
-
-    return DN_OK;
+    return dnoa_strided_mul_oO(num, arr1, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -768,11 +1784,21 @@ int oarr_mul_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_
 // *******************************************************************************************************
 int oarr_mul_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_mul_rO_to(val, c_.in[0], c_.res, dhl));
+    int32_t L;
 
     (void)dhl;
 
-    return dnoa_affine_to(val, arr1, 0.0, res);
+    if (arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
+
+    L = dnob_compact_layout(arr1);
+
+    if (dnoa_fast_res_ok(res, arr1, L)){
+        return dnoa_affine_to(val, arr1, 0.0, L, res);
+    }
+
+    return dnoa_strided_affine(val, arr1, 0.0, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -781,14 +1807,27 @@ int oarr_mul_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_div_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN2B(arr1, arr2, res, oarr_div_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
-
+    const oarr_t* ins[2];
+    dnob_shape_t S;
     oarr_t inv;
     oarr_init_empty(&inv);
+    bases_t k;
+    ord_t trc;
     int status;
 
-    if (!dnob_same_shape(arr1, arr2)){
+    if (arr1 == NULL || arr2 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
+
+    ins[0] = arr1;
+    ins[1] = arr2;
+
+    if (dnob_bcast_shape(2, ins, &S) != DN_OK){
         return DN_ERR_SIZE;
+    }
+
+    if (!(res->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
     }
 
     status = oarr_pow_to(arr2, -1.0, &inv, dhl);
@@ -798,7 +1837,11 @@ int oarr_div_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
     }
 
     if (status == DN_OK){
-        dnoa_set_act_function(res);
+
+        k   = dnoa_max_bases(oarr_nact(arr1), oarr_nact(arr2));
+        trc = dnoa_max_ord(oarr_trc_order(arr1), oarr_trc_order(arr2));
+        oarr_set_act_order(res, (k == 0) ? 0 : trc);
+
     }
 
     oarr_free(&inv);
@@ -812,23 +1855,32 @@ int oarr_div_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 // *******************************************************************************************************
 int oarr_div_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    oarr_t inv;
+    oarr_init_empty(&inv);
+    bases_t k;
+    ord_t trc;
+    int status;
+
     if (num == NULL || arr1 == NULL || res == NULL){
         return DN_ERR_ARGUMENT;
     }
 
-    DNOB_IN1(arr1, res, oarr_div_oO_to(num, c_.in[0], c_.res, dhl));
+    if (!(res->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
 
-    oarr_t inv;
-    oarr_init_empty(&inv);
-    int status = oarr_pow_to(arr1, -1.0, &inv, dhl);
+    status = oarr_pow_to(arr1, -1.0, &inv, dhl);
 
     if (status == DN_OK){
         status = oarr_mul_oO_to(num, &inv, res, dhl);
     }
 
     if (status == DN_OK){
-        dnoa_set_act_function(res);
+
+        k   = dnoa_max_bases(num->nact, oarr_nact(arr1));
+        trc = dnoa_max_ord(num->trc_order, oarr_trc_order(arr1));
+        oarr_set_act_order(res, (k == 0) ? 0 : trc);
+
     }
 
     oarr_free(&inv);
@@ -842,9 +1894,13 @@ int oarr_div_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_
 // *******************************************************************************************************
 int oarr_div_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_div_rO_to(val, c_.in[0], c_.res, dhl));
+    int status;
 
-    int status = oarr_pow_to(arr1, -1.0, res, dhl);
+    if (arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
+
+    status = oarr_pow_to(arr1, -1.0, res, dhl);
 
     if (status == DN_OK){
         status = oarr_mul_rO_to(val, res, res, dhl);
@@ -859,22 +1915,31 @@ int oarr_div_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_div_Oo_to(const oarr_t* arr1, const otinum_t* num, oarr_t* res, dhelpl_t dhl){
 
-    // A NULL operand or result is DN_ERR_ARGUMENT, before DNOB_IN1() or the scalar is read.
+    otinum_t inv = oti_init();
+    bases_t k;
+    ord_t trc;
+    int status;
+
     if (num == NULL || arr1 == NULL || res == NULL){
         return DN_ERR_ARGUMENT;
     }
 
-    DNOB_IN1(arr1, res, oarr_div_Oo_to(c_.in[0], num, c_.res, dhl));
+    if (!(res->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
 
-    otinum_t inv = oti_init();
-    int status = oti_pow_to(num, -1.0, &inv, dhl);
+    status = oti_pow_to(num, -1.0, &inv, dhl);
 
     if (status == DN_OK){
         status = oarr_mul_oO_to(&inv, arr1, res, dhl);
     }
 
     if (status == DN_OK){
-        dnoa_set_act_function(res);
+
+        k   = dnoa_max_bases(num->nact, oarr_nact(arr1));
+        trc = dnoa_max_ord(num->trc_order, oarr_trc_order(arr1));
+        oarr_set_act_order(res, (k == 0) ? 0 : trc);
+
     }
 
     oti_free(&inv);
@@ -888,7 +1953,9 @@ int oarr_div_Oo_to(const oarr_t* arr1, const otinum_t* num, oarr_t* res, dhelpl_
 // *******************************************************************************************************
 int oarr_div_Or_to(const oarr_t* arr1, coeff_t val, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_div_Or_to(c_.in[0], val, c_.res, dhl));
+    if (arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
 
     return oarr_mul_rO_to(1.0 / val, arr1, res, dhl);
 
@@ -899,11 +1966,21 @@ int oarr_div_Or_to(const oarr_t* arr1, coeff_t val, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_neg_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_neg_to(c_.in[0], c_.res, dhl));
+    int32_t L;
 
     (void)dhl;
 
-    return dnoa_affine_to(-1.0, arr1, 0.0, res);
+    if (arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
+    }
+
+    L = dnob_compact_layout(arr1);
+
+    if (dnoa_fast_res_ok(res, arr1, L)){
+        return dnoa_affine_to(-1.0, arr1, 0.0, L, res);
+    }
+
+    return dnoa_strided_affine(-1.0, arr1, 0.0, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1099,28 +2176,85 @@ static int dnoa_feval_all(const coeff_t* derivs, const coeff_t* A, bases_t k, or
 // *******************************************************************************************************
 int oarr_feval_to(const coeff_t* derivs, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_feval_to(derivs, c_.in[0], c_.res, dhl));
-
-    bases_t k = oarr_nact(arr1);
-    ord_t trc = oarr_trc_order(arr1), act = oarr_act_order(arr1);
-    uint64_t m = oarr_size(arr1);
+    int32_t L;
+    bases_t k;
+    ord_t trc, act;
+    uint64_t m;
     size_t nw, n;
     coeff_t *W = NULL, *W1, *W2;
     dnoa_out_t out;
     int status;
 
-    // No imaginary part: f(arr) is real, in the input's layout.
-    if (k == 0 || act == 0 || trc == 0 || m == 0){
+    if (arr1 == NULL || res == NULL || derivs == NULL){
+        return DN_ERR_ARGUMENT;
+    }
 
-        uint64_t e;
+    L = dnob_compact_layout(arr1);
 
-        status = oarr_zeros_nd_to(k, oarr_ndim(arr1), arr1->blocks.shape + 1, ND_LAYOUT_F, trc, res);
+    if (!dnoa_fast_res_ok(res, arr1, L)){
 
-        for (e = 0; e < m && status == DN_OK; e++){
-            oarr_data(res)[e] = derivs[e];
+        // Keep `derivs` paired with arr1's C-order elements regardless of res's layout.
+        if (L == ND_LAYOUT_C){
+
+            oarr_t tmp;
+
+            if (!(res->blocks.flags & ND_WRITEABLE)){
+                return OTI_ERR_READONLY;
+            }
+
+            oarr_init_empty(&tmp);
+            status = oarr_feval_to(derivs, arr1, &tmp, dhl);
+
+            if (status == DN_OK){
+
+                if (dnob_is_view(res) || (oarr_owns(res) && (!dnob_can_replace(res)
+                    || (dnob_same_shape(&tmp, res) && oarr_nact(res) >= oarr_nact(&tmp)
+                        && oarr_trc_order(res) >= oarr_trc_order(&tmp)
+                        && dnob_compact_layout(res) != DNOB_LAYOUT_NONE)))){
+                    status = dnob_same_shape(&tmp, res) ? oarr_assign_to(&tmp, res) : DN_ERR_SIZE;
+                } else {
+                    dnob_move(&tmp, res);
+                }
+
+            }
+
+            oarr_free(&tmp);
+
+            return status;
+
         }
 
-        return status;
+        DNOB_IN1(arr1, res, oarr_feval_to(derivs, c_.in[0], c_.res, dhl));
+
+    }
+
+    k   = oarr_nact(arr1);
+    trc = oarr_trc_order(arr1);
+    act = oarr_act_order(arr1);
+    m   = oarr_size(arr1);
+
+    // No imaginary part: f(arr) is real, in the operand's compact layout (preserving reservation).
+    if (k == 0 || act == 0 || trc == 0 || m == 0){
+
+        status = dnoa_out_begin_l(&out, res, 0, k, trc, arr1, L);
+
+        if (status != DN_OK){
+            return status;
+        }
+
+        if (out.n > 0){
+
+            memset(out.p_r, 0, out.n * sizeof(coeff_t));
+
+            if (m > 0){
+                memcpy(out.p_r, derivs, (size_t)m * sizeof(coeff_t));
+            }
+
+        }
+
+        dnoa_out_end(&out, res, 0);
+
+        return DN_OK;
 
     }
 
@@ -1148,7 +2282,7 @@ int oarr_feval_to(const coeff_t* derivs, const oarr_t* arr1, oarr_t* res, dhelpl
     W1 = W;
     W2 = (nw == 2) ? W + n : NULL;
 
-    status = dnoa_out_begin(&out, res, dnoa_aliases(res, arr1), k, trc, arr1);
+    status = dnoa_out_begin_l(&out, res, dnoa_aliases(res, arr1), k, trc, arr1, L);
 
     if (status != DN_OK){
 
@@ -1167,6 +2301,7 @@ int oarr_feval_to(const coeff_t* derivs, const oarr_t* arr1, oarr_t* res, dhelpl
 
     }
 
+    dnob_expand_inplace(out.p_r, k, trc, out.res_k, out.res_trc, m);
     dnoa_out_end(&out, res, trc);
 
     return DN_OK;
@@ -1225,20 +2360,212 @@ static int dnoa_derivs(const oarr_t* arr1, void (*fn)(coeff_t, ord_t, coeff_t*),
 
 
 // *******************************************************************************************************
-// f(arr1) through oarr_feval_to() for a der_r_* function (or der_r_pow when fn is NULL).
+// Strided unary elementary-function job over nd_iter: gathers a contiguous tile, computes derivatives
+// and Taylor series via dnoa_feval_all(), and scatters back into `dst` (respecting rk, rtrc).
+typedef struct {
+    void (*fn)(coeff_t, ord_t, coeff_t*);
+    coeff_t ex;
+    coeff_t* ta;
+    coeff_t* tr;
+    coeff_t* w1;
+    coeff_t* w2;
+    coeff_t* derivs;
+    uint64_t nba, nbr;
+    int64_t ba, br, tile;
+    bases_t k, rk;
+    ord_t trc, act, rtrc;
+    int real_only;
+    dhelpl_t dhl;
+} dnoa_sfn_t;
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnoa_sfn_cb(void* arg, int64_t n, char* const* ptrs, const int64_t* bstrides){
+
+    dnoa_sfn_t* j = (dnoa_sfn_t*)arg;
+    const coeff_t* pa = (const coeff_t*)ptrs[0];
+    int64_t ea = bstrides[0] / (int64_t)sizeof(coeff_t);
+    coeff_t* pr = (coeff_t*)ptrs[1];
+    int64_t er = bstrides[1] / (int64_t)sizeof(coeff_t);
+    coeff_t dtmp[_MAXORDER_OTI + 1];
+    int64_t off, t, e;
+    uint64_t b, nbr_dst;
+    ord_t i;
+
+    if (j->real_only){
+
+        nbr_dst = dnob_nblocks(j->rk, j->rtrc);
+
+        for (e = 0; e < n; e++){
+
+            if (j->fn != NULL){
+                j->fn(pa[e * ea], 0, dtmp);
+            } else {
+                der_r_pow(pa[e * ea], j->ex, 0, dtmp);
+            }
+
+            pr[e * er] = dtmp[0];
+
+            for (b = 1; b < nbr_dst; b++){
+                pr[(int64_t)b * j->br + e * er] = 0.0;
+            }
+
+        }
+
+        return OTI_OK;
+
+    }
+
+    for (off = 0; off < n; off += j->tile){
+
+        t = (n - off < j->tile) ? (n - off) : j->tile;
+        dnoa_gather_tile(pa + off * ea, j->ba, ea, j->nba, t, j->ta);
+
+        for (e = 0; e < t; e++){
+
+            if (j->fn != NULL){
+                j->fn(j->ta[e], j->trc, dtmp);
+            } else {
+                der_r_pow(j->ta[e], j->ex, j->trc, dtmp);
+            }
+
+            for (i = 0; i <= j->trc; i++){
+                j->derivs[(size_t)i * (size_t)t + (size_t)e] = dtmp[i];
+            }
+
+        }
+
+        dnoa_feval_all(j->derivs, j->ta, j->k, j->trc, j->act, (uint64_t)t, j->tr, j->w1, j->w2,
+                       j->dhl);
+        dnoa_scatter_tile(j->tr, j->k, j->trc, t, pr + off * er, j->br, er, j->rk, j->rtrc);
+
+    }
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// f(arr1) through the strided nd_iter driver (views, opposite-layout `res`, guarded views).
+static int dnoa_strided_function(const oarr_t* arr1, void (*fn)(coeff_t, ord_t, coeff_t*), coeff_t ex,
+                                 oarr_t* res, dhelpl_t dhl){
+
+    const oarr_t* ins[1];
+    dnob_shape_t S = dnob_shape_f(arr1);
+    bases_t k = oarr_nact(arr1), rk;
+    ord_t trc = oarr_trc_order(arr1), act = oarr_act_order(arr1), rtrc;
+    oarr_t tmp, *dst;
+    ndarr_t ops[2];
+    const ndarr_t* opp[2];
+    int32_t fl[2] = {ND_ITER_IN, ND_ITER_OUT};
+    nd_iter_t it;
+    dnoa_sfn_t j;
+    int use_tmp, real_only = (k == 0 || act == 0 || trc == 0), status;
+    uint64_t nba = dnob_nblocks(k, trc), nbr = nba;
+    size_t nw;
+    coeff_t* buf = NULL;
+
+    if (trc > _MAXORDER_OTI){
+        return DN_ERR_INDEX;
+    }
+
+    ins[0] = arr1;
+    status = dnoa_strided_dest(res, 1, ins, &S, k, trc, 0, &tmp, &dst, &use_tmp, &rk, &rtrc);
+
+    if (status != DN_OK){
+        return status;
+    }
+
+    if (oarr_size(dst) == 0){
+        return dnoa_strided_end(DN_OK, &tmp, use_tmp, res, real_only ? 0 : trc, trc);
+    }
+
+    dnoa_elem_desc(arr1, 0, &ops[0]);
+    dnoa_elem_desc(dst, 1, &ops[1]);
+    opp[0] = &ops[0]; opp[1] = &ops[1];
+
+    status = nd_iter_init(&it, 2, opp, fl, ND_ITER_ORDER_K);
+
+    if (status == OTI_OK && it.size > 0){
+
+        j.fn = fn; j.ex = ex; j.nba = nba; j.nbr = nbr;
+        j.ba = oarr_bstride(arr1); j.br = oarr_bstride(dst);
+        j.k = k; j.rk = rk; j.trc = trc; j.act = act; j.rtrc = rtrc;
+        j.real_only = real_only; j.dhl = dhl;
+        j.ta = NULL; j.tr = NULL; j.w1 = NULL; j.w2 = NULL; j.derivs = NULL; j.tile = 1;
+
+        if (!real_only){
+
+            uint64_t ntot;
+            int64_t tile;
+
+            nw   = (trc >= 3) ? 2 : ((trc == 2) ? 1 : 0);
+            ntot = nba + nbr + nw * nbr + (uint64_t)trc + 1;
+            tile = dnoa_pick_tile(ntot, it.size);
+            buf  = (coeff_t*)malloc((size_t)ntot * (size_t)tile * sizeof(coeff_t) + 1);
+
+            if (buf == NULL){
+                status = DN_ERR_MEMORY;
+            } else {
+
+                j.tile   = tile;
+                j.ta     = buf;
+                j.tr     = j.ta + (size_t)nba * (size_t)tile;
+                j.w1     = (nw >= 1) ? j.tr + (size_t)nbr * (size_t)tile : NULL;
+                j.w2     = (nw == 2) ? j.w1 + (size_t)nbr * (size_t)tile : NULL;
+                j.derivs = j.tr + (1 + nw) * (size_t)nbr * (size_t)tile;
+
+            }
+
+        }
+
+        if (status == OTI_OK){
+            status = nd_iter_run(&it, 0, it.size, dnoa_sfn_cb, &j);
+        }
+
+        free(buf);
+
+    }
+
+    return dnoa_strided_end(status, &tmp, use_tmp, res, real_only ? 0 : trc, trc);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// f(arr1): flat compact path when `arr1` and `res` share compact layout `F` or `C`, else strided driver.
 static int dnoa_function_to(const oarr_t* arr1, void (*fn)(coeff_t, ord_t, coeff_t*), coeff_t ex,
                             oarr_t* res, dhelpl_t dhl){
 
+    int32_t L;
     coeff_t* derivs;
-    int status = dnoa_derivs(arr1, fn, ex, &derivs);
+    int status;
 
-    if (status == DN_OK){
-        status = oarr_feval_to(derivs, arr1, res, dhl);
+    if (arr1 == NULL || res == NULL){
+        return DN_ERR_ARGUMENT;
     }
 
-    free(derivs);
+    L = dnob_compact_layout(arr1);
 
-    return status;
+    if (dnoa_fast_res_ok(res, arr1, L)){
+
+        status = dnoa_derivs(arr1, fn, ex, &derivs);
+
+        if (status == DN_OK){
+            status = oarr_feval_to(derivs, arr1, res, dhl);
+        }
+
+        free(derivs);
+
+        return status;
+
+    }
+
+    return dnoa_strided_function(arr1, fn, ex, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1246,8 +2573,6 @@ static int dnoa_function_to(const oarr_t* arr1, void (*fn)(coeff_t, ord_t, coeff
 
 // *******************************************************************************************************
 int oarr_exp_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
-
-    DNOB_IN1(arr1, res, oarr_exp_to(c_.in[0], c_.res, dhl));
 
     return dnoa_function_to(arr1, der_r_exp, 0.0, res, dhl);
 
@@ -1258,8 +2583,6 @@ int oarr_exp_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_log_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_log_to(c_.in[0], c_.res, dhl));
-
     return dnoa_function_to(arr1, der_r_log, 0.0, res, dhl);
 
 }
@@ -1268,8 +2591,6 @@ int oarr_log_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_log10_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
-
-    DNOB_IN1(arr1, res, oarr_log10_to(c_.in[0], c_.res, dhl));
 
     return dnoa_function_to(arr1, der_r_log10, 0.0, res, dhl);
 
@@ -1280,8 +2601,6 @@ int oarr_log10_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_sqrt_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_sqrt_to(c_.in[0], c_.res, dhl));
-
     return dnoa_function_to(arr1, der_r_sqrt, 0.0, res, dhl);
 
 }
@@ -1290,8 +2609,6 @@ int oarr_sqrt_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_cbrt_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
-
-    DNOB_IN1(arr1, res, oarr_cbrt_to(c_.in[0], c_.res, dhl));
 
     return dnoa_function_to(arr1, NULL, 1.0 / 3.0, res, dhl);
 
@@ -1302,8 +2619,6 @@ int oarr_cbrt_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_sin_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_sin_to(c_.in[0], c_.res, dhl));
-
     return dnoa_function_to(arr1, der_r_sin, 0.0, res, dhl);
 
 }
@@ -1312,8 +2627,6 @@ int oarr_sin_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_cos_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
-
-    DNOB_IN1(arr1, res, oarr_cos_to(c_.in[0], c_.res, dhl));
 
     return dnoa_function_to(arr1, der_r_cos, 0.0, res, dhl);
 
@@ -1324,8 +2637,6 @@ int oarr_cos_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_tan_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_tan_to(c_.in[0], c_.res, dhl));
-
     return dnoa_function_to(arr1, der_r_tan, 0.0, res, dhl);
 
 }
@@ -1334,8 +2645,6 @@ int oarr_tan_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_asin_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
-
-    DNOB_IN1(arr1, res, oarr_asin_to(c_.in[0], c_.res, dhl));
 
     return dnoa_function_to(arr1, der_r_asin, 0.0, res, dhl);
 
@@ -1346,8 +2655,6 @@ int oarr_asin_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_acos_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_acos_to(c_.in[0], c_.res, dhl));
-
     return dnoa_function_to(arr1, der_r_acos, 0.0, res, dhl);
 
 }
@@ -1356,8 +2663,6 @@ int oarr_acos_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_atan_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
-
-    DNOB_IN1(arr1, res, oarr_atan_to(c_.in[0], c_.res, dhl));
 
     return dnoa_function_to(arr1, der_r_atan, 0.0, res, dhl);
 
@@ -1368,8 +2673,6 @@ int oarr_atan_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_sinh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_sinh_to(c_.in[0], c_.res, dhl));
-
     return dnoa_function_to(arr1, der_r_sinh, 0.0, res, dhl);
 
 }
@@ -1378,8 +2681,6 @@ int oarr_sinh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_cosh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
-
-    DNOB_IN1(arr1, res, oarr_cosh_to(c_.in[0], c_.res, dhl));
 
     return dnoa_function_to(arr1, der_r_cosh, 0.0, res, dhl);
 
@@ -1390,8 +2691,6 @@ int oarr_cosh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_tanh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_tanh_to(c_.in[0], c_.res, dhl));
-
     return dnoa_function_to(arr1, der_r_tanh, 0.0, res, dhl);
 
 }
@@ -1400,8 +2699,6 @@ int oarr_tanh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_asinh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
-
-    DNOB_IN1(arr1, res, oarr_asinh_to(c_.in[0], c_.res, dhl));
 
     return dnoa_function_to(arr1, der_r_asinh, 0.0, res, dhl);
 
@@ -1412,8 +2709,6 @@ int oarr_asinh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_acosh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_acosh_to(c_.in[0], c_.res, dhl));
-
     return dnoa_function_to(arr1, der_r_acosh, 0.0, res, dhl);
 
 }
@@ -1422,8 +2717,6 @@ int oarr_acosh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_atanh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
-
-    DNOB_IN1(arr1, res, oarr_atanh_to(c_.in[0], c_.res, dhl));
 
     return dnoa_function_to(arr1, der_r_atanh, 0.0, res, dhl);
 
@@ -1434,8 +2727,6 @@ int oarr_atanh_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarr_erf_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_erf_to(c_.in[0], c_.res, dhl));
-
     return dnoa_function_to(arr1, der_r_erf, 0.0, res, dhl);
 
 }
@@ -1444,8 +2735,6 @@ int oarr_erf_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oarr_pow_to(const oarr_t* arr1, coeff_t e, oarr_t* res, dhelpl_t dhl){
-
-    DNOB_IN1(arr1, res, oarr_pow_to(c_.in[0], e, c_.res, dhl));
 
     return dnoa_function_to(arr1, NULL, e, res, dhl);
 
@@ -1507,6 +2796,7 @@ typedef struct {
     dnoa_part_t          rp; ///< Its core part (extents set by the caller) and batch strides.
     int32_t         rmap[2]; ///< Element axis of the result behind each core axis; -1 for a unit axis.
     int              number; ///< Nonzero when fn gives an OTI number (det: rp.ncore == 0).
+    int              atomic; ///< Nonzero to stage into a local result so failure leaves `res` untouched.
     ord_t*              act; ///< act_order reached by each chunk.
 } dnoa_batch_t;
 // -------------------------------------------------------------------------------------------------------
@@ -1787,7 +3077,7 @@ static int dnoa_batch_run(dnoa_batch_t* B, int32_t rdim, const int64_t* rshape, 
     ord_t act_stack[DNOA_BATCH_MAX_CHUNKS], act = 0;
     int64_t nch, c;
     int32_t d, i;
-    int status, alias = 0;
+    int status, alias = 0, stage;
 
     S.sdim   = rdim;
     S.layout = ND_LAYOUT_F;
@@ -1803,7 +3093,9 @@ static int dnoa_batch_run(dnoa_batch_t* B, int32_t rdim, const int64_t* rshape, 
 
     }
 
-    if (alias){
+    stage = alias || (B->atomic && oarr_owns(res));
+
+    if (stage){
 
         oarr_init_empty(&local);
         R = &local;
@@ -1814,7 +3106,7 @@ static int dnoa_batch_run(dnoa_batch_t* B, int32_t rdim, const int64_t* rshape, 
 
     if (status != DN_OK){
 
-        if (alias){
+        if (stage){
             oarr_free(&local);
         }
 
@@ -1860,13 +3152,20 @@ static int dnoa_batch_run(dnoa_batch_t* B, int32_t rdim, const int64_t* rshape, 
 
         oarr_set_act_order(R, (act < trc) ? act : trc);
 
-        if (alias){
-            dnob_move(&local, res);
+        if (stage){
+
+            if (oarr_owns(res) && dnob_same_shape(&local, res) && oarr_nact(res) >= nact
+                && oarr_trc_order(res) >= trc && dnob_compact_layout(res) != DNOB_LAYOUT_NONE){
+                status = oarr_assign_to(&local, res);
+            } else {
+                dnob_move(&local, res);
+            }
+
         }
 
     }
 
-    if (alias){
+    if (stage){
         oarr_free(&local);
     }
 
@@ -1963,6 +3262,7 @@ static int dnoa_matmul_nd(const oarr_t* a, const oarr_t* b, oarr_t* res, dhelpl_
     B.x[0]   = a;
     B.x[1]   = b;
     B.number = 0;
+    B.atomic = 0;
 
     dnoa_part(a, (na == 1) ? 1 : 2, (na == 1) ? -1 : 0, B.bdim, B.bshape, &B.xp[0]);
     dnoa_part(b, (nb == 1) ? 1 : 2, (nb == 1) ? 1 : 0, B.bdim, B.bshape, &B.xp[1]);
@@ -1994,31 +3294,76 @@ static int dnoa_matmul_nd(const oarr_t* a, const oarr_t* b, oarr_t* res, dhelpl_
 // *******************************************************************************************************
 int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
 
-    // Any ranks but 2 and 2: numpy.matmul's rules over the batch axes (7c).
-    if (arr1 != NULL && arr2 != NULL && res != NULL && (!dnob_is_matrix(arr1) || !dnob_is_matrix(arr2))){
-        return dnoa_matmul_nd(arr1, arr2, res, dhl);
-    }
-
-    DNOB_IN2(arr1, arr2, res, oarr_matmul_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
-
-    bases_t k = dnoa_max_bases(oarr_nact(arr1), oarr_nact(arr2));
-    ord_t trc = dnoa_max_ord(oarr_trc_order(arr1), oarr_trc_order(arr2)), q;
-    ord_t atop = oarr_act_order(arr1), btop = oarr_act_order(arr2);
-    uint64_t nrows = oarr_nrows(arr1), ninner = oarr_ncols(arr1), ncols = oarr_ncols(arr2);
+    int32_t L = DNOB_LAYOUT_NONE, both_c = 0;
+    const oarr_t *A, *B;
+    bases_t k;
+    ord_t trc, q, atop, btop;
+    uint64_t nrows, ninner, ncols, r_rows, r_cols;
     ndir_t maxNq = 0;
     size_t nwork;
     coeff_t* work = NULL;
     dnoa_out_t out;
     int status;
 
+    // Any ranks but 2 and 2: numpy.matmul's rules over the batch axes (7c).
+    if (arr1 != NULL && arr2 != NULL && res != NULL && (!dnob_is_matrix(arr1) || !dnob_is_matrix(arr2))){
+        return dnoa_matmul_nd(arr1, arr2, res, dhl);
+    }
+
+    if (arr1 != NULL && arr2 != NULL && res != NULL && dnob_is_matrix(arr1) && dnob_is_matrix(arr2)){
+
+        L = dnob_shared_layout(arr1, arr2);
+
+        if (L == ND_LAYOUT_C && dnob_res_direct(res)
+            && (!oarr_owns(res) || oarr_ndim(res) != 2
+                || oarr_shape(res, 0) != oarr_shape(arr1, 0)
+                || oarr_shape(res, 1) != oarr_shape(arr2, 1)
+                || dnob_block_layout_ok(res, ND_LAYOUT_C))){
+            both_c = 1;
+        }
+
+    }
+
+    if (!both_c){
+        DNOB_IN2(arr1, arr2, res, oarr_matmul_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
+    }
+
     if (!dnob_is_matrix(arr1) || !dnob_is_matrix(arr2) || oarr_ncols(arr1) != oarr_nrows(arr2)){
         return DN_ERR_SIZE;
     }
 
+    // Both C-compact: C = A * B in C order is identical bytes to B^T * A^T in F order (no packing).
+    if (both_c){
+
+        A      = arr2;
+        B      = arr1;
+        nrows  = oarr_ncols(arr2);
+        ninner = oarr_nrows(arr2);
+        ncols  = oarr_nrows(arr1);
+        r_rows = oarr_nrows(arr1);
+        r_cols = oarr_ncols(arr2);
+
+    } else {
+
+        A      = arr1;
+        B      = arr2;
+        nrows  = oarr_nrows(arr1);
+        ninner = oarr_ncols(arr1);
+        ncols  = oarr_ncols(arr2);
+        r_rows = nrows;
+        r_cols = ncols;
+
+    }
+
+    k    = dnoa_max_bases(oarr_nact(A), oarr_nact(B));
+    trc  = dnoa_max_ord(oarr_trc_order(A), oarr_trc_order(B));
+    atop = oarr_act_order(A);
+    btop = oarr_act_order(B);
+
     // The kernel's size checks, done before `res` is touched so that an error leaves it unchanged.
     if (nrows > 0 && ncols > 0){
 
-        status = dnok_matmul_fits(oarr_nact(arr2), 0, btop, nrows, ninner, ncols);
+        status = dnok_matmul_fits(oarr_nact(B), 0, btop, nrows, ninner, ncols);
 
         if (status != DN_OK){
             return status;
@@ -2029,7 +3374,7 @@ int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelp
     // Scratch of one A_i x [order-q blocks of B] product, q >= 1 (identity products need none).
     for (q = 1; q <= btop && atop > 0; q++){
 
-        ndir_t Nq = sshelp_ndir_order(oarr_nact(arr2), q);
+        ndir_t Nq = sshelp_ndir_order(oarr_nact(B), q);
 
         if (Nq > maxNq){
             maxNq = Nq;
@@ -2053,8 +3398,8 @@ int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelp
 
     }
 
-    status = dnoa_out_begin2(&out, res, dnoa_aliases(res, arr1) || dnoa_aliases(res, arr2), k, trc,
-                             nrows, ncols);
+    status = dnoa_out_begin2_l(&out, res, dnoa_aliases(res, arr1) || dnoa_aliases(res, arr2), k, trc,
+                               r_rows, r_cols, both_c ? ND_LAYOUT_C : ND_LAYOUT_F);
 
     if (status != DN_OK){
 
@@ -2066,9 +3411,10 @@ int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelp
     if (out.n > 0){
 
         memset(out.p_r, 0, out.n * sizeof(coeff_t));
-        status = dnok_matmul_acc(oarr_data(arr1), oarr_bstride(arr1), oarr_nact(arr1), 0, atop,
-                                 oarr_data(arr2), oarr_bstride(arr2), oarr_nact(arr2), 0, btop, k, trc,
-                                 nrows, ninner, ncols, 1.0, out.p_r, (int64_t)(nrows * ncols), work, dhl);
+        status = dnok_matmul_acc(oarr_data(A), oarr_bstride(A), oarr_nact(A), 0, atop,
+                                 oarr_data(B), oarr_bstride(B), oarr_nact(B), 0, btop,
+                                 out.res_k, trc, nrows, ninner, ncols, 1.0, out.p_r,
+                                 (int64_t)(nrows * ncols), work, dhl);
 
     }
 
@@ -2092,41 +3438,80 @@ int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelp
 // *******************************************************************************************************
 int oarr_transpose_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN1(arr1, res, oarr_transpose_to(c_.in[0], c_.res, dhl));
-
-    bases_t k = oarr_nact(arr1);
-    ord_t trc = oarr_trc_order(arr1), act = oarr_act_order(arr1);
-    uint64_t nrows = oarr_nrows(arr1), ncols = oarr_ncols(arr1), size = oarr_size(arr1), r, c;
+    int32_t L = DNOB_LAYOUT_NONE;
+    bases_t k;
+    ord_t trc, act;
+    uint64_t nrows, ncols, er, ec, size, r, c;
     size_t b, nblocks;
     dnoa_out_t out;
     int status;
 
     (void)dhl;
 
+    if (arr1 != NULL && res != NULL && dnob_is_matrix(arr1)){
+
+        L = dnob_compact_layout(arr1);
+
+        if (L == ND_LAYOUT_C && dnob_res_direct(res)
+            && (!oarr_owns(res) || oarr_ndim(res) != 2
+                || oarr_shape(res, 0) != oarr_shape(arr1, 1)
+                || oarr_shape(res, 1) != oarr_shape(arr1, 0)
+                || dnob_block_layout_ok(res, ND_LAYOUT_C))){
+            /* Keep C layout without packing. */
+        } else {
+            L = DNOB_LAYOUT_NONE;
+        }
+
+    }
+
+    if (L == DNOB_LAYOUT_NONE){
+        DNOB_IN1(arr1, res, oarr_transpose_to(c_.in[0], c_.res, dhl));
+        L = ND_LAYOUT_F;
+    }
+
+    k     = oarr_nact(arr1);
+    trc   = oarr_trc_order(arr1);
+    act   = oarr_act_order(arr1);
+    nrows = oarr_nrows(arr1);
+    ncols = oarr_ncols(arr1);
+    size  = oarr_size(arr1);
+
     if (!dnob_is_matrix(arr1)){
         return DN_ERR_SIZE;
     }
 
-    status = dnoa_out_begin2(&out, res, dnoa_aliases(res, arr1), k, trc, ncols, nrows);
+    status = dnoa_out_begin2_l(&out, res, dnoa_aliases(res, arr1), k, trc, ncols, nrows, L);
 
     if (status != DN_OK){
         return status;
     }
 
-    nblocks = (size > 0) ? out.n / size : 0;
+    nblocks = dnob_nblocks(k, trc);
+    er      = (L == ND_LAYOUT_C) ? ncols : nrows;
+    ec      = (L == ND_LAYOUT_C) ? nrows : ncols;
 
-    for (b = 0; b < nblocks; b++){
+    if (size > 0){
 
-        const coeff_t* src = oarr_data(arr1) + b * size;
-        coeff_t* dst = out.p_r + b * size;
+        if (out.res_k != k || out.res_trc != trc){
+            memset(out.p_r, 0, out.n * sizeof(coeff_t));
+        }
 
-        for (c = 0; c < ncols; c++){
+        for (b = 0; b < nblocks; b++){
 
-            for (r = 0; r < nrows; r++){
-                dst[c + r * ncols] = src[r + c * nrows];
+            const coeff_t* src = oarr_data(arr1) + b * size;
+            coeff_t* dst = out.p_r + b * size;
+
+            for (c = 0; c < ec; c++){
+
+                for (r = 0; r < er; r++){
+                    dst[c + r * ec] = src[r + c * er];
+                }
+
             }
 
         }
+
+        dnob_expand_inplace(out.p_r, k, trc, out.res_k, out.res_trc, size);
 
     }
 

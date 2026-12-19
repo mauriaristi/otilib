@@ -137,8 +137,49 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   aliases of `OTI_ERR_*`.
 - `src/c/real_ndarray.c` and `src/c/core/exec.c` are compiled with `-ffp-contract=off` and
   `-fno-wrapv`.
-- ndarray arrays with at most 4096 data bytes take one allocation (control block and 64-byte-aligned
-  data); a dense array's `oti_meta_t` lives in its buffer.
+- ndarray arrays with at most 65536 data bytes (64 KiB, `NDB_INLINE_MAX`, raised from 4096 in
+  Phase U) take one allocation (control block and 64-byte-aligned data); a dense or semi-sparse
+  array's `oti_meta_t` lives in its buffer.
+- **Phase U — dense / semi-sparse unification:**
+  - `oarrss_t` is now `typedef oarr_t oarrss_t;` (and `oarrss_lu_t` is `typedef oarr_lu_t
+    oarrss_lu_t;`), carrying `OTI_META_BASES` / `OTI_META_EMBEDDED` in the buffer's extra zone, with
+    `oarrss_init_empty()` and 18 inline `oarrss_*` accessors. Real-only semi-sparse arrays
+    (`cap_bases == 0`) skip label allocation in `oti_meta_init` / `oti_meta_create` /
+    `oti_meta_relayout`.
+  - Unified SoA block kernels (`include/oti/dense/soa/kernels.h`, `src/c/dense/soa/kernels.c`) run
+    with a runtime active-set policy (`OTI_META_DENSE` vs. `OTI_META_BASES`) and local-to-union basis
+    remap tables (`oti_basis_map_t`) in the workspace, so semi-sparse operations with disjoint or
+    nested bases never expand operand coefficient buffers.
+  - Shared compact C-order and F-order dense/semi-sparse operands run in place with zero packing
+    (`dnob_compact_layout`, `B^T @ A^T` for `C @ C` matrix products); a single `nd_iter`-based
+    strided SoA driver replaces `dnoa_axpby_views` and per-operation special cases.
+  - C `_to` functions and Python `out=` paths in `pyoti.dense` and `pyoti.semisparse` write directly
+    in place, preserving `out`'s buffer pointer, capacity, compact layout, and `(bases, order)`
+    reservations; `oarrss_lu_solve` solves directly into non-aliased F-compact `x` using a stack
+    union buffer, and `oarrss_inv_to` builds the identity in place without allocating `oarrss_eye`.
+  - `pyoti.dense` and `pyoti.semisparse` release the GIL (`with nogil:`) around all non-O(1) C calls
+    (`nogil` declared on all `dense*.pxi` and `semisparse*.pxi` `cdef extern` blocks).
+  - `@cython.freelist(32)` added on `oarrss`, `arrss`, `_ssfe` (semi-sparse), and moved onto `_dnfe`
+    (dense Gauss base class, eliminating the two Cython subclass freelist warnings).
+  - All 42 `#pragma omp` directives in `src/c/semisparse/array/array.c` and the one in
+    `src/c/semisparse/soa/algebra.c` moved to `oti_parallel_for` / `oti_serial_for` with fixed
+    logical chunks (`0` `#pragma omp` remain under `src/c/semisparse/`).
+  - All 15 `exit()` sites under `src/c/semisparse/` replaced with status returns (`0` `exit()` code
+    matches and `0` `ssoti_out_of_memory` calls remain): 164 mutating/allocating `void` signatures
+    now return `int` (`OTI_OK` or negative `OTI_ERR_*`), plus `ssoti_e_to` and `ssoti_to_soti_to`
+    companions; value-returning creators keep their return types and return empty/`NaN` on failure.
+  - Dense C NULL convention documented in `include/oti/dense/scalar/base.h`: pointer arguments must
+    not be NULL unless explicitly documented as nullable; debug builds (`OTI_ND_DEBUG`) assert non-NULL
+    at public entry points (`DN_ASSERT_NN`). `oarr_memory_size(NULL)` returns `0` and all six dense
+    `*_free(NULL)` functions are safe no-ops.
+  - `oarr_det_nd_to` is now atomic (leaves `res` untouched if any matrix in the stack is singular);
+    `oarr_reshape_root` returns `OTI_ERR_BUSY` before `OTI_ERR_LAYOUT` when changing shape on a
+    shared/exported root; `oarr_reserve` rejects shrinking `cap` on read-only roots with
+    `OTI_ERR_READONLY`; `arrss_zeros`/`arrss_resize` and `ssoti_create_r` enforce `_MAXORDER_OTI`.
+  - Settled contracts (2026-12-19, `PLAN-ndarray-contracts.md` 11.2 and 11.12): Rule C2 (code
+    change deferred) specifies never creating a Gauss array without explicit `nip=`, first-axis
+    `(nip, nrows, ncols)` layout when `nip=` is given, and `ValueError` on mismatched `nip=` or 3-D
+    input in 2-D-only modules; `'OTI'` v2 bytes `32–39` stay reserved-zero with strict rejection.
 - `A.set(rhs)` is `A[...] = rhs` in every algebra (NumPy broadcasting; sparse was strict).
 - `out=` returns the `out` it was given (1.x returned `None`), also when `out` has extra leading axes
   of extent 1.

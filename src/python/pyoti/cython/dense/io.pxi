@@ -344,6 +344,10 @@ def save(arr, filename):
     """
 
     cdef bytes path = _io_path(filename)
+    cdef const char *c_path
+    cdef otinum s_arr
+    cdef omat o_arr
+    cdef arro a_arr
     cdef int status
 
     if not isinstance(arr, (otinum, omat, arro)):
@@ -353,18 +357,37 @@ def save(arr, filename):
     # end if
 
     _io_check_write(filename)
+    c_path = path
 
     if isinstance(arr, otinum):
 
-        status = oti_save(path, &(<otinum> arr).num)
+        s_arr = arr
+
+        with nogil:
+
+            status = oti_save(c_path, &s_arr.num)
+
+        # end with
 
     elif isinstance(arr, omat):
 
-        status = oarr_save(path, &(<omat> arr).arr)
+        o_arr = arr
+
+        with nogil:
+
+            status = oarr_save(c_path, &o_arr.arr)
+
+        # end with
 
     else:
 
-        status = arro_save(path, &(<arro> arr).arr)
+        a_arr = arr
+
+        with nogil:
+
+            status = arro_save(c_path, &a_arr.arr)
+
+        # end with
 
     # end if
 
@@ -418,6 +441,7 @@ def read(filename):
     """
 
     cdef bytes path = _io_path(filename)
+    cdef const char *c_path
     cdef dnio_info_t info
     cdef otinum_t num = oti_init()
     cdef arro_t aos = arro_init()
@@ -425,7 +449,13 @@ def read(filename):
     cdef int status
 
     _io_check_read(filename)
-    status = dnio_peek(path, &info)
+    c_path = path
+
+    with nogil:
+
+        status = dnio_peek(c_path, &info)
+
+    # end with
 
     if status != DNIO_OK:
 
@@ -435,7 +465,11 @@ def read(filename):
 
     if info.type == DNIO_TYPE_SCALAR:
 
-        status = oti_read(path, &num)
+        with nogil:
+
+            status = oti_read(c_path, &num)
+
+        # end with
 
         if status != DNIO_OK:
 
@@ -450,7 +484,11 @@ def read(filename):
 
     if info.type == DNIO_TYPE_AOS:
 
-        status = arro_read(path, &aos)
+        with nogil:
+
+            status = arro_read(c_path, &aos)
+
+        # end with
 
         if status != DNIO_OK:
 
@@ -464,7 +502,12 @@ def read(filename):
     # end if
 
     soa = omat.__new__(omat)
-    status = oarr_read(path, &soa.arr)
+
+    with nogil:
+
+        status = oarr_read(c_path, &soa.arr)
+
+    # end with
 
     if status != DNIO_OK:
 

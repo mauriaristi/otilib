@@ -74,6 +74,13 @@ static int dngs_store(feoarr_t* tmp, feoarr_t* res){
         status = dnob_same_shape(&tmp->arr, &res->arr) ? oarr_assign_to(&tmp->arr, &res->arr)
                                                         : OTI_ERR_BUSY;
 
+    } else if (oarr_owns(&res->arr) && dnob_same_shape(&tmp->arr, &res->arr)
+               && oarr_nact(&res->arr) >= oarr_nact(&tmp->arr)
+               && oarr_trc_order(&res->arr) >= oarr_trc_order(&tmp->arr)
+               && dnob_compact_layout(&res->arr) != DNOB_LAYOUT_NONE){
+
+        status = oarr_assign_to(&tmp->arr, &res->arr);
+
     } else {
 
         dngs_move(tmp, res);
@@ -219,14 +226,15 @@ static int dngs_block_cols(uint64_t nrows, uint64_t ncols, uint64_t i0, uint64_t
 static int dngs_gather_cols(const oarr_t* a, const uint64_t* cols, uint64_t n, oarr_t* res){
 
     uint64_t nip = oarr_nrows(a), nb = dngs_nblocks(a), d, c, cs;
+    bases_t k = oarr_nact(a), rk = k;
+    ord_t trc = oarr_trc_order(a), rtrc = trc;
+    dnob_shape_t S = dnob_shape2(nip, n);
     size_t nreal;
-    int status = dnob_result_shape(res, oarr_nact(a), nip, n, oarr_trc_order(a), &nreal);
+    int status = dnob_out_shape_s(res, k, &S, trc, &rk, &rtrc, &nreal);
 
     if (status != DN_OK){
         return status;
     }
-
-    oarr_set_act_order(res, oarr_act_order(a));
 
     for (d = 0; d < nb; d++){
 
@@ -240,6 +248,9 @@ static int dngs_gather_cols(const oarr_t* a, const uint64_t* cols, uint64_t n, o
         }
 
     }
+
+    dnob_expand_inplace(oarr_data(res), k, trc, rk, rtrc, oarr_size(res));
+    oarr_set_act_order(res, oarr_act_order(a));
 
     return DN_OK;
 
@@ -391,6 +402,7 @@ void fearr_move(feoarr_t* src, feoarr_t* res){
 // *******************************************************************************************************
 int fearr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, uint64_t nip, ord_t trc_order,
                    feoarr_t* res){
+    DN_ASSERT_NN(res);
 
     uint64_t m;
     ndir_t nimag;
@@ -432,6 +444,10 @@ int fearr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, uint64_t nip, o
 // *******************************************************************************************************
 void fearr_free(feoarr_t* fe){
 
+    if (fe == NULL){
+        return;
+    }
+
     oarr_free(&fe->arr);
     fearr_init_empty(fe);
 
@@ -441,6 +457,7 @@ void fearr_free(feoarr_t* fe){
 
 // *******************************************************************************************************
 int fearr_copy_to(const feoarr_t* fe, feoarr_t* res){
+    DN_ASSERT_NN(fe); DN_ASSERT_NN(res);
 
     if (fe == res){
         return DN_OK;
@@ -455,6 +472,7 @@ int fearr_copy_to(const feoarr_t* fe, feoarr_t* res){
 
 // *******************************************************************************************************
 int fearr_grow(bases_t nact, ord_t trc_order, feoarr_t* fe){
+    DN_ASSERT_NN(fe);
 
     // A read-only array is not grown (a request its layout already satisfies changes nothing).
     if (!(fe->arr.blocks.flags & ND_WRITEABLE)
@@ -470,6 +488,7 @@ int fearr_grow(bases_t nact, ord_t trc_order, feoarr_t* fe){
 
 // *******************************************************************************************************
 int fearr_set_shape(uint64_t nrows, uint64_t ncols, uint64_t nip, feoarr_t* fe){
+    DN_ASSERT_NN(fe);
 
     uint64_t m;
 
@@ -477,6 +496,11 @@ int fearr_set_shape(uint64_t nrows, uint64_t ncols, uint64_t nip, feoarr_t* fe){
         || dngs_check((uint64_t)fe->arr.blocks.shape[0], nrows, ncols, nip) != DN_OK
         || oarr_nrows(&fe->arr) != nip || oarr_ncols(&fe->arr) != m){
         return DN_ERR_SIZE;
+    }
+
+    if ((nrows != fearr_nrows(fe) || ncols != fearr_ncols(fe) || nip != fearr_nip(fe))
+        && oarr_is_shared(&fe->arr)){
+        return OTI_ERR_BUSY;
     }
 
     dngs_label(fe, nrows, ncols, nip);
@@ -493,6 +517,7 @@ int fearr_set_shape(uint64_t nrows, uint64_t ncols, uint64_t nip, feoarr_t* fe){
 
 // *******************************************************************************************************
 int fearr_get_ip_to(uint64_t ip, const feoarr_t* fe, oarr_t* res){
+    DN_ASSERT_NN(fe); DN_ASSERT_NN(res);
 
     DNOB_IN1(NULL, res, fearr_get_ip_to(ip, fe, c_.res));
 
@@ -539,6 +564,7 @@ int fearr_get_ip_to(uint64_t ip, const feoarr_t* fe, oarr_t* res){
 
 // *******************************************************************************************************
 int fearr_set_ip(const oarr_t* val, uint64_t ip, feoarr_t* fe){
+    DN_ASSERT_NN(val); DN_ASSERT_NN(fe);
 
     DNOB_IN1(val, NULL, fearr_set_ip(c_.in[0], ip, fe));
 
@@ -590,6 +616,7 @@ int fearr_set_ip(const oarr_t* val, uint64_t ip, feoarr_t* fe){
 // *******************************************************************************************************
 int fearr_get_slice_to(const feoarr_t* fe, uint64_t i0, uint64_t ni, int64_t istep,
                        uint64_t j0, uint64_t nj, int64_t jstep, feoarr_t* res){
+    DN_ASSERT_NN(fe); DN_ASSERT_NN(res);
 
     uint64_t* cols;
     feoarr_t tmp;
@@ -635,6 +662,7 @@ int fearr_get_slice_to(const feoarr_t* fe, uint64_t i0, uint64_t ni, int64_t ist
 // *******************************************************************************************************
 int fearr_set_slice(const feoarr_t* val, uint64_t i0, uint64_t ni, int64_t istep, uint64_t j0,
                     uint64_t nj, int64_t jstep, feoarr_t* fe){
+    DN_ASSERT_NN(val); DN_ASSERT_NN(fe);
 
     uint64_t n, c;
     uint64_t *dst_cols, *src_cols = NULL;
@@ -696,6 +724,7 @@ int fearr_set_slice(const feoarr_t* val, uint64_t i0, uint64_t ni, int64_t istep
 // *******************************************************************************************************
 int fearr_set_ijk_o(const otinum_t* num, uint64_t i, uint64_t j, uint64_t ip,
                     feoarr_t* fe){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(fe);
 
     if (i >= fearr_nrows(fe) || j >= fearr_ncols(fe) || ip >= fearr_nip(fe)){
         return DN_ERR_INDEX;
@@ -709,6 +738,7 @@ int fearr_set_ijk_o(const otinum_t* num, uint64_t i, uint64_t j, uint64_t ip,
 
 // *******************************************************************************************************
 int fearr_set_ijk_r(coeff_t val, uint64_t i, uint64_t j, uint64_t ip, feoarr_t* fe){
+    DN_ASSERT_NN(fe);
 
     if (i >= fearr_nrows(fe) || j >= fearr_ncols(fe) || ip >= fearr_nip(fe)){
         return DN_ERR_INDEX;
@@ -726,6 +756,7 @@ int fearr_set_ijk_r(coeff_t val, uint64_t i, uint64_t j, uint64_t ip, feoarr_t* 
 
 // *******************************************************************************************************
 int fearr_from_oarr_to(const oarr_t* arr, uint64_t nip, feoarr_t* res){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(res);
 
     DNOB_IN1(arr, NULL, fearr_from_oarr_to(c_.in[0], nip, res));
 
@@ -735,18 +766,19 @@ int fearr_from_oarr_to(const oarr_t* arr, uint64_t nip, feoarr_t* res){
     feoarr_t* out = (arr == &res->arr || !dngs_res_direct(res)) ? &tmp : res;
     const coeff_t* S;
     coeff_t* D;
+    bases_t k = oarr_nact(arr), rk = k;
+    ord_t trc = oarr_trc_order(arr), rtrc = trc;
+    dnob_shape_t Ssh = dnob_shape2(nip, m);
     size_t nreal;
     int status = dngs_check(nb, oarr_nrows(arr), oarr_ncols(arr), nip);
 
     if (status == DN_OK){
-        status = dnob_result_shape(&out->arr, oarr_nact(arr), nip, m, oarr_trc_order(arr), &nreal);
+        status = dnob_out_shape_s(&out->arr, k, &Ssh, trc, &rk, &rtrc, &nreal);
     }
 
     if (status != DN_OK){
         return status;
     }
-
-    oarr_set_act_order(&out->arr, oarr_act_order(arr));
 
     for (d = 0; d < nb; d++){
 
@@ -763,6 +795,9 @@ int fearr_from_oarr_to(const oarr_t* arr, uint64_t nip, feoarr_t* res){
 
     }
 
+    dnob_expand_inplace(oarr_data(&out->arr), k, trc, rk, rtrc, oarr_size(&out->arr));
+    oarr_set_act_order(&out->arr, oarr_act_order(arr));
+
     dngs_label(out, oarr_nrows(arr), oarr_ncols(arr), nip);
 
     return (out == &tmp) ? dngs_store(&tmp, res) : DN_OK;
@@ -773,6 +808,7 @@ int fearr_from_oarr_to(const oarr_t* arr, uint64_t nip, feoarr_t* res){
 
 // *******************************************************************************************************
 int fearr_bcast_to(const feoarr_t* num, uint64_t nrows, uint64_t ncols, feoarr_t* res){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     uint64_t n;
     feoarr_t tmp;
@@ -818,6 +854,7 @@ int fearr_bcast_to(const feoarr_t* num, uint64_t nrows, uint64_t ncols, feoarr_t
 
 // *******************************************************************************************************
 int fearr_transpose_to(const feoarr_t* fe, feoarr_t* res){
+    DN_ASSERT_NN(fe); DN_ASSERT_NN(res);
 
     uint64_t n = fearr_nrows(fe), m = fearr_ncols(fe), r, c, nm;
     uint64_t* cols;
@@ -909,6 +946,9 @@ int fearr_matmul_FF_to(const feoarr_t* a, const feoarr_t* b, feoarr_t* res, dhel
     feoarr_t tmp;
     fearr_init_empty(&tmp);
     feoarr_t* out = (res == a || res == b || !dngs_res_direct(res)) ? &tmp : res;
+    bases_t rk = k;
+    ord_t rtrc = trc;
+    dnob_shape_t Ssh;
     dnok_pairsrc_t src;
     size_t nreal;
     int status;
@@ -921,7 +961,8 @@ int fearr_matmul_FF_to(const feoarr_t* a, const feoarr_t* b, feoarr_t* res, dhel
         return DN_ERR_MEMORY;
     }
 
-    status = dnob_result_shape(&out->arr, k, nip, nm, trc, &nreal);
+    Ssh    = dnob_shape2(nip, nm);
+    status = dnob_out_shape_s(&out->arr, k, &Ssh, trc, &rk, &rtrc, &nreal);
 
     if (status != DN_OK){
         return status;
@@ -942,7 +983,7 @@ int fearr_matmul_FF_to(const feoarr_t* a, const feoarr_t* b, feoarr_t* res, dhel
         for (pq = 0; pq <= btop && p + pq <= trc; pq++){
 
             bq  = oarr_block_index(kb, pq, 0);
-            bpq = oarr_block_index(k, (ord_t)(p + pq), 0);
+            bpq = oarr_block_index(rk, (ord_t)(p + pq), 0);
             Nq  = sshelp_ndir_order(kb, pq);
             src = dnok_pairsrc_init(k, p, pq, dhl);
 
@@ -1191,6 +1232,7 @@ int fearr_dot_product_FF_to(const feoarr_t* a, const feoarr_t* b, feoarr_t* res,
 
 // *******************************************************************************************************
 int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(val); DN_ASSERT_NN(w); DN_ASSERT_NN(res);
 
     DNOB_IN1(NULL, res, fearr_integrate_to(val, w, c_.res, dhl));
 
@@ -1207,8 +1249,22 @@ int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhel
     // matrix (views).
     status = oarr_view_matrix(&w->arr, 1, fearr_nip(w), &wv);
 
+    int relabeled = 0;
+
     if (status == DN_OK){
         status = oarr_view_matrix(&val->arr, fearr_nip(val), oarr_ncols(&val->arr), &vv);
+    }
+
+    // Temporarily view a matching sole root as 1 x (nrows * ncols) so oarr_matmul_OO_to preserves
+    // its buffer, capacity and any reservation.
+    if (status == DN_OK && oarr_owns(res) && dnob_res_direct(res)
+        && oarr_ndim(res) == 2 && oarr_nrows(res) == fearr_nrows(val)
+        && oarr_ncols(res) == fearr_ncols(val)
+        && dnob_block_layout_ok(res, ND_LAYOUT_F)){
+
+        dnob_reshape2(res, 1, oarr_ncols(&val->arr));
+        relabeled = 1;
+
     }
 
     if (status == DN_OK){
@@ -1216,7 +1272,13 @@ int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhel
     }
 
     if (status != DN_OK){
+
+        if (relabeled){
+            dnob_reshape2(res, fearr_nrows(val), fearr_ncols(val));
+        }
+
         return status;
+
     }
 
     // The 1 x (nrows*ncols) row is the column-major nrows x ncols matrix.
@@ -1435,6 +1497,7 @@ static void dngs_stack(const feoarr_t* fe, oarr_t* v){
 
 // *******************************************************************************************************
 int fearr_det_ex_to(const feoarr_t* fe, int32_t singular, feoarr_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(fe); DN_ASSERT_NN(res);
 
     uint64_t n = fearr_nrows(fe), ip;
     feoarr_t out;
@@ -1495,6 +1558,7 @@ int fearr_det_ex_to(const feoarr_t* fe, int32_t singular, feoarr_t* res, dhelpl_
 
 // *******************************************************************************************************
 int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(fe); DN_ASSERT_NN(res);
 
     return fearr_det_ex_to(fe, OARR_DET_ERROR, res, dhl);
 
@@ -1504,6 +1568,7 @@ int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int fearr_inv_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(fe); DN_ASSERT_NN(res);
 
     uint64_t n = fearr_nrows(fe);
     feoarr_t out;
@@ -1546,6 +1611,7 @@ int fearr_inv_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int fearr_solve_to(const feoarr_t* K, const feoarr_t* b, feoarr_t* x, dhelpl_t dhl){
+    DN_ASSERT_NN(K); DN_ASSERT_NN(b); DN_ASSERT_NN(x);
 
     uint64_t n = fearr_nrows(K), m = fearr_ncols(b), nip = fearr_nip(K);
     feoarr_t out;

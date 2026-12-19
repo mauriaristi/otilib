@@ -31,16 +31,18 @@ cdef oarrss _fe_take_rows(oarrss src, object rows, int64_t ncols=-1):
     """
 
     cdef np.ndarray[np.int64_t, ndim=1] idx = np.asarray(rows, dtype=np.int64).ravel()
-    cdef uint64_t nr = idx.shape[0], m = src.arr.ncols, n = src.arr.nrows
-    cdef uint64_t nb = 1 + sshelp_ndir_total(src.arr.nbases, src.arr.trc_order)
-    cdef oarrss_t res = oarrss_zeros(src.arr.p_bases, src.arr.nbases, nr, m, src.arr.trc_order)
+    cdef uint64_t nr = idx.shape[0], m = oarrss_ncols(&src.arr), n = oarrss_nrows(&src.arr)
+    cdef uint64_t nb = 1 + sshelp_ndir_total(oarrss_nbases(&src.arr), oarrss_trc_order(&src.arr))
+    cdef oarrss_t res = oarrss_zeros(oarrss_bases(&src.arr), oarrss_nbases(&src.arr), nr, m,
+                                     oarrss_trc_order(&src.arr))
     cdef uint64_t d, c, i, r
 
     if ncols >= 0 and <uint64_t>ncols < m:
 
         oarrss_free(&res)
         m = ncols
-        res = oarrss_zeros(src.arr.p_bases, src.arr.nbases, nr, m, src.arr.trc_order)
+        res = oarrss_zeros(oarrss_bases(&src.arr), oarrss_nbases(&src.arr), nr, m,
+                           oarrss_trc_order(&src.arr))
 
     # end if
 
@@ -55,22 +57,32 @@ cdef oarrss _fe_take_rows(oarrss src, object rows, int64_t ncols=-1):
 
     # end for
 
-    for d in range(nb):
+    cdef int64_t *idx_ptr = <int64_t *>idx.data
+    cdef coeff_t *dst_d = oarrss_data(&res)
+    cdef const coeff_t *src_d = oarrss_data(&src.arr)
+    cdef uint64_t dst_sz = oarrss_size(&res)
+    cdef uint64_t src_sz = oarrss_size(&src.arr)
 
-        for c in range(m):
+    with nogil:
 
-            for i in range(nr):
+        for d in range(nb):
 
-                r = idx[i]
-                res.p_data[d * res.size + i + c * nr] = src.arr.p_data[d * src.arr.size + r + c * n]
+            for c in range(m):
+
+                for i in range(nr):
+
+                    r = idx_ptr[i]
+                    dst_d[d * dst_sz + i + c * nr] = src_d[d * src_sz + r + c * n]
+
+                # end for
 
             # end for
 
         # end for
 
-    # end for
+    # end with
 
-    res.act_order = src.arr.act_order
+    oarrss_set_act_order(&res, oarrss_act_order(&src.arr))
 
     return oarrss.wrap(res)
 

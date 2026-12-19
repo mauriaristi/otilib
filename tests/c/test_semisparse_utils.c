@@ -207,7 +207,7 @@ static void compare_array(const oarrss_t* a, arrso_t* b, double tol, const char*
     char name[256];
     uint64_t bad = 0, i, j;
 
-    if (a->nrows != b->nrows || a->ncols != b->ncols){
+    if (oarrss_nrows(a) != b->nrows || oarrss_ncols(a) != b->ncols){
 
         snprintf(name, sizeof(name), "%s (shape)", ctx);
         check(0, name);
@@ -215,9 +215,9 @@ static void compare_array(const oarrss_t* a, arrso_t* b, double tol, const char*
 
     }
 
-    for (i = 0; i < a->nrows; i++){
+    for (i = 0; i < oarrss_nrows(a); i++){
 
-        for (j = 0; j < a->ncols; j++){
+        for (j = 0; j < oarrss_ncols(a); j++){
 
             ssotinum_t item = oarrss_get_item(i, j, a);
 
@@ -804,8 +804,8 @@ static void test_soa_rom_eval_and_layouts(dhelpl_t dhl){
         gdel[u] = rng_range(-0.3, 0.3);
     }
 
-    for (u = 0; u < S.nbases; u++){
-        loc[u] = gdel[S.p_bases[u] - 1];
+    for (u = 0; u < oarrss_nbases(&S); u++){
+        loc[u] = gdel[oarrss_bases(&S)[u] - 1];
     }
 
     ref = arrso_taylor_integrate(gdel, &A, dhl);
@@ -814,14 +814,15 @@ static void test_soa_rom_eval_and_layouts(dhelpl_t dhl){
     for (i = 0; i < 2; i++){
 
         for (j = 0; j < 3; j++){
-            bad += !approx_equal(R.p_data[i + j * 2], ref.p_data[j + i * 3].re, 1e-14);
+            bad += !approx_equal(oarrss_data(&R)[i + j * 2], ref.p_data[j + i * 3].re, 1e-14);
         }
 
     }
 
-    check(bad == 0 && R.nbases == 0 && R.trc_order == 0, "soa rom_eval vs arrso_taylor_integrate");
+    check(bad == 0 && oarrss_nbases(&R) == 0 && oarrss_trc_order(&R) == 0,
+          "soa rom_eval vs arrso_taylor_integrate");
     oarrss_rom_eval_to(&S, loc, &S);
-    check(S.nbases == 0 && approx_equal(S.p_data[1], ref.p_data[3].re, 1e-14),
+    check(oarrss_nbases(&S) == 0 && approx_equal(oarrss_data(&S)[1], ref.p_data[3].re, 1e-14),
         "soa rom_eval aliased");
     arrso_free(&ref);
     oarrss_free(&S);
@@ -832,7 +833,7 @@ static void test_soa_rom_eval_and_layouts(dhelpl_t dhl){
 
     {
         ndir_t ntot = (ndir_t)dhelp_ndirTotal(6, 3);
-        coeff_t* out = (coeff_t*)malloc(ntot * S.size * sizeof(coeff_t));
+        coeff_t* out = (coeff_t*)malloc(ntot * oarrss_size(&S) * sizeof(coeff_t));
         coeff_t* col = (coeff_t*)malloc(ntot * sizeof(coeff_t));
         int derivs;
 
@@ -878,7 +879,7 @@ static void test_soa_rom_eval_and_layouts(dhelpl_t dhl){
 
             bases_t mb = (p == 0) ? 0 : oarrss_order_max_base(p, &S);
             ndir_t width = (p == 0) ? 1 : sshelp_ndir_order(mb, p);
-            coeff_t* buf = (coeff_t*)malloc(S.size * width * sizeof(coeff_t));
+            coeff_t* buf = (coeff_t*)malloc(oarrss_size(&S) * width * sizeof(coeff_t));
             arrso_t part = arrso_get_order_im(p, &A, dhl);
             oarrss_t fresh = oarrss_zeros(NULL, 0, 2, 3, 0);
             char ctx[160];

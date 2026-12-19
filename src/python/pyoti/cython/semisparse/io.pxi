@@ -129,28 +129,43 @@ def save(arr, filename):
     """
 
     cdef bytes path = _io_path(filename)
+    cdef const char *c_path = path
     cdef int status
     cdef uint64_t shape[2]
+    cdef uint64_t ndim_val
     cdef tuple logical
 
     if isinstance(arr, ssotinum):
 
-        status = ssoti_save(path, &(<ssotinum> arr).num)
+        with nogil:
+
+            status = ssoti_save(c_path, &(<ssotinum> arr).num)
+
+        # end with
 
     elif isinstance(arr, (oarrss, arrss)):
 
         # Version 2 records the logical shape, so 0-D and 1-D arrays round-trip (11.12).
         logical = arr.shape
+        ndim_val = <uint64_t>len(logical)
         shape[0] = logical[0] if len(logical) > 0 else 0
         shape[1] = logical[1] if len(logical) > 1 else 0
 
         if isinstance(arr, oarrss):
 
-            status = oarrss_save_shape(path, &(<oarrss> arr).arr, len(logical), shape)
+            with nogil:
+
+                status = oarrss_save_shape(c_path, &(<oarrss> arr).arr, ndim_val, shape)
+
+            # end with
 
         else:
 
-            status = arrss_save_shape(path, &(<arrss> arr).arr, len(logical), shape)
+            with nogil:
+
+                status = arrss_save_shape(c_path, &(<arrss> arr).arr, ndim_val, shape)
+
+            # end with
 
         # end if
 
@@ -205,6 +220,7 @@ def read(filename):
     """
 
     cdef bytes path = _io_path(filename)
+    cdef const char *c_path = path
     cdef ssio_info_t info
     cdef ssotinum_t num
     cdef arrss_t aos
@@ -223,7 +239,11 @@ def read(filename):
 
     # end if
 
-    status = ssio_peek(path, &info)
+    with nogil:
+
+        status = ssio_peek(c_path, &info)
+
+    # end with
 
     if status != SSIO_OK:
 
@@ -233,7 +253,11 @@ def read(filename):
 
     if info.type == SSIO_TYPE_SCALAR:
 
-        status = ssoti_read(path, &num)
+        with nogil:
+
+            status = ssoti_read(c_path, &num)
+
+        # end with
 
         if status != SSIO_OK:
 
@@ -255,7 +279,11 @@ def read(filename):
 
     if info.type == SSIO_TYPE_AOS:
 
-        status = arrss_read(path, &aos)
+        with nogil:
+
+            status = arrss_read(c_path, &aos)
+
+        # end with
 
         if status != SSIO_OK:
 
@@ -267,7 +295,11 @@ def read(filename):
 
     # end if
 
-    status = oarrss_read(path, &soa)
+    with nogil:
+
+        status = oarrss_read(c_path, &soa)
+
+    # end with
 
     if status != SSIO_OK:
 

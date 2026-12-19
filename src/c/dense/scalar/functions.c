@@ -7,6 +7,7 @@
 
 // *******************************************************************************************************
 otinum_t oti_feval(const coeff_t* derivs, const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(derivs); DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -18,6 +19,7 @@ otinum_t oti_feval(const coeff_t* derivs, const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_feval_to(const coeff_t* derivs, const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(derivs); DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     bases_t k = num->nact;
     ord_t trc = num->trc_order, act = num->act_order, i, lo, hi;
@@ -132,6 +134,7 @@ int oti_feval_to(const coeff_t* derivs, const otinum_t* num, otinum_t* res, dhel
 
 // *******************************************************************************************************
 otinum_t oti_exp(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -143,6 +146,7 @@ otinum_t oti_exp(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_exp_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -161,6 +165,7 @@ int oti_exp_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_log(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -172,6 +177,7 @@ otinum_t oti_log(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_log_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -190,6 +196,7 @@ int oti_log_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_log10(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -201,6 +208,7 @@ otinum_t oti_log10(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_log10_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -219,6 +227,7 @@ int oti_log10_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_sqrt(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -230,6 +239,7 @@ otinum_t oti_sqrt(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_sqrt_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -248,6 +258,7 @@ int oti_sqrt_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_cbrt(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -259,6 +270,7 @@ otinum_t oti_cbrt(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_cbrt_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     return oti_pow_to(num, 1.0 / 3.0, res, dhl);
 
@@ -268,6 +280,7 @@ int oti_cbrt_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_sin(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -279,6 +292,7 @@ otinum_t oti_sin(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_sin_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -297,6 +311,7 @@ int oti_sin_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_cos(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -308,6 +323,7 @@ otinum_t oti_cos(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_cos_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -326,6 +342,7 @@ int oti_cos_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_tan(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -337,6 +354,7 @@ otinum_t oti_tan(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_tan_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -355,6 +373,7 @@ int oti_tan_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_asin(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -366,6 +385,7 @@ otinum_t oti_asin(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_asin_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -384,6 +404,7 @@ int oti_asin_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_acos(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -395,6 +416,7 @@ otinum_t oti_acos(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_acos_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -413,6 +435,7 @@ int oti_acos_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_atan(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -424,6 +447,7 @@ otinum_t oti_atan(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_atan_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -442,6 +466,7 @@ int oti_atan_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_sinh(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -453,6 +478,7 @@ otinum_t oti_sinh(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_sinh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -471,6 +497,7 @@ int oti_sinh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_cosh(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -482,6 +509,7 @@ otinum_t oti_cosh(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_cosh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -500,6 +528,7 @@ int oti_cosh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_tanh(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -511,6 +540,7 @@ otinum_t oti_tanh(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_tanh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -529,6 +559,7 @@ int oti_tanh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_asinh(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -540,6 +571,7 @@ otinum_t oti_asinh(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_asinh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -558,6 +590,7 @@ int oti_asinh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_acosh(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -569,6 +602,7 @@ otinum_t oti_acosh(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_acosh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -587,6 +621,7 @@ int oti_acosh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_atanh(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -598,6 +633,7 @@ otinum_t oti_atanh(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_atanh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -616,6 +652,7 @@ int oti_atanh_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_erf(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -627,6 +664,7 @@ otinum_t oti_erf(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_erf_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -645,6 +683,7 @@ int oti_erf_to(const otinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_pow(const otinum_t* num, coeff_t e, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -656,6 +695,7 @@ otinum_t oti_pow(const otinum_t* num, coeff_t e, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_pow_to(const otinum_t* num, coeff_t e, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 
@@ -674,6 +714,7 @@ int oti_pow_to(const otinum_t* num, coeff_t e, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_logb(const otinum_t* num, coeff_t base, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -685,6 +726,7 @@ otinum_t oti_logb(const otinum_t* num, coeff_t base, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_logb_to(const otinum_t* num, coeff_t base, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     coeff_t derivs[_MAXORDER_OTI + 1];
 

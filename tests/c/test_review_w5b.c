@@ -1020,28 +1020,64 @@ static int case_r2_ss_read_order200(void){
 
     snprintf(path, sizeof(path), "%s/w5b_ord200_%d.ots", dir != NULL ? dir : ".", (int)getpid());
 
-    x = ssoti_create_empty(&base, 1, 200);
-    x.re = 1.0;
-    CK(ssoti_save(path, &x) == 0);
-    ssoti_free(&x);
+    {
+        FILE* fp;
+        uint8_t bad_ord = 200;
+
+        x = ssoti_create_empty(&base, 1, 1);
+        x.re = 1.0;
+        CK(ssoti_save(path, &x) == 0);
+        ssoti_free(&x);
+        fp = fopen(path, "r+b");
+        CK(fp != NULL);
+        if (fp != NULL){
+            CK(fseek(fp, 10, SEEK_SET) == 0);
+            CK(fwrite(&bad_ord, 1, 1, fp) == 1);
+            fclose(fp);
+        }
+    }
     st = ssoti_read(path, &x);
     CK(st < 0);
     if (st == 0){
         ssoti_free(&x);
     }
 
-    oa = oarrss_zeros(&base, 1, 1, 1, 200);
-    CK(oarrss_save(path, &oa) == 0);
-    oarrss_free(&oa);
+    {
+        FILE* fp;
+        uint8_t bad_ord = 200;
+
+        oa = oarrss_zeros(&base, 1, 1, 1, 1);
+        CK(oarrss_save(path, &oa) == 0);
+        oarrss_free(&oa);
+        fp = fopen(path, "r+b");
+        CK(fp != NULL);
+        if (fp != NULL){
+            CK(fseek(fp, 10, SEEK_SET) == 0);
+            CK(fwrite(&bad_ord, 1, 1, fp) == 1);
+            fclose(fp);
+        }
+    }
     st = oarrss_read(path, &oa);
     CK(st < 0);
     if (st == 0){
         oarrss_free(&oa);
     }
 
-    aa = arrss_zeros(1, 1, 200);
-    CK(arrss_save(path, &aa) == 0);
-    arrss_free(&aa);
+    {
+        FILE* fp;
+        uint8_t bad_ord = 200;
+
+        aa = arrss_zeros(1, 1, 1);
+        CK(arrss_save(path, &aa) == 0);
+        arrss_free(&aa);
+        fp = fopen(path, "r+b");
+        CK(fp != NULL);
+        if (fp != NULL){
+            CK(fseek(fp, 10, SEEK_SET) == 0);
+            CK(fwrite(&bad_ord, 1, 1, fp) == 1);
+            fclose(fp);
+        }
+    }
     st = arrss_read(path, &aa);
     CK(st < 0);
     if (st == 0){

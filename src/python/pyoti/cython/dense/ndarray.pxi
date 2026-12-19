@@ -195,6 +195,7 @@ cdef omat _soa_zeros_nd(tuple shape, bases_t nact, ord_t order, int32_t layout=N
     cdef int64_t dims[OTI_ND_MAXDIM]
     cdef omat result
     cdef int32_t d, ndim = len(shape)
+    cdef int status
 
     for d in range(ndim):
 
@@ -203,7 +204,14 @@ cdef omat _soa_zeros_nd(tuple shape, bases_t nact, ord_t order, int32_t layout=N
     # end for
 
     result = omat.__new__(omat)
-    _soa_ok("zeros", oarr_zeros_nd_to(nact, ndim, dims, layout, order, &result.arr), &result.arr)
+
+    with nogil:
+
+        status = oarr_zeros_nd_to(nact, ndim, dims, layout, order, &result.arr)
+
+    # end with
+
+    _soa_ok("zeros", status, &result.arr)
     return result
 
 # end function
@@ -236,6 +244,7 @@ cdef omat _soa_from_numpy(object data, ord_t order, int32_t layout=ND_LAYOUT_F):
     cdef ndarr_t view
     cdef omat result
     cdef int32_t d, ndim = values.ndim
+    cdef int status
 
     if ndim > OTI_ND_MAXDIM - 1:
 
@@ -261,7 +270,14 @@ cdef omat _soa_from_numpy(object data, ord_t order, int32_t layout=ND_LAYOUT_F):
     _status("array", nd_wrap_trusted(<void *>values.data if values.size > 0 else NULL, OTI_F64, ndim,
                                      dims, strides, 0, &view))
     result = omat.__new__(omat)
-    _soa_ok("array", oarr_from_real_nd_to(&view, order, layout, &result.arr), &result.arr)
+
+    with nogil:
+
+        status = oarr_from_real_nd_to(&view, order, layout, &result.arr)
+
+    # end with
+
+    _soa_ok("array", status, &result.arr)
     return result
 
 # end function
@@ -971,7 +987,11 @@ cdef object _soa_getitem(omat a, object key):
 
     if flags & _KEY_ADVANCED:
 
-        status = oarr_index_get_to(&a.arr, n, items, &result.arr)
+        with nogil:
+
+            status = oarr_index_get_to(&a.arr, n, items, &result.arr)
+
+        # end with
 
     else:
 
@@ -1081,6 +1101,8 @@ cdef int _soa_setitem(omat a, object key, object value) except -1:
     cdef int32_t n
     cdef type kind = type(value)
     cdef omat source
+    cdef otinum s_val
+    cdef coeff_t r_val
 
     if not a.FLAGS & 1:
 
@@ -1098,20 +1120,43 @@ cdef int _soa_setitem(omat a, object key, object value) except -1:
 
     if kind is float or kind is int:
 
-        status = oarr_index_set_r(&a.arr, n, items, value)
+        r_val = value
+
+        with nogil:
+
+            status = oarr_index_set_r(&a.arr, n, items, r_val)
+
+        # end with
 
     elif kind is otinum:
 
-        status = oarr_index_set_o(&a.arr, n, items, &(<otinum>value).num)
+        s_val = value
+
+        with nogil:
+
+            status = oarr_index_set_o(&a.arr, n, items, &s_val.num)
+
+        # end with
 
     elif isinstance(value, Real) and not isinstance(value, np.ndarray):
 
-        status = oarr_index_set_r(&a.arr, n, items, float(value))
+        r_val = float(value)
+
+        with nogil:
+
+            status = oarr_index_set_r(&a.arr, n, items, r_val)
+
+        # end with
 
     else:
 
         source = _soa_value(value)
-        status = oarr_index_set(&a.arr, n, items, &source.arr)
+
+        with nogil:
+
+            status = oarr_index_set(&a.arr, n, items, &source.arr)
+
+        # end with
 
         if status != DN_OK:
 
@@ -1171,7 +1216,15 @@ cdef int _soa_bool_setitem(omat a, object key, object value) except -1:
 
     # end if
 
-    _status("setitem", oarr_grow_layout(&a.arr, k, trc))
+    cdef int status
+
+    with nogil:
+
+        status = oarr_grow_layout(&a.arr, k, trc)
+
+    # end with
+
+    _status("setitem", status)
     return _soa_setitem(<omat>_soa_getitem(a, view_key), new_key, value)
 
 # end function
@@ -1431,7 +1484,13 @@ cdef omat _soa_reshape(omat a, object shape, object order):
 
     # end if
 
-    _soa_ok("reshape", oarr_reshape_copy_to(&a.arr, ndim, dims, layout, &result.arr), &result.arr)
+    with nogil:
+
+        status = oarr_reshape_copy_to(&a.arr, ndim, dims, layout, &result.arr)
+
+    # end with
+
+    _soa_ok("reshape", status, &result.arr)
     return result
 
 # end function
@@ -1468,7 +1527,7 @@ cdef int _soa_relabel(omat a, tuple shape) except -1:
 
 
 # ********************************************************************************************************
-cdef object _soa_matmul(omat a, omat b, bint dot_rules):
+cdef object _soa_matmul(omat a, omat b, bint dot_rules, object out=None):
     """
     ``a @ b`` with numpy.matmul's rules (contracts 11.3 I3): a 1-D left operand is a row, a 1-D right
     operand a column, and the promoted axis is removed (1-D @ 1-D is an OTI scalar); batch axes
@@ -1480,22 +1539,27 @@ cdef object _soa_matmul(omat a, omat b, bint dot_rules):
         Operands.
     dot_rules : bool
         numpy.dot instead of numpy.matmul.
+    out : object, optional
+        Output holder.
 
     Returns
     -------
     omat or otinum
-        The product.
+        The product (``out`` itself when it is given).
     """
 
     cdef int32_t na = oarr_ndim(&a.arr), nb = oarr_ndim(&b.arr)
     cdef int64_t ka, kb
     cdef omat r
+    cdef tuple ash, bsh, bcast, rshape
+    cdef bint direct
+    cdef int status
 
     if na == 0 or nb == 0:
 
         if dot_rules:
 
-            return a * b
+            return _array_binary(a, b, "mul", False, out)
 
         # end if
 
@@ -1524,28 +1588,74 @@ cdef object _soa_matmul(omat a, omat b, bint dot_rules):
     # Batch axes broadcast as in NumPy (its error text), then one C call over the whole batch (7c).
     if na > 2 or nb > 2:
 
-        np.broadcast_shapes(tuple(a.shape)[:-2] if na > 1 else (), tuple(b.shape)[:-2] if nb > 1 else ())
+        bcast = np.broadcast_shapes(tuple(a.shape)[:-2] if na > 1 else (),
+                                    tuple(b.shape)[:-2] if nb > 1 else ())
+
+    else:
+
+        bcast = ()
+
+    # end if
+
+    direct = out is not None and isinstance(out, omat) and not (na == 1 and nb == 1)
+
+    if direct:
+
+        ash = a.shape
+        bsh = b.shape
+
+        if na == 1:
+
+            rshape = bcast + (bsh[-1],)
+
+        elif nb == 1:
+
+            rshape = bcast + (ash[-2],)
+
+        else:
+
+            rshape = bcast + (ash[-2], bsh[-1])
+
+        # end if
+
+        r = _soa_out_target(<omat>out, rshape)
+
+        with nogil:
+
+            status = oarr_matmul_OO_to(&a.arr, &b.arr, &r.arr, _dhl)
+
+        # end with
+
+        _status("matmul", status)
+        return out
 
     # end if
 
     r = omat.__new__(omat)
-    _soa_ok("matmul", oarr_matmul_OO_to(&a.arr, &b.arr, &r.arr, _dhl), &r.arr)
+
+    with nogil:
+
+        status = oarr_matmul_OO_to(&a.arr, &b.arr, &r.arr, _dhl)
+
+    # end with
+
+    _soa_ok("matmul", status, &r.arr)
 
     # 1-D @ 1-D: the C result is 0-D; NumPy gives a scalar.
     if na == 1 and nb == 1:
 
-        return r[()]
+        return _finish(r[()], out)
 
     # end if
 
-    return r
+    return _finish(r, out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
 
 
 # ********************************************************************************************************
-cdef omat _soa_solve(omat K, omat b):
+cdef object _soa_solve(omat K, omat b, object out=None):
     """
     ``solve(K, b)`` with NumPy 2's ``linalg.solve`` rule (contracts 11.3): a 1-D ``b`` is one vector
     broadcast against the batch axes of K (result (..., n)); otherwise ``b`` is (..., n, k) and the
@@ -1557,17 +1667,22 @@ cdef omat _soa_solve(omat K, omat b):
         Matrices (..., n, n).
     b : omat
         Right-hand side.
+    out : object, optional
+        Output holder.
 
     Returns
     -------
     omat
-        Solution.
+        Solution (``out`` itself when it is given).
     """
 
     cdef int32_t kd = oarr_ndim(&K.arr), bd = oarr_ndim(&b.arr)
     cdef bint vector = bd == 1
+    cdef bint direct = out is not None and isinstance(out, omat)
     cdef int64_t n
     cdef omat r
+    cdef tuple bcast, rshape
+    cdef int status
 
     # NumPy's LinAlgError texts (inv's checks): fewer than two dimensions, or not square.
     _square_check("solve", kd, oarr_shape(&K.arr, kd - 2) if kd >= 2 else 0,
@@ -1591,10 +1706,32 @@ cdef omat _soa_solve(omat K, omat b):
 
         # end if
 
+        if direct:
+
+            r = _soa_out_target(<omat>out, b.shape)
+
+            with nogil:
+
+                status = oarr_solve_to(&K.arr, &b.arr, &r.arr, _dhl)
+
+            # end with
+
+            _status("solve", status)
+            return out
+
+        # end if
+
         # A 1-D b is one vector (NumPy 2): the C solve keeps its shape, so the result is (n,).
         r = omat.__new__(omat)
-        _soa_ok("solve", oarr_solve_to(&K.arr, &b.arr, &r.arr, _dhl), &r.arr)
-        return r
+
+        with nogil:
+
+            status = oarr_solve_to(&K.arr, &b.arr, &r.arr, _dhl)
+
+        # end with
+
+        _soa_ok("solve", status, &r.arr)
+        return _finish(r, out)
 
     # end if
 
@@ -1611,13 +1748,40 @@ cdef omat _soa_solve(omat K, omat b):
 
     if not vector:
 
-        np.broadcast_shapes(tuple(K.shape)[:-2], tuple(b.shape)[:-2])
+        bcast = np.broadcast_shapes(tuple(K.shape)[:-2], tuple(b.shape)[:-2])
+
+    else:
+
+        bcast = tuple(K.shape)[:-2]
+
+    # end if
+
+    if direct:
+
+        rshape = (bcast + (n,)) if vector else (bcast + (n, b.shape[-1]))
+        r = _soa_out_target(<omat>out, rshape)
+
+        with nogil:
+
+            status = oarr_solve_to(&K.arr, &b.arr, &r.arr, _dhl)
+
+        # end with
+
+        _status("solve", status)
+        return out
 
     # end if
 
     r = omat.__new__(omat)
-    _soa_ok("solve", oarr_solve_to(&K.arr, &b.arr, &r.arr, _dhl), &r.arr)
-    return r
+
+    with nogil:
+
+        status = oarr_solve_to(&K.arr, &b.arr, &r.arr, _dhl)
+
+    # end with
+
+    _soa_ok("solve", status, &r.arr)
+    return _finish(r, out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -1725,24 +1889,45 @@ cdef arro _aos_gather(arro a, object positions):
     cdef const int64_t[::1] pos = flat
     cdef arro_t native = arro_init()
     cdef arro result
-    cdef Py_ssize_t e
-    cdef int32_t d
+    cdef Py_ssize_t e, n_pos
+    cdef int32_t d, ndim = len(shape)
+    cdef const int64_t *p_pos
+    cdef int status = DN_OK
 
-    for d in range(len(shape)):
+    for d in range(ndim):
 
         dims[d] = shape[d]
 
     # end for
 
-    _aos_ok("getitem", arro_zeros_nd_to(len(shape), dims, 0, &native), &native)
+    with nogil:
+
+        status = arro_zeros_nd_to(ndim, dims, 0, &native)
+
+    # end with
+
+    _aos_ok("getitem", status, &native)
     result = arro.wrap(native)
+    n_pos = pos.shape[0]
+    p_pos = &pos[0] if n_pos > 0 else NULL
 
-    for e in range(pos.shape[0]):
+    with nogil:
 
-        _status("getitem", oti_copy_to(&arro_data(&a.arr)[pos[e]], &arro_data(&result.arr)[e]))
+        for e in range(n_pos):
 
-    # end for
+            status = oti_copy_to(&arro_data(&a.arr)[p_pos[e]], &arro_data(&result.arr)[e])
 
+            if status != DN_OK:
+
+                break
+
+            # end if
+
+        # end for
+
+    # end with
+
+    _status("getitem", status)
     return result
 
 # end function
@@ -1969,7 +2154,10 @@ cdef int _aos_setitem(arro a, object key, object value) except -1:
     cdef const int64_t[::1] pos
     cdef const int64_t[::1] vp
     cdef tuple vshape
-    cdef Py_ssize_t e
+    cdef Py_ssize_t e, n_pos
+    cdef const int64_t *p_pos
+    cdef const int64_t *p_vp
+    cdef int status = DN_OK
 
     if not a.FLAGS & 1:
 
@@ -2008,13 +2196,26 @@ cdef int _aos_setitem(arro a, object key, object value) except -1:
     if isinstance(value, otinum):
 
         scalar = value
+        n_pos = pos.shape[0]
+        p_pos = &pos[0] if n_pos > 0 else NULL
 
-        for e in range(pos.shape[0]):
+        with nogil:
 
-            _status("setitem", oti_copy_to(&scalar.num, &arro_data(&a.arr)[pos[e]]))
+            for e in range(n_pos):
 
-        # end for
+                status = oti_copy_to(&scalar.num, &arro_data(&a.arr)[p_pos[e]])
 
+                if status != DN_OK:
+
+                    break
+
+                # end if
+
+            # end for
+
+        # end with
+
+        _status("setitem", status)
         return 0
 
     # end if
@@ -2043,13 +2244,27 @@ cdef int _aos_setitem(arro a, object key, object value) except -1:
 
     flat_val = np.ascontiguousarray(np.ravel(vpos), dtype=np.int64)
     vp = flat_val
+    n_pos = pos.shape[0]
+    p_pos = &pos[0] if n_pos > 0 else NULL
+    p_vp = &vp[0] if n_pos > 0 else NULL
 
-    for e in range(pos.shape[0]):
+    with nogil:
 
-        _status("setitem", oti_copy_to(&arro_data(&source.arr)[vp[e]], &arro_data(&a.arr)[pos[e]]))
+        for e in range(n_pos):
 
-    # end for
+            status = oti_copy_to(&arro_data(&source.arr)[p_vp[e]], &arro_data(&a.arr)[p_pos[e]])
 
+            if status != DN_OK:
+
+                break
+
+            # end if
+
+        # end for
+
+    # end with
+
+    _status("setitem", status)
     return 0
 
 # end function

@@ -67,7 +67,7 @@
 #define NDB_ALIGN 64
 
 // Data of at most this many bytes shares the control block's allocation.
-#define NDB_INLINE_MAX ((int64_t)4096)
+#define NDB_INLINE_MAX ((int64_t)65536)
 
 // Scratch arena: first capacity, largest capacity, largest block taken from it (else the heap).
 #define NDB_ARENA_MIN ((int64_t)16 * 1024)

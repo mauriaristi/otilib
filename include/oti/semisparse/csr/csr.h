@@ -111,7 +111,7 @@ const ssotinum_t* lilss_get(const lilss_t* lil, uint64_t i, uint64_t j);
  * @param[in]     j   Column, < ncols.
  * @param[in]     val Value, copied with its active set and truncation order.
  */
-void lilss_set(lilss_t* lil, uint64_t i, uint64_t j, const ssotinum_t* val);
+int lilss_set(lilss_t* lil, uint64_t i, uint64_t j, const ssotinum_t* val);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -123,7 +123,7 @@ void lilss_set(lilss_t* lil, uint64_t i, uint64_t j, const ssotinum_t* val);
  * @param[in]     j   Column, < ncols.
  * @param[in]     val Real value.
  */
-void lilss_set_r(lilss_t* lil, uint64_t i, uint64_t j, coeff_t val);
+int lilss_set_r(lilss_t* lil, uint64_t i, uint64_t j, coeff_t val);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -138,7 +138,7 @@ void lilss_set_r(lilss_t* lil, uint64_t i, uint64_t j, coeff_t val);
  * @param[in]     val Value to add.
  * @param[in]     dhl Direction helper list.
  */
-void lilss_add(lilss_t* lil, uint64_t i, uint64_t j, const ssotinum_t* val, dhelpl_t dhl);
+int lilss_add(lilss_t* lil, uint64_t i, uint64_t j, const ssotinum_t* val, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -172,7 +172,7 @@ int lilss_add_block(lilss_t* lil, const uint64_t* rows, uint64_t nr, const uint6
  * @param[in]     src Builder to copy.
  * @param[in,out] dst Destination; its previous contents are released.
  */
-void lilss_copy_to(const lilss_t* src, lilss_t* dst);
+int lilss_copy_to(const lilss_t* src, lilss_t* dst);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -194,7 +194,7 @@ ord_t lilss_trc_order(const lilss_t* lil);
  * @param[out] perm   Entry index of CSR position t, length lil->nnz.
  * @param[out] indptr Row starts, length nrows + 1.
  *
- * @return CSRSS_OK. Allocation failures exit, as in the rest of the semi-sparse module.
+ * @return CSRSS_OK, or OTI_ERR_MEMORY on allocation failure.
  */
 int lilss_sorted(const lilss_t* lil, uint64_t* perm, int64_t* indptr);
 // -------------------------------------------------------------------------------------------------------
@@ -243,7 +243,7 @@ int csrss_check(const csrss_t* K);
  * @param[in,out] res Destination, reshaped to nrows x ncols over the matrix's active set and
  *                    truncation order.
  */
-void csrss_to_dense(const csrss_t* K, oarrss_t* res);
+int csrss_to_dense(const csrss_t* K, oarrss_t* res);
 // -------------------------------------------------------------------------------------------------------
 
 

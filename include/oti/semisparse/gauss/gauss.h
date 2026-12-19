@@ -17,7 +17,7 @@
 //
 // A Gauss scalar is a 1 x 1 feoarrss_t. Functions returning a status return 0 on success, info > 0
 // from dgetrf when the real part of a point's matrix is singular, or an OTI_LINALG_ERR_* code (< 0).
-// Errors on shapes print a message and exit, as the oarrss_t functions do.
+// Errors return a negative OTI_ERR_* / OTI_LINALG_ERR_* status (no exit()).
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     STRUCTURE     ---------------------------------------------
@@ -69,7 +69,7 @@ void feoarrss_free(feoarrss_t* fe);
  * @param[in]  fe  Source.
  * @param[out] res Destination (may alias @p fe).
  */
-void feoarrss_copy_to(const feoarrss_t* fe, feoarrss_t* res);
+int feoarrss_copy_to(const feoarrss_t* fe, feoarrss_t* res);
 
 /**
  * @brief Grows the active set and truncation order of a Gauss array in place.
@@ -82,7 +82,7 @@ void feoarrss_copy_to(const feoarrss_t* fe, feoarrss_t* res);
  * @param[in]     trc_order Minimum truncation order.
  * @param[in,out] fe        Gauss array to grow.
  */
-void feoarrss_grow(const bases_t* bases, bases_t k, ord_t trc_order, feoarrss_t* fe);
+int feoarrss_grow(const bases_t* bases, bases_t k, ord_t trc_order, feoarrss_t* fe);
 
 /**
  * @brief Sets the shape bookkeeping of a Gauss array from its embedded oarrss_t.
@@ -108,7 +108,7 @@ void feoarrss_set_shape(uint64_t nrows, uint64_t ncols, uint64_t nip, feoarrss_t
  * @param[in]  fe  Gauss array.
  * @param[out] res Plain nrows x ncols SoA array with the same active set and order.
  */
-void feoarrss_get_ip_to(uint64_t ip, const feoarrss_t* fe, oarrss_t* res);
+int feoarrss_get_ip_to(uint64_t ip, const feoarrss_t* fe, oarrss_t* res);
 
 /**
  * @brief Overwrites the matrix at one integration point.
@@ -119,7 +119,7 @@ void feoarrss_get_ip_to(uint64_t ip, const feoarrss_t* fe, oarrss_t* res);
  * @param[in]     ip  Integration point, < fe->nip.
  * @param[in,out] fe  Gauss array.
  */
-void feoarrss_set_ip(const oarrss_t* val, uint64_t ip, feoarrss_t* fe);
+int feoarrss_set_ip(const oarrss_t* val, uint64_t ip, feoarrss_t* fe);
 
 /**
  * @brief Extracts a (strided) block of entries at every point.
@@ -136,8 +136,8 @@ void feoarrss_set_ip(const oarrss_t* val, uint64_t ip, feoarrss_t* fe);
  * @param[in]  jstep Column step.
  * @param[out] res   Gauss array ni x nj at fe->nip points (may not alias @p fe).
  */
-void feoarrss_get_slice_to(const feoarrss_t* fe, uint64_t i0, uint64_t ni, int64_t istep,
-                           uint64_t j0, uint64_t nj, int64_t jstep, feoarrss_t* res);
+int feoarrss_get_slice_to(const feoarrss_t* fe, uint64_t i0, uint64_t ni, int64_t istep,
+                          uint64_t j0, uint64_t nj, int64_t jstep, feoarrss_t* res);
 
 /**
  * @brief Overwrites a (strided) block of entries at every point.
@@ -154,8 +154,8 @@ void feoarrss_get_slice_to(const feoarrss_t* fe, uint64_t i0, uint64_t ni, int64
  * @param[in]     jstep Column step.
  * @param[in,out] fe    Gauss array.
  */
-void feoarrss_set_slice(const feoarrss_t* val, uint64_t i0, uint64_t ni, int64_t istep, uint64_t j0,
-                        uint64_t nj, int64_t jstep, feoarrss_t* fe);
+int feoarrss_set_slice(const feoarrss_t* val, uint64_t i0, uint64_t ni, int64_t istep, uint64_t j0,
+                       uint64_t nj, int64_t jstep, feoarrss_t* fe);
 
 /**
  * @brief Overwrites one entry at one point with an OTI scalar, growing the set and order.
@@ -166,8 +166,8 @@ void feoarrss_set_slice(const feoarrss_t* val, uint64_t i0, uint64_t ni, int64_t
  * @param[in]     ip  Integration point.
  * @param[in,out] fe  Gauss array.
  */
-void feoarrss_set_ijk_o(const ssotinum_t* num, uint64_t i, uint64_t j, uint64_t ip,
-                        feoarrss_t* fe);
+int feoarrss_set_ijk_o(const ssotinum_t* num, uint64_t i, uint64_t j, uint64_t ip,
+                       feoarrss_t* fe);
 
 /**
  * @brief Overwrites one entry at one point with a real value (its imaginary slots become zero).
@@ -178,7 +178,7 @@ void feoarrss_set_ijk_o(const ssotinum_t* num, uint64_t i, uint64_t j, uint64_t 
  * @param[in]     ip  Integration point.
  * @param[in,out] fe  Gauss array.
  */
-void feoarrss_set_ijk_r(coeff_t val, uint64_t i, uint64_t j, uint64_t ip, feoarrss_t* fe);
+int feoarrss_set_ijk_r(coeff_t val, uint64_t i, uint64_t j, uint64_t ip, feoarrss_t* fe);
 // -------------------------------------------------------------------------------------------------------
 
 // -------------------------------------------------------------------------------------------------------
@@ -192,7 +192,7 @@ void feoarrss_set_ijk_r(coeff_t val, uint64_t i, uint64_t j, uint64_t ip, feoarr
  * @param[in]  nip Number of integration points.
  * @param[out] res Gauss array nrows x ncols at nip points.
  */
-void feoarrss_from_oarrss_to(const oarrss_t* arr, uint64_t nip, feoarrss_t* res);
+int feoarrss_from_oarrss_to(const oarrss_t* arr, uint64_t nip, feoarrss_t* res);
 
 /**
  * @brief Repeats a Gauss scalar over an nrows x ncols matrix at every point.
@@ -202,7 +202,7 @@ void feoarrss_from_oarrss_to(const oarrss_t* arr, uint64_t nip, feoarrss_t* res)
  * @param[in]  ncols Columns of the result.
  * @param[out] res   Gauss array (may not alias @p num).
  */
-void feoarrss_bcast_to(const feoarrss_t* num, uint64_t nrows, uint64_t ncols, feoarrss_t* res);
+int feoarrss_bcast_to(const feoarrss_t* num, uint64_t nrows, uint64_t ncols, feoarrss_t* res);
 // -------------------------------------------------------------------------------------------------------
 
 // -------------------------------------------------------------------------------------------------------
@@ -215,7 +215,7 @@ void feoarrss_bcast_to(const feoarrss_t* num, uint64_t nrows, uint64_t ncols, fe
  * @param[in]  fe  Gauss array nrows x ncols.
  * @param[out] res Gauss array ncols x nrows (may alias @p fe).
  */
-void feoarrss_transpose_to(const feoarrss_t* fe, feoarrss_t* res);
+int feoarrss_transpose_to(const feoarrss_t* fe, feoarrss_t* res);
 
 /**
  * @name Per-point matrix products

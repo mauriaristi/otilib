@@ -6,6 +6,7 @@ Bind semi-sparse scalars and array-of-structures / structure-of-arrays matrices 
 All C values returned here are owned by their Python wrappers.
 """
 
+cimport cython
 import numpy as np
 cimport numpy as np
 from libc.stdint cimport uint64_t

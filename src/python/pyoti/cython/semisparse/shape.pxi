@@ -150,14 +150,14 @@ cdef object _nd(object value, int ndim):
 
         soa = value
 
-        if ndim < 2 and soa.arr.nrows == 1:
+        if ndim < 2 and oarrss_nrows(&soa.arr) == 1:
 
-            soa.arr.nrows = soa.arr.ncols
-            soa.arr.ncols = 1
+            oarrss_set_matrix_shape(&soa.arr, oarrss_ncols(&soa.arr), 1)
 
         # end if
 
-        soa._ndim = ndim if soa.arr.ncols == 1 and (ndim == 1 or soa.arr.nrows == 1) else 2
+        soa._ndim = ndim if oarrss_ncols(&soa.arr) == 1 and (
+            ndim == 1 or oarrss_nrows(&soa.arr) == 1) else 2
 
     elif isinstance(value, arrss):
 
@@ -606,7 +606,8 @@ cdef int _check_arr_growth(object owner, const oarrss_t *arr, const bases_t *bas
         The value needs new labels or a higher order and a view of ``owner`` is alive.
     """
 
-    if order > arr.trc_order or _new_labels(arr.p_bases, arr.nbases, bases, nbases):
+    if order > oarrss_trc_order(arr) or _new_labels(
+            oarrss_bases(arr), oarrss_nbases(arr), bases, nbases):
 
         _check_no_exports(owner)
 
@@ -670,11 +671,11 @@ cdef np.ndarray _block_writeable(oarrss value, uint64_t index, ord_t order):
     cdef np.npy_intp dims[1]
     cdef np.ndarray flat
 
-    if block == NULL or value.arr.size == 0:
+    if block == NULL or oarrss_size(&value.arr) == 0:
 
-        if value.arr.size == 0:
+        if oarrss_size(&value.arr) == 0:
 
-            return np.empty((value.arr.nrows, value.arr.ncols), dtype=np.float64)
+            return np.empty((oarrss_nrows(&value.arr), oarrss_ncols(&value.arr)), dtype=np.float64)
 
         # end if
 
@@ -682,10 +683,10 @@ cdef np.ndarray _block_writeable(oarrss value, uint64_t index, ord_t order):
 
     # end if
 
-    dims[0] = value.arr.size
+    dims[0] = oarrss_size(&value.arr)
     flat = np.PyArray_SimpleNewFromData(1, dims, np.NPY_DOUBLE, <void *>block)
     np.set_array_base(flat, value)
-    return flat.reshape((value.arr.nrows, value.arr.ncols), order="F")
+    return flat.reshape((oarrss_nrows(&value.arr), oarrss_ncols(&value.arr)), order="F")
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -707,8 +708,10 @@ cdef bint _same_layout(const oarrss_t *a, const oarrss_t *b):
         True when one's blocks can be copied over the other's.
     """
 
-    return (a.size == b.size and a.nbases == b.nbases and a.trc_order == b.trc_order
-            and (a.nbases == 0 or memcmp(a.p_bases, b.p_bases, a.nbases * sizeof(bases_t)) == 0))
+    return (oarrss_size(a) == oarrss_size(b) and oarrss_nbases(a) == oarrss_nbases(b)
+            and oarrss_trc_order(a) == oarrss_trc_order(b)
+            and (oarrss_nbases(a) == 0 or memcmp(oarrss_bases(a), oarrss_bases(b),
+                                                 oarrss_nbases(a) * sizeof(bases_t)) == 0))
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -732,8 +735,7 @@ cdef oarrss _as_row(oarrss value):
 
     cdef oarrss row = oarrss.wrap(oarrss_copy(&value.arr))
 
-    row.arr.ncols = row.arr.nrows
-    row.arr.nrows = 1
+    oarrss_set_matrix_shape(&row.arr, 1, oarrss_nrows(&row.arr))
     return row
 
 # end function

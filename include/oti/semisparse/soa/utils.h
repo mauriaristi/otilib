@@ -26,7 +26,7 @@
  * @param[in]     arr   Array.
  * @param[in,out] res   Result; may alias @p arr.
  */
-void oarrss_extract_im_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_t* res);
+int oarrss_extract_im_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_t* res);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -40,7 +40,7 @@ void oarrss_extract_im_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_
  * @param[in]     arr   Array.
  * @param[in,out] res   Result; may alias @p arr.
  */
-void oarrss_extract_deriv_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_t* res);
+int oarrss_extract_deriv_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_t* res);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -120,7 +120,7 @@ int oarrss_dot_product_OO_to(const oarrss_t* A, const oarrss_t* B, ssotinum_t* r
  * @param[in]     deltas Perturbation of each active base (local order), length arr->nbases.
  * @param[in,out] res    Real result, same shape; may alias @p arr.
  */
-void oarrss_rom_eval_to(const oarrss_t* arr, const coeff_t* deltas, oarrss_t* res);
+int oarrss_rom_eval_to(const oarrss_t* arr, const coeff_t* deltas, oarrss_t* res);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -189,7 +189,7 @@ void oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, co
  * @param[in]     width Number of global directions in @p in.
  * @param[in,out] arr   Array (must own its buffers when it has to grow).
  */
-void oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_t* arr);
+int oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_t* arr);
 // -------------------------------------------------------------------------------------------------------
 
 

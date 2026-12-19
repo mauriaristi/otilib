@@ -137,7 +137,7 @@ static int holds(const ndarr_t* a, double v){
 // nd_alloc(): small data shares the control block's allocation, large data does not.
 static void test_inline(void){
 
-    int64_t sh[2] = {2, 3}, big = 1000, k;
+    int64_t sh[2] = {2, 3}, big = 10000, k;
     ndarr_t a;
     int st;
 
@@ -1116,7 +1116,7 @@ static void test_fast_statuses(void){
 // array, twice for heap data above the inline limit (block, then data), once in the arena.
 static void test_fast_budgets_fail(void){
 
-    int64_t n24 = 24, n640 = 640, sh[2] = {4, 6}, sh2[2] = {64, 10};
+    int64_t n24 = 24, n640 = 640, sh[2] = {4, 6}, sh2[2] = {64, 10}, sh3[2] = {64, 130};
     void* x;
     oti_ctx ctx;
     ndarr_t a, b;
@@ -1194,21 +1194,22 @@ static void test_fast_budgets_fail(void){
     for (k = 0; k < 2; k++){
         int32_t fl = k ? ND_ALLOC_SCRATCH : 0;
         int64_t ev, events = k ? 1 : 2;    // heap: block, then data; scratch: one arena block
+        int64_t* shk = k ? sh2 : sh3;      // heap: 65 KiB, above the inline size; scratch: 5 KiB
         ok = 1;
         for (ev = 1; ev <= events; ev++){
             nd_test_fail_alloc(ev);
             x = (void*)&a;
-            st = nd_alloc_extra(NULL, OTI_F64, 2, sh2, NULL, ND_LAYOUT_F, fl, 48, &x, &a);
+            st = nd_alloc_extra(NULL, OTI_F64, 2, shk, NULL, ND_LAYOUT_F, fl, 48, &x, &a);
             nd_test_fail_alloc(0);
             ok = ok && st == OTI_ERR_MEMORY && is_empty(&a) && x == NULL;
         }
         nd_test_fail_alloc(events + 1);
-        st = nd_alloc_extra(NULL, OTI_F64, 2, sh2, NULL, ND_LAYOUT_F, fl, 48, &x, &a);
+        st = nd_alloc_extra(NULL, OTI_F64, 2, shk, NULL, ND_LAYOUT_F, fl, 48, &x, &a);
         nd_test_fail_alloc(0);
-        ok = ok && st == OTI_OK && x != NULL && nd_buffer_nbytes(a.buf) == 5120;
+        ok = ok && st == OTI_OK && x != NULL && nd_buffer_nbytes(a.buf) == (k ? 5120 : 66560);
         nd_release(&a);
         check(ok, k ? "fast fail: 5 KB scratch array, one event" :
-                      "fast fail: 5 KB heap array, two events");
+                      "fast fail: 65 KB heap array, two events");
     }
     check(nd_scratch_release() == OTI_OK, "fast fail: no scratch block left behind");
 

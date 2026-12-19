@@ -691,14 +691,16 @@ static coeff_t oarrss_coef(const oarrss_t* S, uint64_t i, uint64_t j, imdir_t id
     ndir_t l;
 
     if (p == 0){
-        return S->p_data[i + j * S->nrows];
+        return oarrss_data(S)[i + j * oarrss_nrows(S)];
     }
 
-    if (p > S->trc_order || sshelp_global_to_local(idx, p, S->p_bases, S->nbases, &l) != 1){
+    if (p > oarrss_trc_order(S)
+        || sshelp_global_to_local(idx, p, oarrss_bases(S), oarrss_nbases(S), &l) != 1){
         return 0.0;
     }
 
-    return S->p_data[(1 + sshelp_order_offset(S->nbases, p) + l) * S->size + i + j * S->nrows];
+    return oarrss_data(S)[(1 + sshelp_order_offset(oarrss_nbases(S), p) + l) * oarrss_size(S)
+                          + i + j * oarrss_nrows(S)];
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -873,22 +875,22 @@ static void test_conversions(dhelpl_t dhl){
 // -------------------------------------------------------------------------------------------------------
 
 typedef void (*arrso_oo_fn)(arrso_t*, arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_oo_fn)(const arrss_t*, const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_oo_fn)(const arrss_t*, const arrss_t*, arrss_t*, dhelpl_t);
 typedef int (*arro_oo_fn)(const arro_t*, const arro_t*, arro_t*, dhelpl_t);
 typedef void (*arrso_oscalar_fn)(sotinum_t*, arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_oscalar_fn)(const ssotinum_t*, const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_oscalar_fn)(const ssotinum_t*, const arrss_t*, arrss_t*, dhelpl_t);
 typedef int (*arro_oscalar_fn)(const otinum_t*, const arro_t*, arro_t*, dhelpl_t);
 typedef void (*arrso_rO_fn)(coeff_t, arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_rO_fn)(coeff_t, const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_rO_fn)(coeff_t, const arrss_t*, arrss_t*, dhelpl_t);
 typedef int (*arro_rO_fn)(coeff_t, const arro_t*, arro_t*, dhelpl_t);
 typedef void (*arrso_Oscalar_fn)(arrso_t*, sotinum_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_Oscalar_fn)(const arrss_t*, const ssotinum_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_Oscalar_fn)(const arrss_t*, const ssotinum_t*, arrss_t*, dhelpl_t);
 typedef int (*arro_Oscalar_fn)(const arro_t*, const otinum_t*, arro_t*, dhelpl_t);
 typedef void (*arrso_Or_fn)(arrso_t*, coeff_t, arrso_t*, dhelpl_t);
-typedef void (*arrss_Or_fn)(const arrss_t*, coeff_t, arrss_t*, dhelpl_t);
+typedef int (*arrss_Or_fn)(const arrss_t*, coeff_t, arrss_t*, dhelpl_t);
 typedef int (*arro_Or_fn)(const arro_t*, coeff_t, arro_t*, dhelpl_t);
 typedef void (*arrso_unary_fn)(arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_unary_fn)(const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_unary_fn)(const arrss_t*, arrss_t*, dhelpl_t);
 typedef int (*arro_unary_fn)(const arro_t*, arro_t*, dhelpl_t);
 
 

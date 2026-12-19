@@ -78,6 +78,7 @@ static bases_t dnsb_max_base(ndir_t idx, ord_t p){
 
 // *******************************************************************************************************
 coeff_t oti_get_item(imdir_t idx, ord_t order, const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     if (order == 0){
         return (idx == 0) ? num->re : 0.0;
@@ -95,6 +96,7 @@ coeff_t oti_get_item(imdir_t idx, ord_t order, const otinum_t* num){
 
 // *******************************************************************************************************
 int oti_set_item(coeff_t val, imdir_t idx, ord_t order, otinum_t* num){
+    DN_ASSERT_NN(num);
 
     bases_t g[256];
     int status;
@@ -143,6 +145,7 @@ int oti_set_item(coeff_t val, imdir_t idx, ord_t order, otinum_t* num){
 
 // *******************************************************************************************************
 coeff_t oti_get_deriv(imdir_t idx, ord_t order, const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     coeff_t coef = oti_get_item(idx, order, num);
 
@@ -158,6 +161,7 @@ coeff_t oti_get_deriv(imdir_t idx, ord_t order, const otinum_t* num){
 
 // *******************************************************************************************************
 double oti_density(const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     ndir_t total = sshelp_ndir_total(num->nact, num->trc_order);
     ndir_t nz = 0, i;
@@ -182,6 +186,7 @@ double oti_density(const otinum_t* num){
 
 // *******************************************************************************************************
 size_t oti_memory_size(const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     return sizeof(otinum_t) + (size_t)dnsm_capacity(num) * sizeof(coeff_t);
 
@@ -191,6 +196,7 @@ size_t oti_memory_size(const otinum_t* num){
 
 // *******************************************************************************************************
 void oti_print(const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     bases_t u[256];
     ord_t p, j;
@@ -239,6 +245,7 @@ void oti_print(const otinum_t* num){
 
 // *******************************************************************************************************
 otinum_t oti_from_soti(const sotinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -250,6 +257,7 @@ otinum_t oti_from_soti(const sotinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int oti_from_soti_to(const sotinum_t* num, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     bases_t g[256], nact = 0;
     ord_t ordi, p, act = 0;
@@ -310,6 +318,7 @@ int oti_from_soti_to(const sotinum_t* num, otinum_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 sotinum_t oti_to_soti(const otinum_t* num, dhelpl_t dhl){
+    DN_ASSERT_NN(num);
 
     ndir_t p_nnz[_MAXORDER_OTI];
     ord_t ordi, p, act_order = 0;
@@ -390,6 +399,7 @@ sotinum_t oti_to_soti(const otinum_t* num, dhelpl_t dhl){
 
 // *******************************************************************************************************
 otinum_t oti_truncate_im(imdir_t idx, ord_t order, const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -401,6 +411,7 @@ otinum_t oti_truncate_im(imdir_t idx, ord_t order, const otinum_t* num){
 
 // *******************************************************************************************************
 int oti_truncate_im_to(imdir_t idx, ord_t order, const otinum_t* num, otinum_t* res){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     bases_t u_target[256], v[256], k;
     ndir_t off, n, li, total;
@@ -465,6 +476,7 @@ int oti_truncate_im_to(imdir_t idx, ord_t order, const otinum_t* num, otinum_t* 
 
 // *******************************************************************************************************
 otinum_t oti_truncate_order(ord_t order, const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -476,6 +488,7 @@ otinum_t oti_truncate_order(ord_t order, const otinum_t* num){
 
 // *******************************************************************************************************
 int oti_truncate_order_to(ord_t order, const otinum_t* num, otinum_t* res){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     ndir_t off, nimag;
     int status = oti_copy_to(num, res);
@@ -513,6 +526,7 @@ int oti_truncate_order_to(ord_t order, const otinum_t* num, otinum_t* res){
 
 // *******************************************************************************************************
 otinum_t oti_get_order_im(ord_t order, const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -524,6 +538,7 @@ otinum_t oti_get_order_im(ord_t order, const otinum_t* num){
 
 // *******************************************************************************************************
 int oti_get_order_im_to(ord_t order, const otinum_t* num, otinum_t* res){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     ord_t p;
     ndir_t off, n, total;
@@ -574,6 +589,7 @@ int oti_get_order_im_to(ord_t order, const otinum_t* num, otinum_t* res){
 
 // *******************************************************************************************************
 otinum_t oti_compact(const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -585,6 +601,7 @@ otinum_t oti_compact(const otinum_t* num){
 
 // *******************************************************************************************************
 int oti_compact_to(const otinum_t* num, otinum_t* res){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     bases_t k = num->nact, new_k = 0, b;
     ord_t p, new_act = 0, trc = num->trc_order;

@@ -301,17 +301,17 @@ static void test_roundtrip(dhelpl_t dhl){
 
 
 typedef void (*arrso_oo_fn)(arrso_t*, arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_oo_fn)(const arrss_t*, const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_oo_fn)(const arrss_t*, const arrss_t*, arrss_t*, dhelpl_t);
 typedef void (*arrso_oscalar_fn)(sotinum_t*, arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_oscalar_fn)(const ssotinum_t*, const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_oscalar_fn)(const ssotinum_t*, const arrss_t*, arrss_t*, dhelpl_t);
 typedef void (*arrso_rO_fn)(coeff_t, arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_rO_fn)(coeff_t, const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_rO_fn)(coeff_t, const arrss_t*, arrss_t*, dhelpl_t);
 typedef void (*arrso_Oscalar_fn)(arrso_t*, sotinum_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_Oscalar_fn)(const arrss_t*, const ssotinum_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_Oscalar_fn)(const arrss_t*, const ssotinum_t*, arrss_t*, dhelpl_t);
 typedef void (*arrso_Or_fn)(arrso_t*, coeff_t, arrso_t*, dhelpl_t);
-typedef void (*arrss_Or_fn)(const arrss_t*, coeff_t, arrss_t*, dhelpl_t);
+typedef int (*arrss_Or_fn)(const arrss_t*, coeff_t, arrss_t*, dhelpl_t);
 typedef void (*arrso_unary_fn)(arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_unary_fn)(const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_unary_fn)(const arrss_t*, arrss_t*, dhelpl_t);
 
 
 // *******************************************************************************************************

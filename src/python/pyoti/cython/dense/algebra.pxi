@@ -35,7 +35,7 @@ def dot(lhs, rhs, out=None):
 
     if isinstance(lhs, omat) and isinstance(rhs, omat):
 
-        return _finish(_soa_matmul(lhs, rhs, True), out)
+        return _soa_matmul(lhs, rhs, True, out)
 
     # end if
 
@@ -57,7 +57,7 @@ def matmul(lhs, rhs, out=None):
         Left factor.
     rhs : omat or arro
         Right factor.
-    out : omat or arro, optional
+    out : otinum or omat or arro, optional
         Holder for the product (extra leading axes of extent 1 allowed, rule S1b).
 
     Returns
@@ -74,7 +74,7 @@ def matmul(lhs, rhs, out=None):
 
     if isinstance(lhs, omat) and isinstance(rhs, omat):
 
-        return _finish(_soa_matmul(lhs, rhs, False), out)
+        return _soa_matmul(lhs, rhs, False, out)
 
     # end if
 
@@ -104,9 +104,37 @@ def sum(lhs, rhs, out=None):
         Sum (``out`` itself when it is given).
     """
 
+    cdef object res
+
     if isinstance(lhs, _dnfe) or isinstance(rhs, _dnfe):
 
         return _fe_arith("add", lhs, rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(out, omat):
+
+        if isinstance(lhs, omat):
+
+            res = _array_binary(lhs, rhs, "add", False, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        elif isinstance(rhs, omat):
+
+            res = _array_binary(rhs, lhs, "add", True, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        # end if
 
     # end if
 
@@ -136,9 +164,37 @@ def sub(lhs, rhs, out=None):
         Difference (``out`` itself when it is given).
     """
 
+    cdef object res
+
     if isinstance(lhs, _dnfe) or isinstance(rhs, _dnfe):
 
         return _fe_arith("sub", lhs, rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(out, omat):
+
+        if isinstance(lhs, omat):
+
+            res = _array_binary(lhs, rhs, "sub", False, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        elif isinstance(rhs, omat):
+
+            res = _array_binary(rhs, lhs, "sub", True, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        # end if
 
     # end if
 
@@ -168,9 +224,37 @@ def mul(lhs, rhs, out=None):
         Product (``out`` itself when it is given).
     """
 
+    cdef object res
+
     if isinstance(lhs, _dnfe) or isinstance(rhs, _dnfe):
 
         return _fe_arith("mul", lhs, rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(out, omat):
+
+        if isinstance(lhs, omat):
+
+            res = _array_binary(lhs, rhs, "mul", False, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        elif isinstance(rhs, omat):
+
+            res = _array_binary(rhs, lhs, "mul", True, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        # end if
 
     # end if
 
@@ -200,9 +284,37 @@ def div(lhs, rhs, out=None):
         Quotient (``out`` itself when it is given).
     """
 
+    cdef object res
+
     if isinstance(lhs, _dnfe) or isinstance(rhs, _dnfe):
 
         return _fe_arith("div", lhs, rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(out, omat):
+
+        if isinstance(lhs, omat):
+
+            res = _array_binary(lhs, rhs, "div", False, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        elif isinstance(rhs, omat):
+
+            res = _array_binary(rhs, lhs, "div", True, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        # end if
 
     # end if
 
@@ -229,6 +341,25 @@ def neg(val, out=None):
     otinum or omat or arro
         Negated operand (``out`` itself when it is given).
     """
+
+    cdef omat soa, target
+    cdef int status
+
+    if out is not None and isinstance(val, omat) and isinstance(out, omat):
+
+        soa = val
+        target = _soa_out_target(<omat>out, soa.shape)
+
+        with nogil:
+
+            status = oarr_neg_to(&soa.arr, &target.arr, _dhl)
+
+        # end with
+
+        _status("neg", status)
+        return out
+
+    # end if
 
     return _finish(-val, out)
 
@@ -324,6 +455,9 @@ def transpose(arr, out=None):
         Transposed copy (``out`` itself when it is given).
     """
 
+    cdef omat soa, target
+    cdef int status
+
     if isinstance(arr, _dnfe):
 
         return _fe_transpose(arr, out)
@@ -333,6 +467,22 @@ def transpose(arr, out=None):
     if not isinstance(arr, (omat, arro)):
 
         raise TypeError("Unsupported types at transpose operation.")
+
+    # end if
+
+    if out is not None and isinstance(arr, omat) and isinstance(out, omat):
+
+        soa = arr
+        target = _soa_out_target(<omat>out, tuple(reversed(soa.shape)))
+
+        with nogil:
+
+            status = oarr_transpose_to(&soa.arr, &target.arr, _dhl)
+
+        # end with
+
+        _status("transpose", status)
+        return out
 
     # end if
 

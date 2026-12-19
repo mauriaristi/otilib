@@ -178,14 +178,16 @@ static coeff_t ss_coef(const oarrss_t* S, uint64_t i, uint64_t j, imdir_t idx, o
     ndir_t l;
 
     if (p == 0){
-        return S->p_data[i + j * S->nrows];
+        return oarrss_data(S)[i + j * oarrss_nrows(S)];
     }
 
-    if (p > S->trc_order || sshelp_global_to_local(idx, p, S->p_bases, S->nbases, &l) != 1){
+    if (p > oarrss_trc_order(S)
+        || sshelp_global_to_local(idx, p, oarrss_bases(S), oarrss_nbases(S), &l) != 1){
         return 0.0;
     }
 
-    return S->p_data[(1 + sshelp_order_offset(S->nbases, p) + l) * S->size + i + j * S->nrows];
+    return oarrss_data(S)[(1 + sshelp_order_offset(oarrss_nbases(S), p) + l) * oarrss_size(S)
+                          + i + j * oarrss_nrows(S)];
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -248,12 +250,12 @@ static oarrss_t to_oarrss(const oarr_t* A){
     s = oarrss_zeros(bases, oarr_nact(A), oarr_nrows(A), oarr_ncols(A), oarr_trc_order(A));
 
     if (oarr_size(A) > 0){
-        memcpy(s.p_data, oarr_data(A),
+        memcpy(oarrss_data(&s), oarr_data(A),
                (size_t)((1 + sshelp_ndir_total(oarr_nact(A),
                                                oarr_trc_order(A))) * oarr_size(A)) * sizeof(coeff_t));
     }
 
-    s.act_order = oarr_act_order(A);
+    oarrss_set_act_order(&s, oarr_act_order(A));
 
     return s;
 
@@ -336,10 +338,11 @@ static void compare_vs_ss(const char* tag, const oarr_t* a, const oarrss_t* s, b
 
     uint64_t i, j, n_checked = 0, n_bad = 0;
     imdir_t idx;
-    ord_t p, trc = (oarr_trc_order(a) > s->trc_order) ? oarr_trc_order(a) : s->trc_order;
+    ord_t p, trc = (oarr_trc_order(a) > oarrss_trc_order(s))
+                   ? oarr_trc_order(a) : oarrss_trc_order(s);
     char name[256];
 
-    if (oarr_nrows(a) != s->nrows || oarr_ncols(a) != s->ncols){
+    if (oarr_nrows(a) != oarrss_nrows(s) || oarr_ncols(a) != oarrss_ncols(s)){
 
         snprintf(name, sizeof(name), "%s: same shape as the semi-sparse result", tag);
         check(0, name);

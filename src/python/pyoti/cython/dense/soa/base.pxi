@@ -178,7 +178,14 @@ cdef class omat:
             Newly allocated sparse matrix.
         """
 
-        cdef arrso_t result = oarr_to_arrso(&self.arr, _dhl)
+        cdef arrso_t result
+
+        with nogil:
+
+            result = oarr_to_arrso(&self.arr, _dhl)
+
+        # end with
+
         return matso.create(&result)
 
     # end function
@@ -356,7 +363,15 @@ cdef class omat:
 
         # end if
 
-        _status("reserve", oarr_grow_layout(&self.arr, k, trc))
+        cdef int status
+
+        with nogil:
+
+            status = oarr_grow_layout(&self.arr, k, trc)
+
+        # end with
+
+        _status("reserve", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -424,7 +439,15 @@ cdef class omat:
             Matrix density.
         """
 
-        return oarr_density(&self.arr)
+        cdef double val
+
+        with nogil:
+
+            val = oarr_density(&self.arr)
+
+        # end with
+
+        return val
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -611,8 +634,15 @@ cdef class omat:
         """
 
         cdef omat result = omat.__new__(omat)
+        cdef int status
 
-        _soa_ok("copy", oarr_copy_to(&self.arr, &result.arr), &result.arr)
+        with nogil:
+
+            status = oarr_copy_to(&self.arr, &result.arr)
+
+        # end with
+
+        _soa_ok("copy", status, &result.arr)
         return result
 
     # end function
@@ -1067,8 +1097,18 @@ cdef class omat:
         """
 
         cdef tuple pair = _direction(humdir)
+        cdef imdir_t idx = pair[0]
+        cdef ord_t d_ord = pair[1]
         cdef omat result = omat.__new__(omat)
-        _soa_ok("truncate", oarr_truncate_im_to(pair[0], pair[1], &self.arr, &result.arr), &result.arr)
+        cdef int status
+
+        with nogil:
+
+            status = oarr_truncate_im_to(idx, d_ord, &self.arr, &result.arr)
+
+        # end with
+
+        _soa_ok("truncate", status, &result.arr)
         return result
 
     # end function
@@ -1091,7 +1131,16 @@ cdef class omat:
         """
 
         cdef omat result = omat.__new__(omat)
-        _soa_ok("truncate_order", oarr_truncate_order_to(order, &self.arr, &result.arr), &result.arr)
+        cdef ord_t p = order
+        cdef int status
+
+        with nogil:
+
+            status = oarr_truncate_order_to(p, &self.arr, &result.arr)
+
+        # end with
+
+        _soa_ok("truncate_order", status, &result.arr)
         return result
 
     # end function
@@ -1114,7 +1163,16 @@ cdef class omat:
         """
 
         cdef omat result = omat.__new__(omat)
-        _soa_ok("get_order_im", oarr_get_order_im_to(order, &self.arr, &result.arr), &result.arr)
+        cdef ord_t p = order
+        cdef int status
+
+        with nogil:
+
+            status = oarr_get_order_im_to(p, &self.arr, &result.arr)
+
+        # end with
+
+        _soa_ok("get_order_im", status, &result.arr)
         return result
 
     # end function
@@ -1132,7 +1190,15 @@ cdef class omat:
         """
 
         cdef omat result = omat.__new__(omat)
-        _soa_ok("compact", oarr_compact_to(&self.arr, &result.arr), &result.arr)
+        cdef int status
+
+        with nogil:
+
+            status = oarr_compact_to(&self.arr, &result.arr)
+
+        # end with
+
+        _soa_ok("compact", status, &result.arr)
         return result
 
     # end function
@@ -1318,7 +1384,15 @@ cdef class omat:
         """
 
         cdef omat result = omat.__new__(omat)
-        _soa_ok("neg", oarr_neg_to(&self.arr, &result.arr, _dhl), &result.arr)
+        cdef int status
+
+        with nogil:
+
+            status = oarr_neg_to(&self.arr, &result.arr, _dhl)
+
+        # end with
+
+        _soa_ok("neg", status, &result.arr)
         return result
 
     # end function
@@ -1343,6 +1417,8 @@ cdef class omat:
         """
 
         cdef omat result
+        cdef coeff_t exp_val
+        cdef int status
 
         if modulus is not None or not isinstance(exponent, Real):
 
@@ -1350,8 +1426,16 @@ cdef class omat:
 
         # end if
 
+        exp_val = exponent
         result = omat.__new__(omat)
-        _soa_ok("pow", oarr_pow_to(&(<omat>self).arr, exponent, &result.arr, _dhl), &result.arr)
+
+        with nogil:
+
+            status = oarr_pow_to(&self.arr, exp_val, &result.arr, _dhl)
+
+        # end with
+
+        _soa_ok("pow", status, &result.arr)
         return result
 
     # end function
@@ -1537,7 +1621,7 @@ cdef class omat:
             Sum (``out`` itself when it is given).
         """
 
-        return _finish(lhs + rhs, out)
+        return sum(lhs, rhs, out)
 
     # end function
     # ----------------------------------------------------------------------------------------------------

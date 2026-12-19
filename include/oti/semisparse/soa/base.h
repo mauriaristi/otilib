@@ -97,7 +97,7 @@ oarrss_t oarrss_eye(uint64_t n, ord_t trc_order);
  * @param[in]     ncols     Number of columns.
  * @param[in]     trc_order Required truncation order.
  */
-void oarrss_reserve(oarrss_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols, ord_t trc_order);
+int oarrss_reserve(oarrss_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols, ord_t trc_order);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -132,7 +132,7 @@ oarrss_t oarrss_copy(const oarrss_t* arr);
  * @param[in]     arr Array to copy.
  * @param[in,out] res Destination; grown as needed.
  */
-void oarrss_copy_to(const oarrss_t* arr, oarrss_t* res);
+int oarrss_copy_to(const oarrss_t* arr, oarrss_t* res);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -148,7 +148,7 @@ void oarrss_copy_to(const oarrss_t* arr, oarrss_t* res);
  * @param[in]     k     Number of bases to add.
  * @param[in,out] arr   Array (must own its memory).
  */
-void oarrss_add_bases(const bases_t* bases, bases_t k, oarrss_t* arr);
+int oarrss_add_bases(const bases_t* bases, bases_t k, oarrss_t* arr);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -164,8 +164,8 @@ void oarrss_add_bases(const bases_t* bases, bases_t k, oarrss_t* arr);
  * @param[in]  trc  Truncation order of the target layout.
  * @param[out] dst  (1 + sshelp_ndir_total(ku, trc)) * arr->size reals. Must not alias arr->p_data.
  */
-void oarrss_kernel_expand(const oarrss_t* arr, const bases_t* pos, bases_t ku, ord_t trc,
-                          coeff_t* dst);
+int oarrss_kernel_expand(const oarrss_t* arr, const bases_t* pos, bases_t ku, ord_t trc,
+                         coeff_t* dst);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -208,7 +208,7 @@ ssotinum_t oarrss_get_item(uint64_t i, uint64_t j, const oarrss_t* arr);
  * @param[in]     arr Array.
  * @param[in,out] res Scalar; grown as needed.
  */
-void oarrss_get_item_to(uint64_t i, uint64_t j, const oarrss_t* arr, ssotinum_t* res);
+int oarrss_get_item_to(uint64_t i, uint64_t j, const oarrss_t* arr, ssotinum_t* res);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -223,7 +223,7 @@ void oarrss_get_item_to(uint64_t i, uint64_t j, const oarrss_t* arr, ssotinum_t*
  * @param[in]     j   Column.
  * @param[in,out] arr Array.
  */
-void oarrss_set_item(const ssotinum_t* num, uint64_t i, uint64_t j, oarrss_t* arr);
+int oarrss_set_item(const ssotinum_t* num, uint64_t i, uint64_t j, oarrss_t* arr);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -235,7 +235,7 @@ void oarrss_set_item(const ssotinum_t* num, uint64_t i, uint64_t j, oarrss_t* ar
  * @param[in]     j   Column.
  * @param[in,out] arr Array.
  */
-void oarrss_set_item_r(coeff_t val, uint64_t i, uint64_t j, oarrss_t* arr);
+int oarrss_set_item_r(coeff_t val, uint64_t i, uint64_t j, oarrss_t* arr);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -307,7 +307,7 @@ arrso_t oarrss_to_arrso(const oarrss_t* arr, dhelpl_t dhl);
  * @param[in]     arr   Array.
  * @param[in,out] res   Result; may alias @p arr.
  */
-void oarrss_truncate_im_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_t* res);
+int oarrss_truncate_im_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_t* res);
 
 /**
  * @brief Removes orders @p order and higher in every element into an existing array.
@@ -316,7 +316,7 @@ void oarrss_truncate_im_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss
  * @param[in]     arr   Array.
  * @param[in,out] res   Result; may alias @p arr.
  */
-void oarrss_truncate_order_to(ord_t order, const oarrss_t* arr, oarrss_t* res);
+int oarrss_truncate_order_to(ord_t order, const oarrss_t* arr, oarrss_t* res);
 
 /**
  * @brief Keeps only one order in every element into an existing array.
@@ -325,7 +325,7 @@ void oarrss_truncate_order_to(ord_t order, const oarrss_t* arr, oarrss_t* res);
  * @param[in]     arr   Array.
  * @param[in,out] res   Result; may alias @p arr.
  */
-void oarrss_get_order_im_to(ord_t order, const oarrss_t* arr, oarrss_t* res);
+int oarrss_get_order_im_to(ord_t order, const oarrss_t* arr, oarrss_t* res);
 
 /**
  * @brief Removes every active base whose blocks are all zero, into an existing array.
@@ -333,7 +333,7 @@ void oarrss_get_order_im_to(ord_t order, const oarrss_t* arr, oarrss_t* res);
  * @param[in]     arr Array.
  * @param[in,out] res Result; may alias @p arr.
  */
-void oarrss_compact_to(const oarrss_t* arr, oarrss_t* res);
+int oarrss_compact_to(const oarrss_t* arr, oarrss_t* res);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------

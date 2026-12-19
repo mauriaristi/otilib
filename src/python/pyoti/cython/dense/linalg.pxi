@@ -33,6 +33,8 @@ def lu_factor(omat A, out=None):
 
     cdef _LU factor = _LU()
     cdef oarr_t copy
+    cdef omat target
+    cdef int status
 
     if A.ndim != 2 or oarr_nrows(&A.arr) != oarr_ncols(&A.arr):
 
@@ -40,13 +42,42 @@ def lu_factor(omat A, out=None):
 
     # end if
 
-    _status("lu_factor", oarr_lu_factor(&A.arr, &factor.factor))
+    with nogil:
+
+        status = oarr_lu_factor(&A.arr, &factor.factor)
+
+    # end with
+
+    _status("lu_factor", status)
 
     if out is not None:
 
-        oarr_init_empty(&copy)
-        _soa_ok("lu_factor", oarr_copy_to(&factor.factor.A, &copy), &copy)
-        _assign_out(out, omat.wrap(copy))
+        if isinstance(out, omat):
+
+            target = _soa_out_target(<omat>out, A.shape)
+
+            with nogil:
+
+                status = oarr_assign_to(&factor.factor.A, &target.arr)
+
+            # end with
+
+            _status("lu_factor", status)
+
+        else:
+
+            oarr_init_empty(&copy)
+
+            with nogil:
+
+                status = oarr_copy_to(&factor.factor.A, &copy)
+
+            # end with
+
+            _soa_ok("lu_factor", status, &copy)
+            _assign_out(out, omat.wrap(copy))
+
+        # end if
 
     # end if
 
@@ -84,6 +115,7 @@ def lu_solve(_LU lu_and_piv, omat b, out=None):
     cdef omat result
     cdef omat rhs = b[:, None] if b.ndim == 1 else b
     cdef omat x
+    cdef int status
 
     if rhs.ndim != 2 or oarr_nrows(&lu_and_piv.factor.A) != oarr_shape(&rhs.arr, 0):
 
@@ -91,8 +123,30 @@ def lu_solve(_LU lu_and_piv, omat b, out=None):
 
     # end if
 
+    if out is not None and isinstance(out, omat) and b.ndim == 2:
+
+        result = _soa_out_target(<omat>out, b.shape)
+
+        with nogil:
+
+            status = oarr_lu_solve(&lu_and_piv.factor, &rhs.arr, &result.arr, _dhl)
+
+        # end with
+
+        _status("lu_solve", status)
+        return out
+
+    # end if
+
     result = omat.__new__(omat)
-    _soa_ok("lu_solve", oarr_lu_solve(&lu_and_piv.factor, &rhs.arr, &result.arr, _dhl), &result.arr)
+
+    with nogil:
+
+        status = oarr_lu_solve(&lu_and_piv.factor, &rhs.arr, &result.arr, _dhl)
+
+    # end with
+
+    _soa_ok("lu_solve", status, &result.arr)
     x = result
 
     if b.ndim == 1:
@@ -145,11 +199,12 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
 
     cdef arro_t aos_result
     cdef arro aos_matrix, aos_rhs
+    cdef int status
 
-    # The common case first: two SoA arrays, no holder (one C-level call; shapes read in C).
-    if out is None and isinstance(K_in, omat) and isinstance(b_in, omat):
+    # The common case first: two SoA arrays (shapes and out= handled in _soa_solve).
+    if isinstance(K_in, omat) and isinstance(b_in, omat):
 
-        return _soa_solve(K_in, b_in)
+        return _soa_solve(K_in, b_in, out)
 
     # end if
 
@@ -203,8 +258,14 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
         # end if
 
         aos_result = arro_init()
-        _aos_ok("solve", arro_solve_to(&aos_matrix.arr, &aos_rhs.arr, &aos_result, _dhl),
-                &aos_result)
+
+        with nogil:
+
+            status = arro_solve_to(&aos_matrix.arr, &aos_rhs.arr, &aos_result, _dhl)
+
+        # end with
+
+        _aos_ok("solve", status, &aos_result)
         return arro.wrap(aos_result)
 
     # end if
@@ -216,7 +277,7 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
     # end if
 
     # NumPy 2's linalg.solve rule: 1-D b is one vector; batch axes broadcast (contracts 11.3).
-    return _soa_solve(K_in, b_in)
+    return _soa_solve(K_in, b_in, out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -299,6 +360,7 @@ def inv(arr, out=None):
     cdef omat soa_matrix
     cdef arro aos_matrix
     cdef int32_t nd
+    cdef int status
 
     if isinstance(arr, arro):
 
@@ -316,7 +378,13 @@ def inv(arr, out=None):
         _square_check("inv", arro_ndim(&aos_matrix.arr), arro_nrows(&aos_matrix.arr),
                       arro_ncols(&aos_matrix.arr))
 
-        _aos_ok("inv", arro_inv_to(&aos_matrix.arr, &aos_result, _dhl), &aos_result)
+        with nogil:
+
+            status = arro_inv_to(&aos_matrix.arr, &aos_result, _dhl)
+
+        # end with
+
+        _aos_ok("inv", status, &aos_result)
         return _finish(arro.wrap(aos_result), out)
 
     # end if
@@ -334,8 +402,30 @@ def inv(arr, out=None):
     _square_check("inv", nd, oarr_shape(&soa_matrix.arr, nd - 2) if nd >= 2 else 0,
                   oarr_shape(&soa_matrix.arr, nd - 1) if nd >= 2 else 0)
 
+    if out is not None and isinstance(out, omat):
+
+        result = _soa_out_target(<omat>out, soa_matrix.shape)
+
+        with nogil:
+
+            status = oarr_inv_to(&soa_matrix.arr, &result.arr, _dhl)
+
+        # end with
+
+        _status("inv", status)
+        return out
+
+    # end if
+
     result = omat.__new__(omat)
-    _soa_ok("inv", oarr_inv_to(&soa_matrix.arr, &result.arr, _dhl), &result.arr)
+
+    with nogil:
+
+        status = oarr_inv_to(&soa_matrix.arr, &result.arr, _dhl)
+
+    # end with
+
+    _soa_ok("inv", status, &result.arr)
     return _finish(result, out)
 
 # end function
@@ -447,7 +537,11 @@ def det(arr, out=None, singular="error"):
 
         _square_check("det", nd, arro_nrows(&aos_matrix.arr), arro_ncols(&aos_matrix.arr))
 
-        status = arro_det_to(&aos_matrix.arr, &result, _dhl)
+        with nogil:
+
+            status = arro_det_to(&aos_matrix.arr, &result, _dhl)
+
+        # end with
 
     elif isinstance(arr, omat):
 
@@ -460,13 +554,39 @@ def det(arr, out=None, singular="error"):
         # A stack (..., n, n): an omat of the batch shape, computed in C (7c).
         if nd > 2:
 
+            if out is not None and isinstance(out, omat):
+
+                stacked = _soa_out_target(<omat>out, soa_matrix.shape[:-2])
+
+                with nogil:
+
+                    status = oarr_det_nd_to(&soa_matrix.arr, mode, &stacked.arr, _dhl)
+
+                # end with
+
+                _status("det", status)
+                return out
+
+            # end if
+
             stacked = omat.__new__(omat)
-            _soa_ok("det", oarr_det_nd_to(&soa_matrix.arr, mode, &stacked.arr, _dhl), &stacked.arr)
+
+            with nogil:
+
+                status = oarr_det_nd_to(&soa_matrix.arr, mode, &stacked.arr, _dhl)
+
+            # end with
+
+            _soa_ok("det", status, &stacked.arr)
             return _finish(stacked, out)
 
         # end if
 
-        status = oarr_det_ex_to(&soa_matrix.arr, mode, &result, _dhl)
+        with nogil:
+
+            status = oarr_det_ex_to(&soa_matrix.arr, mode, &result, _dhl)
+
+        # end with
 
     else:
 

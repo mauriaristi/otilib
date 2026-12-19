@@ -115,8 +115,8 @@ cdef oarrss _fe_view(_ssfe value):
 
     cdef oarrss view = oarrss.__new__(oarrss)
 
-    view.arr = value.fe.arr
-    view.arr.flag = 0
+    oarrss_view_temp(&value.fe.arr, oarrss_nrows(&value.fe.arr), oarrss_ncols(&value.fe.arr),
+                     &view.arr)
 
     return view
 
@@ -218,6 +218,8 @@ cdef object _fe_binary(_ssfe left, object other, str op, bint reverse):
     cdef oarrss plain
     cdef _ssfe g
     cdef bint array = _fe_is_array(left)
+    cdef int op_code = 0 if op == "add" else (1 if op == "sub" else (2 if op == "mul" else 3))
+    cdef int status = 0
 
     other = _fe_plain(other)
 
@@ -225,37 +227,48 @@ cdef object _fe_binary(_ssfe left, object other, str op, bint reverse):
 
         r = other
 
-        if op == "add":
+        with nogil:
 
-            oarrss_sum_rO_to(r, &A.arr, &res.arr, _dhl)
+            if op_code == 0:
 
-        elif op == "sub":
+                status = oarrss_sum_rO_to(r, &A.arr, &res.arr, _dhl)
 
-            if reverse:
+            elif op_code == 1:
 
-                oarrss_sub_rO_to(r, &A.arr, &res.arr, _dhl)
+                if reverse:
 
-            else:
+                    status = oarrss_sub_rO_to(r, &A.arr, &res.arr, _dhl)
 
-                oarrss_sub_Or_to(&A.arr, r, &res.arr, _dhl)
+                else:
 
-            # end if
+                    status = oarrss_sub_Or_to(&A.arr, r, &res.arr, _dhl)
 
-        elif op == "mul":
+                # end if
 
-            oarrss_mul_rO_to(r, &A.arr, &res.arr, _dhl)
+            elif op_code == 2:
 
-        else:
-
-            if reverse:
-
-                oarrss_div_rO_to(r, &A.arr, &res.arr, _dhl)
+                status = oarrss_mul_rO_to(r, &A.arr, &res.arr, _dhl)
 
             else:
 
-                oarrss_div_Or_to(&A.arr, r, &res.arr, _dhl)
+                if reverse:
+
+                    status = oarrss_div_rO_to(r, &A.arr, &res.arr, _dhl)
+
+                else:
+
+                    status = oarrss_div_Or_to(&A.arr, r, &res.arr, _dhl)
+
+                # end if
 
             # end if
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, op)
 
         # end if
 
@@ -267,37 +280,48 @@ cdef object _fe_binary(_ssfe left, object other, str op, bint reverse):
 
         o = other
 
-        if op == "add":
+        with nogil:
 
-            oarrss_sum_oO_to(&o.num, &A.arr, &res.arr, _dhl)
+            if op_code == 0:
 
-        elif op == "sub":
+                status = oarrss_sum_oO_to(&o.num, &A.arr, &res.arr, _dhl)
 
-            if reverse:
+            elif op_code == 1:
 
-                oarrss_sub_oO_to(&o.num, &A.arr, &res.arr, _dhl)
+                if reverse:
 
-            else:
+                    status = oarrss_sub_oO_to(&o.num, &A.arr, &res.arr, _dhl)
 
-                oarrss_sub_Oo_to(&A.arr, &o.num, &res.arr, _dhl)
+                else:
 
-            # end if
+                    status = oarrss_sub_Oo_to(&A.arr, &o.num, &res.arr, _dhl)
 
-        elif op == "mul":
+                # end if
 
-            oarrss_mul_oO_to(&o.num, &A.arr, &res.arr, _dhl)
+            elif op_code == 2:
 
-        else:
-
-            if reverse:
-
-                oarrss_div_oO_to(&o.num, &A.arr, &res.arr, _dhl)
+                status = oarrss_mul_oO_to(&o.num, &A.arr, &res.arr, _dhl)
 
             else:
 
-                oarrss_div_Oo_to(&A.arr, &o.num, &res.arr, _dhl)
+                if reverse:
+
+                    status = oarrss_div_oO_to(&o.num, &A.arr, &res.arr, _dhl)
+
+                else:
+
+                    status = oarrss_div_Oo_to(&A.arr, &o.num, &res.arr, _dhl)
+
+                # end if
 
             # end if
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, op)
 
         # end if
 
@@ -320,7 +344,20 @@ cdef object _fe_binary(_ssfe left, object other, str op, bint reverse):
     elif isinstance(other, oarrss):
 
         plain = other
-        feoarrss_from_oarrss_to(&plain.arr, A.nip, &tmp_b)
+
+        with nogil:
+
+            status = feoarrss_from_oarrss_to(&plain.arr, A.nip, &tmp_b)
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&tmp_b)
+            _fe_status(status, op)
+
+        # end if
+
         B = &tmp_b
         array = True
 
@@ -335,22 +372,31 @@ cdef object _fe_binary(_ssfe left, object other, str op, bint reverse):
 
         if A.nrows == 1 and A.ncols == 1:
 
-            feoarrss_bcast_to(A, B.nrows, B.ncols, &tmp_a)
+            with nogil:
+
+                status = feoarrss_bcast_to(A, B.nrows, B.ncols, &tmp_a)
+
+            # end with
+
             A = &tmp_a
 
         elif B.nrows == 1 and B.ncols == 1:
 
             X = &tmp_a if B == &tmp_b else &tmp_b
 
-            if X == &tmp_b:
+            with nogil:
 
-                feoarrss_bcast_to(B, A.nrows, A.ncols, &tmp_b)
+                if X == &tmp_b:
 
-            else:
+                    status = feoarrss_bcast_to(B, A.nrows, A.ncols, &tmp_b)
 
-                feoarrss_bcast_to(B, A.nrows, A.ncols, &tmp_a)
+                else:
 
-            # end if
+                    status = feoarrss_bcast_to(B, A.nrows, A.ncols, &tmp_a)
+
+                # end if
+
+            # end with
 
             B = X
 
@@ -363,6 +409,14 @@ cdef object _fe_binary(_ssfe left, object other, str op, bint reverse):
 
         # end if
 
+        if status != 0:
+
+            feoarrss_free(&tmp_a)
+            feoarrss_free(&tmp_b)
+            _fe_status(status, op)
+
+        # end if
+
     # end if
 
     if reverse:
@@ -371,21 +425,34 @@ cdef object _fe_binary(_ssfe left, object other, str op, bint reverse):
 
     # end if
 
-    if op == "add":
+    with nogil:
 
-        oarrss_sum_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
+        if op_code == 0:
 
-    elif op == "sub":
+            status = oarrss_sum_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
 
-        oarrss_sub_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
+        elif op_code == 1:
 
-    elif op == "mul":
+            status = oarrss_sub_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
 
-        oarrss_mul_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
+        elif op_code == 2:
 
-    else:
+            status = oarrss_mul_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
 
-        oarrss_div_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
+        else:
+
+            status = oarrss_div_OO_to(&A.arr, &B.arr, &res.arr, _dhl)
+
+        # end if
+
+    # end with
+
+    if status != 0:
+
+        feoarrss_free(&res)
+        feoarrss_free(&tmp_a)
+        feoarrss_free(&tmp_b)
+        _fe_status(status, op)
 
     # end if
 
@@ -445,7 +512,7 @@ cdef object _fe_adopt(_ssfe like, oarrss out):
     cdef feoarrss_t res = feoarrss_init()
 
     res.arr = out.arr
-    out.arr = oarrss_init()
+    oarrss_init_empty(&out.arr)
     feoarrss_set_shape(like.fe.nrows, like.fe.ncols, like.fe.nip, &res)
 
     return _fe_take(&res, _fe_is_array(like))
@@ -472,28 +539,66 @@ cdef int _fe_replace(_ssfe target, feoarrss_t *res) except -1:
         Freshly built buffer.
     """
 
-    if _has_exports(target):
+    cdef oarrss target_view, res_view
+    cdef int status
 
-        if not (target.fe.nip == res.nip and target.fe.nrows == res.nrows
-                and target.fe.ncols == res.ncols and _same_layout(&target.fe.arr, &res.arr)):
+    if target.fe.nip == res.nip and target.fe.nrows == res.nrows and (
+            target.fe.ncols == res.ncols):
+
+        target_view = _fe_view(target)
+        res_view = oarrss.__new__(oarrss)
+        oarrss_view_temp(&res.arr, oarrss_nrows(&res.arr), oarrss_ncols(&res.arr), &res_view.arr)
+        target_view._ndim = 2
+        res_view._ndim = 2
+
+        if _has_exports(target) and not _same_layout(&target.fe.arr, &res.arr):
+
+            if oarrss_trc_order(&res.arr) > oarrss_trc_order(&target.fe.arr) or _new_labels(
+                    oarrss_bases(&target.fe.arr), oarrss_nbases(&target.fe.arr),
+                    oarrss_bases(&res.arr), oarrss_nbases(&res.arr)):
+
+                feoarrss_free(res)
+                _check_no_exports(target)
+
+            # end if
+
+        # end if
+
+        # Preserve target's buffer pointer and (bases, order) reservation when res fits inside it.
+        if oarrss_trc_order(&res.arr) <= oarrss_trc_order(&target.fe.arr) and not _new_labels(
+                oarrss_bases(&target.fe.arr), oarrss_nbases(&target.fe.arr),
+                oarrss_bases(&res.arr), oarrss_nbases(&res.arr)):
+
+            _soa_store_out(target_view, res_view)
+            feoarrss_free(res)
+            res[0] = feoarrss_init()
+            return 0
+
+        # end if
+
+        with nogil:
+
+            status = oarrss_copy_to(&res.arr, &target.fe.arr)
+
+        # end with
+
+        if status != 0:
 
             feoarrss_free(res)
-            _check_no_exports(target)
+            _fe_status(status, "out")
 
         # end if
 
-        if target.fe.arr.size > 0:
-
-            memcpy(target.fe.arr.p_data, res.arr.p_data,
-                   (1 + sshelp_ndir_total(res.arr.nbases, res.arr.trc_order)) * res.arr.size
-                   * sizeof(coeff_t))
-
-        # end if
-
-        target.fe.arr.act_order = res.arr.act_order
         feoarrss_free(res)
         res[0] = feoarrss_init()
         return 0
+
+    # end if
+
+    if _has_exports(target):
+
+        feoarrss_free(res)
+        _check_no_exports(target)
 
     # end if
 
@@ -545,18 +650,25 @@ cdef object _fe_store(object result, object out):
         ares = result
         aout = out
 
+        if _out_fits(aout.shape, ares.shape):
+
+            _soa_store_out(aout, ares)
+            return out
+
+        # end if
+
         if _has_exports(aout):
 
-            # Copies in place when the layout is unchanged, else BufferError (G1.3).
-            _assign_out(aout, ares)
+            _soa_store_out(aout, ares)
             return out
 
         # end if
 
         oarrss_free(&aout.arr)
         aout.arr = ares.arr
-        ares.arr = oarrss_init()
+        oarrss_init_empty(&ares.arr)
         aout._ndim = ares._ndim
+        return out
 
     elif isinstance(result, ssotinum) and isinstance(out, ssotinum):
 
@@ -660,7 +772,7 @@ cdef object _fe_block(_ssfe value, object direction):
 
     # end if
 
-    dims[0] = value.fe.arr.size
+    dims[0] = oarrss_size(&value.fe.arr)
     flat = np.PyArray_SimpleNewFromData(1, dims, np.NPY_DOUBLE, <void *>block)
 
     return flat.reshape(shape, order="F").copy()
@@ -670,6 +782,7 @@ cdef object _fe_block(_ssfe value, object direction):
 
 
 # ********************************************************************************************************
+@cython.freelist(32)
 cdef class _ssfe:
     """
     Common storage and operations of the semi-sparse Gauss-point types.
@@ -729,7 +842,7 @@ cdef class _ssfe:
             Truncation order.
         """
 
-        return self.fe.arr.trc_order
+        return oarrss_trc_order(&self.fe.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -746,7 +859,7 @@ cdef class _ssfe:
             Active order.
         """
 
-        return self.fe.arr.act_order
+        return oarrss_act_order(&self.fe.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -763,7 +876,7 @@ cdef class _ssfe:
             Size of the active set.
         """
 
-        return self.fe.arr.nbases
+        return oarrss_nbases(&self.fe.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -781,7 +894,7 @@ cdef class _ssfe:
 
         cdef bases_t i
 
-        return [self.fe.arr.p_bases[i] for i in range(self.fe.arr.nbases)]
+        return [oarrss_bases(&self.fe.arr)[i] for i in range(oarrss_nbases(&self.fe.arr))]
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -815,8 +928,20 @@ cdef class _ssfe:
         """
 
         cdef feoarrss_t res = feoarrss_init()
+        cdef int status
 
-        feoarrss_copy_to(&self.fe, &res)
+        with nogil:
+
+            status = feoarrss_copy_to(&self.fe, &res)
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, "copy")
+
+        # end if
 
         return _fe_take(&res, _fe_is_array(self))
 
@@ -847,7 +972,7 @@ cdef class _ssfe:
 
         # end if
 
-        return _export_view(self, self.fe.arr.p_data, self.fe.arr.size, shape, False)
+        return _export_view(self, oarrss_data(&self.fe.arr), oarrss_size(&self.fe.arr), shape, False)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -928,8 +1053,22 @@ cdef class _ssfe:
         """
 
         cdef feoarrss_t res = feoarrss_init()
+        cdef ord_t c_ord = <ord_t>order
+        cdef int status
 
-        oarrss_get_order_im_to(order, &self.fe.arr, &res.arr)
+        with nogil:
+
+            status = oarrss_get_order_im_to(c_ord, &self.fe.arr, &res.arr)
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, "get_order_im")
+
+        # end if
+
         feoarrss_set_shape(self.fe.nrows, self.fe.ncols, self.fe.nip, &res)
 
         return _fe_take(&res, _fe_is_array(self))
@@ -955,8 +1094,23 @@ cdef class _ssfe:
 
         cdef tuple pair = _direction(humdir)
         cdef feoarrss_t res = feoarrss_init()
+        cdef imdir_t d_idx = <imdir_t>pair[0]
+        cdef ord_t d_ord = <ord_t>pair[1]
+        cdef int status
 
-        oarrss_truncate_im_to(pair[0], pair[1], &self.fe.arr, &res.arr)
+        with nogil:
+
+            status = oarrss_truncate_im_to(d_idx, d_ord, &self.fe.arr, &res.arr)
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, "truncate")
+
+        # end if
+
         feoarrss_set_shape(self.fe.nrows, self.fe.ncols, self.fe.nip, &res)
 
         return _fe_take(&res, _fe_is_array(self))
@@ -981,8 +1135,22 @@ cdef class _ssfe:
         """
 
         cdef feoarrss_t res = feoarrss_init()
+        cdef ord_t c_ord = <ord_t>order
+        cdef int status
 
-        oarrss_truncate_order_to(order, &self.fe.arr, &res.arr)
+        with nogil:
+
+            status = oarrss_truncate_order_to(c_ord, &self.fe.arr, &res.arr)
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, "truncate_order")
+
+        # end if
+
         feoarrss_set_shape(self.fe.nrows, self.fe.ncols, self.fe.nip, &res)
 
         return _fe_take(&res, _fe_is_array(self))
@@ -1008,6 +1176,7 @@ cdef class _ssfe:
         cdef oarrss plain
         cdef ssotinum o
         cdef uint64_t e
+        cdef int status = 0
 
         rhs = _fe_plain(rhs)
 
@@ -1023,11 +1192,19 @@ cdef class _ssfe:
 
             if g.fe.nrows == self.fe.nrows and g.fe.ncols == self.fe.ncols:
 
-                feoarrss_copy_to(&g.fe, &res)
+                with nogil:
+
+                    status = feoarrss_copy_to(&g.fe, &res)
+
+                # end with
 
             elif g.fe.nrows == 1 and g.fe.ncols == 1:
 
-                feoarrss_bcast_to(&g.fe, self.fe.nrows, self.fe.ncols, &res)
+                with nogil:
+
+                    status = feoarrss_bcast_to(&g.fe, self.fe.nrows, self.fe.ncols, &res)
+
+                # end with
 
             else:
 
@@ -1035,35 +1212,68 @@ cdef class _ssfe:
 
             # end if
 
+            if status != 0:
+
+                feoarrss_free(&res)
+                _fe_status(status, "set")
+
+            # end if
+
         elif isinstance(rhs, oarrss):
 
             plain = rhs
 
-            if plain.arr.nrows != self.fe.nrows or plain.arr.ncols != self.fe.ncols:
+            if oarrss_nrows(&plain.arr) != self.fe.nrows or oarrss_ncols(&plain.arr) != self.fe.ncols:
 
                 raise ValueError("shape mismatch in set()")
 
             # end if
 
-            feoarrss_from_oarrss_to(&plain.arr, self.fe.nip, &res)
+            with nogil:
+
+                status = feoarrss_from_oarrss_to(&plain.arr, self.fe.nip, &res)
+
+            # end with
+
+            if status != 0:
+
+                feoarrss_free(&res)
+                _fe_status(status, "set")
+
+            # end if
 
         else:
 
-            zero = feoarrss_zeros(self.fe.arr.p_bases, self.fe.arr.nbases, self.fe.nrows,
-                                  self.fe.ncols, self.fe.nip, self.fe.arr.trc_order)
+            zero = feoarrss_zeros(oarrss_bases(&self.fe.arr), oarrss_nbases(&self.fe.arr),
+                                  self.fe.nrows,
+                                  self.fe.ncols, self.fe.nip, oarrss_trc_order(&self.fe.arr))
 
             if isinstance(rhs, ssotinum):
 
                 o = rhs
-                oarrss_sum_oO_to(&o.num, &zero.arr, &res.arr, _dhl)
-                feoarrss_set_shape(self.fe.nrows, self.fe.ncols, self.fe.nip, &res)
+
+                with nogil:
+
+                    status = oarrss_sum_oO_to(&o.num, &zero.arr, &res.arr, _dhl)
+
+                # end with
+
                 feoarrss_free(&zero)
+
+                if status != 0:
+
+                    feoarrss_free(&res)
+                    _fe_status(status, "set")
+
+                # end if
+
+                feoarrss_set_shape(self.fe.nrows, self.fe.ncols, self.fe.nip, &res)
 
             elif isinstance(rhs, Real):
 
-                for e in range(zero.arr.size):
+                for e in range(oarrss_size(&zero.arr)):
 
-                    zero.arr.p_data[e] = rhs
+                    oarrss_data(&zero.arr)[e] = rhs
 
                 # end for
 
@@ -1175,7 +1385,7 @@ cdef class _ssfe:
 
         return "{}< shape: {}, nip: {}, bases: {}, order: {}, re:\n{}>".format(
             type(self).__name__, (self.fe.nrows, self.fe.ncols), self.fe.nip,
-            self.get_active_bases(), self.fe.arr.trc_order, repr(self.real))
+            self.get_active_bases(), oarrss_trc_order(&self.fe.arr), repr(self.real))
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1217,8 +1427,21 @@ cdef class _ssfe:
         """
 
         cdef feoarrss_t res = feoarrss_init()
+        cdef int status
 
-        oarrss_neg_to(&self.fe.arr, &res.arr, _dhl)
+        with nogil:
+
+            status = oarrss_neg_to(&self.fe.arr, &res.arr, _dhl)
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, "neg")
+
+        # end if
+
         feoarrss_set_shape(self.fe.nrows, self.fe.ncols, self.fe.nip, &res)
 
         return _fe_take(&res, _fe_is_array(self))
@@ -1529,6 +1752,8 @@ cdef class _ssfe:
         """
 
         cdef feoarrss_t res = feoarrss_init()
+        cdef double exp_val
+        cdef int status
 
         if modulo is not None or not isinstance(exponent, Real):
 
@@ -1536,7 +1761,21 @@ cdef class _ssfe:
 
         # end if
 
-        oarrss_pow_to(&self.fe.arr, exponent, &res.arr, _dhl)
+        exp_val = float(exponent)
+
+        with nogil:
+
+            status = oarrss_pow_to(&self.fe.arr, exp_val, &res.arr, _dhl)
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, "pow")
+
+        # end if
+
         feoarrss_set_shape(self.fe.nrows, self.fe.ncols, self.fe.nip, &res)
 
         return _fe_take(&res, _fe_is_array(self))
@@ -1732,13 +1971,27 @@ cdef class ssotife(_ssfe):
         """
 
         cdef int64_t k = _fe_point(ip, self.fe.nip)
-        cdef oarrss_t one = oarrss_init()
+        cdef oarrss_t one
         cdef ssotinum_t num = ssoti_init()
+        cdef int status
 
-        feoarrss_get_ip_to(k, &self.fe, &one)
-        oarrss_get_item_to(0, 0, &one, &num)
-        oarrss_free(&one)
+        oarrss_init_empty(&one)
 
+        with nogil:
+
+            status = feoarrss_get_ip_to(k, &self.fe, &one)
+
+            if status == 0:
+
+                status = oarrss_get_item_to(0, 0, &one, &num)
+
+            # end if
+
+            oarrss_free(&one)
+
+        # end with
+
+        _ss_ok("getitem", status, &num)
         return ssotinum.wrap(num)
 
     # end function
@@ -1759,6 +2012,7 @@ cdef class ssotife(_ssfe):
 
         cdef int64_t k = _fe_point(ip, self.fe.nip)
         cdef ssotinum o
+        cdef int status
 
         value = _fe_plain(value)
 
@@ -1766,11 +2020,13 @@ cdef class ssotife(_ssfe):
 
             o = value
             _check_arr_growth(self, &self.fe.arr, o.num.p_bases, o.num.nbases, o.num.trc_order)
-            feoarrss_set_ijk_o(&o.num, 0, 0, k, &self.fe)
+            status = feoarrss_set_ijk_o(&o.num, 0, 0, k, &self.fe)
+            _fe_status(status, "setitem")
 
         elif isinstance(value, Real):
 
-            feoarrss_set_ijk_r(value, 0, 0, k, &self.fe)
+            status = feoarrss_set_ijk_r(value, 0, 0, k, &self.fe)
+            _fe_status(status, "setitem")
 
         else:
 
@@ -1793,7 +2049,8 @@ cdef class ssotife(_ssfe):
         """
 
         return "ssotife(nip={}, bases={}, order={}, real={})".format(
-            self.fe.nip, self.get_active_bases(), self.fe.arr.trc_order, self.real.tolist())
+            self.fe.nip, self.get_active_bases(), oarrss_trc_order(&self.fe.arr),
+            self.real.tolist())
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -2180,8 +2437,20 @@ cdef class oarrssfe(_ssfe):
         """
 
         cdef feoarrss_t res = feoarrss_init()
+        cdef int status
 
-        feoarrss_transpose_to(&self.fe, &res)
+        with nogil:
+
+            status = feoarrss_transpose_to(&self.fe, &res)
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, "T")
+
+        # end if
 
         return _fe_take(&res, True)
 
@@ -2205,10 +2474,18 @@ cdef class oarrssfe(_ssfe):
         """
 
         cdef int64_t k = _fe_point(ip, self.fe.nip)
-        cdef oarrss_t res = oarrss_init()
+        cdef oarrss_t res
+        cdef int status
 
-        feoarrss_get_ip_to(k, &self.fe, &res)
+        oarrss_init_empty(&res)
 
+        with nogil:
+
+            status = feoarrss_get_ip_to(k, &self.fe, &res)
+
+        # end with
+
+        _soa_ok("get_ip", status, &res)
         return oarrss.wrap(res)
 
     # end function
@@ -2229,6 +2506,7 @@ cdef class oarrssfe(_ssfe):
 
         cdef int64_t k = _fe_point(ip, self.fe.nip)
         cdef oarrss plain
+        cdef int status
 
         value = _fe_plain(value)
 
@@ -2240,14 +2518,22 @@ cdef class oarrssfe(_ssfe):
 
         plain = value
 
-        if plain.arr.nrows != self.fe.nrows or plain.arr.ncols != self.fe.ncols:
+        if oarrss_nrows(&plain.arr) != self.fe.nrows or oarrss_ncols(&plain.arr) != self.fe.ncols:
 
             raise ValueError("shape mismatch in set_ip()")
 
         # end if
 
-        _check_arr_growth(self, &self.fe.arr, plain.arr.p_bases, plain.arr.nbases, plain.arr.trc_order)
-        feoarrss_set_ip(&plain.arr, k, &self.fe)
+        _check_arr_growth(self, &self.fe.arr, oarrss_bases(&plain.arr),
+                          oarrss_nbases(&plain.arr), oarrss_trc_order(&plain.arr))
+
+        with nogil:
+
+            status = feoarrss_set_ip(&plain.arr, k, &self.fe)
+
+        # end with
+
+        _fe_status(status, "set_ip")
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -2270,6 +2556,7 @@ cdef class oarrssfe(_ssfe):
         """
 
         cdef ssotinum o
+        cdef int status
 
         rhs = _fe_plain(rhs)
 
@@ -2277,11 +2564,13 @@ cdef class oarrssfe(_ssfe):
 
             o = rhs
             _check_arr_growth(self, &self.fe.arr, o.num.p_bases, o.num.nbases, o.num.trc_order)
-            feoarrss_set_ijk_o(&o.num, i, j, k, &self.fe)
+            status = feoarrss_set_ijk_o(&o.num, i, j, k, &self.fe)
+            _fe_status(status, "set_ijk")
 
         elif isinstance(rhs, Real):
 
-            feoarrss_set_ijk_r(rhs, i, j, k, &self.fe)
+            status = feoarrss_set_ijk_r(rhs, i, j, k, &self.fe)
+            _fe_status(status, "set_ijk")
 
         else:
 
@@ -2337,8 +2626,22 @@ cdef class oarrssfe(_ssfe):
         cdef tuple rows = parsed[0]
         cdef tuple cols = parsed[1]
         cdef feoarrss_t res = feoarrss_init()
+        cdef uint64_t r0 = rows[0], rn = rows[1], c0 = cols[0], cn = cols[1]
+        cdef int64_t rs = rows[2], cs = cols[2]
+        cdef int status
 
-        feoarrss_get_slice_to(&self.fe, rows[0], rows[1], rows[2], cols[0], cols[1], cols[2], &res)
+        with nogil:
+
+            status = feoarrss_get_slice_to(&self.fe, r0, rn, rs, c0, cn, cs, &res)
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, "getitem")
+
+        # end if
 
         return _fe_take(&res, not parsed[2])
 
@@ -2362,9 +2665,12 @@ cdef class oarrssfe(_ssfe):
         cdef tuple parsed = _fe_key(key, self.fe.nrows, self.fe.ncols)
         cdef tuple rows = parsed[0]
         cdef tuple cols = parsed[1]
+        cdef uint64_t r0 = rows[0], rn = rows[1], c0 = cols[0], cn = cols[1]
+        cdef int64_t rs = rows[2], cs = cols[2]
         cdef feoarrss_t tmp = feoarrss_init()
         cdef _ssfe g
         cdef oarrss plain
+        cdef int status = 0
 
         value = _fe_plain(value)
 
@@ -2380,11 +2686,21 @@ cdef class oarrssfe(_ssfe):
 
             if g is self:
 
-                feoarrss_copy_to(&g.fe, &tmp)
-                feoarrss_set_slice(&tmp, rows[0], rows[1], rows[2], cols[0], cols[1], cols[2],
-                                   &self.fe)
-                feoarrss_free(&tmp)
+                with nogil:
 
+                    status = feoarrss_copy_to(&g.fe, &tmp)
+
+                    if status == 0:
+
+                        status = feoarrss_set_slice(&tmp, r0, rn, rs, c0, cn, cs, &self.fe)
+
+                    # end if
+
+                    feoarrss_free(&tmp)
+
+                # end with
+
+                _fe_status(status, "setitem")
                 return
 
             # end if
@@ -2396,34 +2712,59 @@ cdef class oarrssfe(_ssfe):
 
             # end if
 
-            _check_arr_growth(self, &self.fe.arr, g.fe.arr.p_bases, g.fe.arr.nbases,
-                              g.fe.arr.trc_order)
-            feoarrss_set_slice(&g.fe, rows[0], rows[1], rows[2], cols[0], cols[1], cols[2],
-                               &self.fe)
+            _check_arr_growth(self, &self.fe.arr, oarrss_bases(&g.fe.arr), oarrss_nbases(&g.fe.arr),
+                              oarrss_trc_order(&g.fe.arr))
+
+            with nogil:
+
+                status = feoarrss_set_slice(&g.fe, r0, rn, rs, c0, cn, cs, &self.fe)
+
+            # end with
+
+            _fe_status(status, "setitem")
 
         elif isinstance(value, oarrss):
 
             plain = value
 
-            if plain.arr.nrows != rows[1] or plain.arr.ncols != cols[1]:
+            if oarrss_nrows(&plain.arr) != rows[1] or oarrss_ncols(&plain.arr) != cols[1]:
 
                 raise ValueError("shape mismatch in Gauss-array assignment")
 
             # end if
 
-            _check_arr_growth(self, &self.fe.arr, plain.arr.p_bases, plain.arr.nbases,
-                              plain.arr.trc_order)
-            feoarrss_from_oarrss_to(&plain.arr, self.fe.nip, &tmp)
-            feoarrss_set_slice(&tmp, rows[0], rows[1], rows[2], cols[0], cols[1], cols[2], &self.fe)
-            feoarrss_free(&tmp)
+            _check_arr_growth(self, &self.fe.arr, oarrss_bases(&plain.arr),
+                              oarrss_nbases(&plain.arr), oarrss_trc_order(&plain.arr))
+
+            with nogil:
+
+                status = feoarrss_from_oarrss_to(&plain.arr, self.fe.nip, &tmp)
+
+                if status == 0:
+
+                    status = feoarrss_set_slice(&tmp, r0, rn, rs, c0, cn, cs, &self.fe)
+
+                # end if
+
+                feoarrss_free(&tmp)
+
+            # end with
+
+            _fe_status(status, "setitem")
 
         elif isinstance(value, (Real, ssotinum)):
 
             g = _fe_scalar(value, (), 0, self.fe.nip)
-            _check_arr_growth(self, &self.fe.arr, g.fe.arr.p_bases, g.fe.arr.nbases,
-                              g.fe.arr.trc_order)
-            feoarrss_set_slice(&g.fe, rows[0], rows[1], rows[2], cols[0], cols[1], cols[2],
-                               &self.fe)
+            _check_arr_growth(self, &self.fe.arr, oarrss_bases(&g.fe.arr), oarrss_nbases(&g.fe.arr),
+                              oarrss_trc_order(&g.fe.arr))
+
+            with nogil:
+
+                status = feoarrss_set_slice(&g.fe, r0, rn, rs, c0, cn, cs, &self.fe)
+
+            # end with
+
+            _fe_status(status, "setitem")
 
         else:
 
@@ -2541,7 +2882,7 @@ cdef class oarrssfe(_ssfe):
         """
 
         return "oarrssfe(shape={}, nip={}, bases={}, order={})\nreal =\n{}".format(
-            self.shape, self.fe.nip, self.get_active_bases(), self.fe.arr.trc_order,
+            self.shape, self.fe.nip, self.get_active_bases(), oarrss_trc_order(&self.fe.arr),
             repr(self.real))
 
     # end function
@@ -2646,6 +2987,7 @@ def _fe_scalar(value, bases, order, nip):
     cdef feoarrss_t zero, res = feoarrss_init()
     cdef ssotinum o
     cdef uint64_t ip
+    cdef int status
 
     if order < 0 or order > _MAXORDER_OTI:
 
@@ -2671,16 +3013,35 @@ def _fe_scalar(value, bases, order, nip):
     if isinstance(value, ssotinum):
 
         o = value
-        feoarrss_grow(o.num.p_bases, o.num.nbases, o.num.trc_order, &zero)
-        oarrss_sum_oO_to(&o.num, &zero.arr, &res.arr, _dhl)
+
+        with nogil:
+
+            status = feoarrss_grow(o.num.p_bases, o.num.nbases, o.num.trc_order, &zero)
+
+            if status == 0:
+
+                status = oarrss_sum_oO_to(&o.num, &zero.arr, &res.arr, _dhl)
+
+            # end if
+
+            feoarrss_free(&zero)
+
+        # end with
+
+        if status != 0:
+
+            feoarrss_free(&res)
+            _fe_status(status, "scalar")
+
+        # end if
+
         feoarrss_set_shape(1, 1, nip, &res)
-        feoarrss_free(&zero)
 
     elif isinstance(value, Real):
 
         for ip in range(nip):
 
-            zero.arr.p_data[ip] = value
+            oarrss_data(&zero.arr)[ip] = value
 
         # end for
 
@@ -2720,9 +3081,11 @@ def gauss_integrate(val, w, out=None):
     """
 
     cdef _ssfe v, g
-    cdef oarrss_t res = oarrss_init()
+    cdef oarrss_t res
     cdef ssotinum_t num = ssoti_init()
     cdef int status
+
+    oarrss_init_empty(&res)
 
     if not isinstance(val, _ssfe) or not isinstance(w, ssotife):
 
@@ -2732,14 +3095,14 @@ def gauss_integrate(val, w, out=None):
 
     v = val
     g = w
-    status = feoarrss_integrate_to(&v.fe, &g.fe, &res, _dhl)
 
-    if status != 0:
+    with nogil:
 
-        oarrss_free(&res)
-        _fe_status(status, "gauss_integrate")
+        status = feoarrss_integrate_to(&v.fe, &g.fe, &res, _dhl)
 
-    # end if
+    # end with
+
+    _soa_ok("gauss_integrate", status, &res)
 
     if _fe_is_array(v):
 
@@ -2747,8 +3110,9 @@ def gauss_integrate(val, w, out=None):
 
     # end if
 
-    oarrss_get_item_to(0, 0, &res, &num)
+    status = oarrss_get_item_to(0, 0, &res, &num)
     oarrss_free(&res)
+    _ss_ok("gauss_integrate", status, &num)
 
     return _fe_store(ssotinum.wrap(num), out)
 
@@ -2795,19 +3159,33 @@ def _fe_dot(left, right, out=None):
 
         # end if
 
-        status = feoarrss_matmul_FF_to(&a.fe, &b.fe, &res, _dhl)
+        with nogil:
+
+            status = feoarrss_matmul_FF_to(&a.fe, &b.fe, &res, _dhl)
+
+        # end with
 
     elif isinstance(left, _ssfe) and isinstance(right, oarrss):
 
         a = left
         p = right
-        status = feoarrss_matmul_FO_to(&a.fe, &p.arr, &res, _dhl)
+
+        with nogil:
+
+            status = feoarrss_matmul_FO_to(&a.fe, &p.arr, &res, _dhl)
+
+        # end with
 
     elif isinstance(left, oarrss) and isinstance(right, _ssfe):
 
         p = left
         b = right
-        status = feoarrss_matmul_OF_to(&p.arr, &b.fe, &res, _dhl)
+
+        with nogil:
+
+            status = feoarrss_matmul_OF_to(&p.arr, &b.fe, &res, _dhl)
+
+        # end with
 
     else:
 
@@ -2876,19 +3254,33 @@ def _fe_dot_product(left, right, out=None):
 
         # end if
 
-        status = feoarrss_dot_product_FF_to(&a.fe, &b.fe, &res, _dhl)
+        with nogil:
+
+            status = feoarrss_dot_product_FF_to(&a.fe, &b.fe, &res, _dhl)
+
+        # end with
 
     elif isinstance(left, _ssfe) and isinstance(right, oarrss):
 
         a = left
         p = right
-        status = feoarrss_dot_product_FO_to(&a.fe, &p.arr, &res, _dhl)
+
+        with nogil:
+
+            status = feoarrss_dot_product_FO_to(&a.fe, &p.arr, &res, _dhl)
+
+        # end with
 
     elif isinstance(left, oarrss) and isinstance(right, _ssfe):
 
         p = left
         b = right
-        status = feoarrss_dot_product_FO_to(&b.fe, &p.arr, &res, _dhl)
+
+        with nogil:
+
+            status = feoarrss_dot_product_FO_to(&b.fe, &p.arr, &res, _dhl)
+
+        # end with
 
     else:
 
@@ -2929,7 +3321,13 @@ def _fe_det(value, out=None):
 
     cdef _ssfe a = value
     cdef feoarrss_t res = feoarrss_init()
-    cdef int status = feoarrss_det_to(&a.fe, &res, _dhl)
+    cdef int status
+
+    with nogil:
+
+        status = feoarrss_det_to(&a.fe, &res, _dhl)
+
+    # end with
 
     if status != 0:
 
@@ -2964,7 +3362,13 @@ def _fe_inv(value, out=None):
 
     cdef _ssfe a = value
     cdef feoarrss_t res = feoarrss_init()
-    cdef int status = feoarrss_inv_to(&a.fe, &res, _dhl)
+    cdef int status
+
+    with nogil:
+
+        status = feoarrss_inv_to(&a.fe, &res, _dhl)
+
+    # end with
 
     if status != 0:
 
@@ -2999,8 +3403,20 @@ def _fe_transpose(value, out=None):
 
     cdef _ssfe a = value
     cdef feoarrss_t res = feoarrss_init()
+    cdef int status
 
-    feoarrss_transpose_to(&a.fe, &res)
+    with nogil:
+
+        status = feoarrss_transpose_to(&a.fe, &res)
+
+    # end with
+
+    if status != 0:
+
+        feoarrss_free(&res)
+        _fe_status(status, "transpose")
+
+    # end if
 
     return _fe_store(_fe_take(&res, _fe_is_array(a)), out)
 

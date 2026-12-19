@@ -36,7 +36,27 @@ def dot(lhs, rhs, out=None):
 
     if _dot_scales(lhs) or _dot_scales(rhs):
 
+        if out is not None and isinstance(out, oarrss):
+
+            if isinstance(lhs, oarrss):
+
+                return _array_binary(lhs, rhs, "mul", False, out)
+
+            elif isinstance(rhs, oarrss):
+
+                return _array_binary(rhs, lhs, "mul", True, out)
+
+            # end if
+
+        # end if
+
         return _finish(lhs * rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(lhs, oarrss) and isinstance(rhs, oarrss) and isinstance(out, oarrss):
+
+        return _soa_matmul(lhs, rhs, out)
 
     # end if
 
@@ -100,6 +120,12 @@ def matmul(lhs, rhs, out=None):
 
     # end if
 
+    if out is not None and isinstance(lhs, oarrss) and isinstance(rhs, oarrss) and isinstance(out, oarrss):
+
+        return _soa_matmul(lhs, rhs, out)
+
+    # end if
+
     return _finish(lhs @ rhs, out)
 
 # end function
@@ -129,6 +155,20 @@ def sum(lhs, rhs, out=None):
     if isinstance(lhs, _ssfe) or isinstance(rhs, _ssfe):
 
         return _fe_arith("add", lhs, rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(out, oarrss):
+
+        if isinstance(lhs, oarrss):
+
+            return _array_binary(lhs, rhs, "add", False, out)
+
+        elif isinstance(rhs, oarrss):
+
+            return _array_binary(rhs, lhs, "add", True, out)
+
+        # end if
 
     # end if
 
@@ -164,6 +204,20 @@ def sub(lhs, rhs, out=None):
 
     # end if
 
+    if out is not None and isinstance(out, oarrss):
+
+        if isinstance(lhs, oarrss):
+
+            return _array_binary(lhs, rhs, "sub", False, out)
+
+        elif isinstance(rhs, oarrss):
+
+            return _array_binary(rhs, lhs, "sub", True, out)
+
+        # end if
+
+    # end if
+
     return _finish(lhs - rhs, out)
 
 # end function
@@ -193,6 +247,20 @@ def mul(lhs, rhs, out=None):
     if isinstance(lhs, _ssfe) or isinstance(rhs, _ssfe):
 
         return _fe_arith("mul", lhs, rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(out, oarrss):
+
+        if isinstance(lhs, oarrss):
+
+            return _array_binary(lhs, rhs, "mul", False, out)
+
+        elif isinstance(rhs, oarrss):
+
+            return _array_binary(rhs, lhs, "mul", True, out)
+
+        # end if
 
     # end if
 
@@ -228,6 +296,20 @@ def div(lhs, rhs, out=None):
 
     # end if
 
+    if out is not None and isinstance(out, oarrss):
+
+        if isinstance(lhs, oarrss):
+
+            return _array_binary(lhs, rhs, "div", False, out)
+
+        elif isinstance(rhs, oarrss):
+
+            return _array_binary(rhs, lhs, "div", True, out)
+
+        # end if
+
+    # end if
+
     return _finish(lhs / rhs, out)
 
 # end function
@@ -251,6 +333,25 @@ def neg(val, out=None):
     ssotinum or oarrss or arrss
         Negated operand; ``out`` itself when it is given.
     """
+
+    cdef oarrss soa_in, soa_out
+    cdef int status
+
+    if isinstance(val, oarrss) and _soa_direct_ok(out, val.shape, &(<oarrss>val).arr, NULL):
+
+        soa_in = <oarrss>val
+        soa_out = <oarrss>out
+
+        with nogil:
+
+            status = oarrss_neg_to(&soa_in.arr, &soa_out.arr, _dhl)
+
+        # end with
+
+        _status("neg", status)
+        return out
+
+    # end if
 
     return _finish(-val, out)
 
@@ -341,6 +442,10 @@ def transpose(arr, out=None):
         Transposed copy; ``out`` itself when it is given.
     """
 
+    cdef oarrss soa_in, soa_out
+    cdef tuple rshape
+    cdef int status
+
     if isinstance(arr, _ssfe):
 
         return _fe_transpose(arr, out)
@@ -350,6 +455,28 @@ def transpose(arr, out=None):
     if not isinstance(arr, (oarrss, arrss)):
 
         raise TypeError("Unsupported types at transpose operation.")
+
+    # end if
+
+    if isinstance(arr, oarrss) and isinstance(out, oarrss):
+
+        soa_in = <oarrss>arr
+        rshape = soa_in.shape[::-1]
+
+        if _soa_direct_ok(out, rshape, &soa_in.arr, NULL):
+
+            soa_out = <oarrss>out
+
+            with nogil:
+
+                status = oarrss_transpose_to(&soa_in.arr, &soa_out.arr, _dhl)
+
+            # end with
+
+            _status("transpose", status)
+            return out
+
+        # end if
 
     # end if
 

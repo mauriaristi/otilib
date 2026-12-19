@@ -187,7 +187,7 @@ int oti_meta_create(int32_t kind, int32_t trc_order, int32_t nbases, const bases
     m->bases     = NULL;
     m->bases_i64 = NULL;
 
-    if (kind == OTI_META_BASES){
+    if (kind == OTI_META_BASES && cap_bases > 0){
 
         if (om_alloc_labels(cap_bases, &m->bases, &m->bases_i64) != OTI_OK){
             free(m);
@@ -234,7 +234,7 @@ int oti_meta_init(oti_meta_t* m, int32_t kind, int32_t trc_order, int32_t nbases
     m->bases     = NULL;
     m->bases_i64 = NULL;
 
-    if (kind == OTI_META_BASES){
+    if (kind == OTI_META_BASES && cap_bases > 0){
 
         if (om_alloc_labels(cap_bases, &m->bases, &m->bases_i64) != OTI_OK){
             return OTI_ERR_MEMORY;

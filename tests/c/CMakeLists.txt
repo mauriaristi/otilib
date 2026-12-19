@@ -126,3 +126,20 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_real_darr_abs.c")
     target_link_libraries(test_c_real_darr_abs oti oticwrap ${LINK_TARGET_OMP_C})
     add_test(NAME c_real_darr_abs_test COMMAND test_c_real_darr_abs)
 endif()
+
+# Phase U independent C oracle tests (PLAN-ndarray.md "Phase U"; build-orch/briefs/U-oracle.md):
+#   inplace  dense C/F/mixed layouts, strided views + guards, `_to` reuse and failure preservation;
+#   bases    semi-sparse SoA basis unions (equal/disjoint/nested/interleaved), orders 1-4, zero-skip;
+#   threads  semi-sparse OpenMP bit-identity at 1, 2 and N threads (below/above thresholds);
+#   status   the 13 former exit() sites in src/c/semisparse/ (gated until M4, no fork()).
+# A test whose source is not written yet is skipped, so the tree always configures.
+foreach(u_test inplace bases threads status)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_unify_${u_test}.c")
+        add_executable(test_c_unify_${u_test} test_unify_${u_test}.c)
+        target_link_libraries(test_c_unify_${u_test} oti oticwrap ${LINK_TARGET_OMP_C})
+        add_test(NAME c_unify_${u_test}_test COMMAND test_c_unify_${u_test})
+    endif()
+endforeach()
+if(TARGET test_c_unify_status)
+    target_compile_definitions(test_c_unify_status PRIVATE OTI_TEST_UNIFY_STATUS_ENABLED=1)
+endif()

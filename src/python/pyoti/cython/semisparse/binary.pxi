@@ -38,8 +38,7 @@ cdef object _set_shape(object value, tuple shape):
     if isinstance(value, oarrss):
 
         soa = value
-        soa.arr.nrows = shape[0]
-        soa.arr.ncols = shape[1]
+        oarrss_set_matrix_shape(&soa.arr, shape[0], shape[1])
         soa._ndim = 2
 
     else:
@@ -58,7 +57,7 @@ cdef object _set_shape(object value, tuple shape):
 
 
 # ********************************************************************************************************
-cdef object _array_binary(oarrss left, object other, str op, bint reverse):
+cdef object _array_binary(oarrss left, object other, str op, bint reverse, object out=None):
     """
     Dispatch an elementwise SoA operation by operand type and side.
 
@@ -75,40 +74,50 @@ cdef object _array_binary(oarrss left, object other, str op, bint reverse):
         Addition, subtraction, multiplication, or division.
     reverse : bool
         Whether other appears on the left.
+    out : oarrss, optional
+        Output holder; written directly in place when compatible.
 
     Returns
     -------
     oarrss or NotImplemented
-        Elementwise result.
+        Elementwise result, or ``out`` itself.
     """
 
     cdef oarrss rhs
     cdef tuple shape
+    cdef ssotinum_t elem
+    cdef int status
 
     if isinstance(other, oarrss):
 
         rhs = other
 
-        if rhs._ndim != left._ndim or rhs.arr.nrows != left.arr.nrows or (
-                rhs.arr.ncols != left.arr.ncols):
+        if rhs._ndim != left._ndim or oarrss_nrows(&rhs.arr) != oarrss_nrows(&left.arr) or (
+                oarrss_ncols(&rhs.arr) != oarrss_ncols(&left.arr)):
 
             shape = _broadcast_shape(left.shape, rhs.shape)
 
-            if rhs.arr.size == 1:
+            if oarrss_size(&rhs.arr) == 1:
 
-                return _set_shape(_soa_elementwise(
-                    left, ssotinum.wrap(oarrss_get_item(0, 0, &rhs.arr)), op, reverse), shape)
+                elem = ssoti_init()
+                status = oarrss_get_item_to(0, 0, &rhs.arr, &elem)
+                _ss_ok(op, status, &elem)
+                return _finish(_set_shape(_soa_elementwise(
+                    left, ssotinum.wrap(elem), op, reverse), shape), out)
 
             # end if
 
-            return _set_shape(_soa_elementwise(
-                rhs, ssotinum.wrap(oarrss_get_item(0, 0, &left.arr)), op, not reverse), shape)
+            elem = ssoti_init()
+            status = oarrss_get_item_to(0, 0, &left.arr, &elem)
+            _ss_ok(op, status, &elem)
+            return _finish(_set_shape(_soa_elementwise(
+                rhs, ssotinum.wrap(elem), op, not reverse), shape), out)
 
         # end if
 
     # end if
 
-    return _soa_elementwise(left, other, op, reverse)
+    return _soa_elementwise(left, other, op, reverse, out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -171,7 +180,7 @@ cdef object _aos_binary(arrss left, object other, str op, bint reverse):
 
 
 # ********************************************************************************************************
-cdef object _soa_elementwise(oarrss left, object other, str op, bint reverse):
+cdef object _soa_elementwise(oarrss left, object other, str op, bint reverse, object out=None):
     """
     Run an elementwise SoA operation on operands of equal shapes, or an array and a scalar.
 
@@ -185,54 +194,97 @@ cdef object _soa_elementwise(oarrss left, object other, str op, bint reverse):
         Addition, subtraction, multiplication, or division.
     reverse : bool
         Whether other appears on the left.
+    out : oarrss, optional
+        Output holder; written directly in place when compatible.
 
     Returns
     -------
     oarrss or NotImplemented
-        Elementwise result.
+        Elementwise result, or ``out`` itself.
     """
 
-    cdef oarrss rhs
+    cdef oarrss rhs, soa_out
     cdef ssotinum scalar
-    cdef oarrss_t result = oarrss_init()
+    cdef oarrss_t result
+    cdef oarrss_t *dst
+    cdef bint direct = False
+    cdef double rval
+    cdef int status = 0
+    cdef int op_code
+
+    if op == "add":
+
+        op_code = 0
+
+    elif op == "sub":
+
+        op_code = 1
+
+    elif op == "mul":
+
+        op_code = 2
+
+    else:
+
+        op_code = 3
+
+    # end if
+
+    oarrss_init_empty(&result)
 
     if isinstance(other, oarrss):
 
         rhs = other
 
-        if op == "add":
+        if out is not None and _soa_direct_ok(out, left.shape, &left.arr, &rhs.arr):
 
-            oarrss_sum_OO_to(&left.arr, &rhs.arr, &result, _dhl)
-
-        elif op == "sub":
-
-            if reverse:
-
-                oarrss_sub_OO_to(&rhs.arr, &left.arr, &result, _dhl)
-
-            else:
-
-                oarrss_sub_OO_to(&left.arr, &rhs.arr, &result, _dhl)
-
-            # end if
-
-        elif op == "mul":
-
-            oarrss_mul_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+            soa_out = <oarrss>out
+            dst = &soa_out.arr
+            direct = True
 
         else:
 
-            if reverse:
+            dst = &result
 
-                oarrss_div_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+        # end if
+
+        with nogil:
+
+            if op_code == 0:
+
+                status = oarrss_sum_OO_to(&left.arr, &rhs.arr, dst, _dhl)
+
+            elif op_code == 1:
+
+                if reverse:
+
+                    status = oarrss_sub_OO_to(&rhs.arr, &left.arr, dst, _dhl)
+
+                else:
+
+                    status = oarrss_sub_OO_to(&left.arr, &rhs.arr, dst, _dhl)
+
+                # end if
+
+            elif op_code == 2:
+
+                status = oarrss_mul_OO_to(&left.arr, &rhs.arr, dst, _dhl)
 
             else:
 
-                oarrss_div_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+                if reverse:
+
+                    status = oarrss_div_OO_to(&rhs.arr, &left.arr, dst, _dhl)
+
+                else:
+
+                    status = oarrss_div_OO_to(&left.arr, &rhs.arr, dst, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, (ssotinum, sotinum)):
 
@@ -244,75 +296,113 @@ cdef object _soa_elementwise(oarrss left, object other, str op, bint reverse):
 
         # end if
 
-        if op == "add":
+        if out is not None and _soa_direct_ok(out, left.shape, &left.arr, NULL) and (
+            not _new_labels(oarrss_bases(&left.arr), oarrss_nbases(&left.arr),
+                            scalar.num.p_bases, scalar.num.nbases)
+            or oarrss_nbases(&(<oarrss>out).arr) == 0
+        ):
 
-            oarrss_sum_oO_to(&scalar.num, &left.arr, &result, _dhl)
-
-        elif op == "sub":
-
-            if reverse:
-
-                oarrss_sub_oO_to(&scalar.num, &left.arr, &result, _dhl)
-
-            else:
-
-                oarrss_sub_Oo_to(&left.arr, &scalar.num, &result, _dhl)
-
-            # end if
-
-        elif op == "mul":
-
-            oarrss_mul_oO_to(&scalar.num, &left.arr, &result, _dhl)
+            soa_out = <oarrss>out
+            dst = &soa_out.arr
+            direct = True
 
         else:
 
-            if reverse:
+            dst = &result
 
-                oarrss_div_oO_to(&scalar.num, &left.arr, &result, _dhl)
+        # end if
+
+        with nogil:
+
+            if op_code == 0:
+
+                status = oarrss_sum_oO_to(&scalar.num, &left.arr, dst, _dhl)
+
+            elif op_code == 1:
+
+                if reverse:
+
+                    status = oarrss_sub_oO_to(&scalar.num, &left.arr, dst, _dhl)
+
+                else:
+
+                    status = oarrss_sub_Oo_to(&left.arr, &scalar.num, dst, _dhl)
+
+                # end if
+
+            elif op_code == 2:
+
+                status = oarrss_mul_oO_to(&scalar.num, &left.arr, dst, _dhl)
 
             else:
 
-                oarrss_div_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+                if reverse:
+
+                    status = oarrss_div_oO_to(&scalar.num, &left.arr, dst, _dhl)
+
+                else:
+
+                    status = oarrss_div_Oo_to(&left.arr, &scalar.num, dst, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, Real):
 
-        if op == "add":
+        rval = float(other)
 
-            oarrss_sum_rO_to(other, &left.arr, &result, _dhl)
+        if out is not None and _soa_direct_ok(out, left.shape, &left.arr, NULL):
 
-        elif op == "sub":
-
-            if reverse:
-
-                oarrss_sub_rO_to(other, &left.arr, &result, _dhl)
-
-            else:
-
-                oarrss_sub_Or_to(&left.arr, other, &result, _dhl)
-
-            # end if
-
-        elif op == "mul":
-
-            oarrss_mul_rO_to(other, &left.arr, &result, _dhl)
+            soa_out = <oarrss>out
+            dst = &soa_out.arr
+            direct = True
 
         else:
 
-            if reverse:
+            dst = &result
 
-                oarrss_div_rO_to(other, &left.arr, &result, _dhl)
+        # end if
+
+        with nogil:
+
+            if op_code == 0:
+
+                status = oarrss_sum_rO_to(rval, &left.arr, dst, _dhl)
+
+            elif op_code == 1:
+
+                if reverse:
+
+                    status = oarrss_sub_rO_to(rval, &left.arr, dst, _dhl)
+
+                else:
+
+                    status = oarrss_sub_Or_to(&left.arr, rval, dst, _dhl)
+
+                # end if
+
+            elif op_code == 2:
+
+                status = oarrss_mul_rO_to(rval, &left.arr, dst, _dhl)
 
             else:
 
-                oarrss_div_Or_to(&left.arr, other, &result, _dhl)
+                if reverse:
+
+                    status = oarrss_div_rO_to(rval, &left.arr, dst, _dhl)
+
+                else:
+
+                    status = oarrss_div_Or_to(&left.arr, rval, dst, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     else:
 
@@ -320,7 +410,15 @@ cdef object _soa_elementwise(oarrss left, object other, str op, bint reverse):
 
     # end if
 
-    return _nd(oarrss.wrap(result), left._ndim)
+    if direct:
+
+        _status(op, status)
+        return out
+
+    # end if
+
+    _soa_ok(op, status, &result)
+    return _finish(_nd(oarrss.wrap(result), left._ndim), out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -351,44 +449,69 @@ cdef object _aos_elementwise(arrss left, object other, str op, bint reverse):
     cdef arrss rhs
     cdef ssotinum scalar
     cdef arrss_t result = arrss_init()
+    cdef double rval
+    cdef int status = 0
+    cdef int op_code
+
+    if op == "add":
+
+        op_code = 0
+
+    elif op == "sub":
+
+        op_code = 1
+
+    elif op == "mul":
+
+        op_code = 2
+
+    else:
+
+        op_code = 3
+
+    # end if
 
     if isinstance(other, arrss):
 
         rhs = other
 
-        if op == "add":
+        with nogil:
 
-            arrss_sum_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+            if op_code == 0:
 
-        elif op == "sub":
+                status = arrss_sum_OO_to(&left.arr, &rhs.arr, &result, _dhl)
 
-            if reverse:
+            elif op_code == 1:
 
-                arrss_sub_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+                if reverse:
 
-            else:
+                    status = arrss_sub_OO_to(&rhs.arr, &left.arr, &result, _dhl)
 
-                arrss_sub_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+                else:
 
-            # end if
+                    status = arrss_sub_OO_to(&left.arr, &rhs.arr, &result, _dhl)
 
-        elif op == "mul":
+                # end if
 
-            arrss_mul_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+            elif op_code == 2:
 
-        else:
-
-            if reverse:
-
-                arrss_div_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+                status = arrss_mul_OO_to(&left.arr, &rhs.arr, &result, _dhl)
 
             else:
 
-                arrss_div_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+                if reverse:
+
+                    status = arrss_div_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+
+                else:
+
+                    status = arrss_div_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, (ssotinum, sotinum)):
 
@@ -400,75 +523,85 @@ cdef object _aos_elementwise(arrss left, object other, str op, bint reverse):
 
         # end if
 
-        if op == "add":
+        with nogil:
 
-            arrss_sum_oO_to(&scalar.num, &left.arr, &result, _dhl)
+            if op_code == 0:
 
-        elif op == "sub":
+                status = arrss_sum_oO_to(&scalar.num, &left.arr, &result, _dhl)
 
-            if reverse:
+            elif op_code == 1:
 
-                arrss_sub_oO_to(&scalar.num, &left.arr, &result, _dhl)
+                if reverse:
 
-            else:
+                    status = arrss_sub_oO_to(&scalar.num, &left.arr, &result, _dhl)
 
-                arrss_sub_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+                else:
 
-            # end if
+                    status = arrss_sub_Oo_to(&left.arr, &scalar.num, &result, _dhl)
 
-        elif op == "mul":
+                # end if
 
-            arrss_mul_oO_to(&scalar.num, &left.arr, &result, _dhl)
+            elif op_code == 2:
 
-        else:
-
-            if reverse:
-
-                arrss_div_oO_to(&scalar.num, &left.arr, &result, _dhl)
+                status = arrss_mul_oO_to(&scalar.num, &left.arr, &result, _dhl)
 
             else:
 
-                arrss_div_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+                if reverse:
+
+                    status = arrss_div_oO_to(&scalar.num, &left.arr, &result, _dhl)
+
+                else:
+
+                    status = arrss_div_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, Real):
 
-        if op == "add":
+        rval = float(other)
 
-            arrss_sum_rO_to(other, &left.arr, &result, _dhl)
+        with nogil:
 
-        elif op == "sub":
+            if op_code == 0:
 
-            if reverse:
+                status = arrss_sum_rO_to(rval, &left.arr, &result, _dhl)
 
-                arrss_sub_rO_to(other, &left.arr, &result, _dhl)
+            elif op_code == 1:
 
-            else:
+                if reverse:
 
-                arrss_sub_Or_to(&left.arr, other, &result, _dhl)
+                    status = arrss_sub_rO_to(rval, &left.arr, &result, _dhl)
 
-            # end if
+                else:
 
-        elif op == "mul":
+                    status = arrss_sub_Or_to(&left.arr, rval, &result, _dhl)
 
-            arrss_mul_rO_to(other, &left.arr, &result, _dhl)
+                # end if
 
-        else:
+            elif op_code == 2:
 
-            if reverse:
-
-                arrss_div_rO_to(other, &left.arr, &result, _dhl)
+                status = arrss_mul_rO_to(rval, &left.arr, &result, _dhl)
 
             else:
 
-                arrss_div_Or_to(&left.arr, other, &result, _dhl)
+                if reverse:
+
+                    status = arrss_div_rO_to(rval, &left.arr, &result, _dhl)
+
+                else:
+
+                    status = arrss_div_Or_to(&left.arr, rval, &result, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     else:
 
@@ -476,6 +609,7 @@ cdef object _aos_elementwise(arrss left, object other, str op, bint reverse):
 
     # end if
 
+    _aos_ok(op, status, &result)
     return _nd(arrss.wrap(result), left._ndim)
 
 # end function
@@ -507,7 +641,7 @@ cdef np.ndarray _array_real(object a):
     if isinstance(a, oarrss):
 
         soa = a
-        return _export_view(soa, soa.arr.p_data, soa.arr.size, soa.shape, False)
+        return _export_view(soa, oarrss_data(&soa.arr), oarrss_size(&soa.arr), soa.shape, False)
 
     # end if
 
@@ -566,7 +700,8 @@ cdef np.ndarray _array_get_im(object a, object direction, bint deriv):
 
         except KeyError:
 
-            result = np.zeros(((<oarrss>a).arr.nrows, (<oarrss>a).arr.ncols), dtype=np.float64)
+            result = np.zeros((oarrss_nrows(&(<oarrss>a).arr), oarrss_ncols(&(<oarrss>a).arr)),
+                              dtype=np.float64)
 
         # end try
 
@@ -632,6 +767,9 @@ cdef void _array_set_im(object a, object value, object direction, bint deriv) ex
     cdef object logical
     cdef uint64_t i, j, rows, cols
     cdef double factor = _deriv_factor(pair[0], pair[1]) if deriv else 1.0
+    cdef bases_t *lbl_ptr
+    cdef bases_t nlbl
+    cdef int status
 
     logical = np.empty(a.shape, dtype=np.float64)
     logical[...] = np.asarray(value, dtype=np.float64) / factor
@@ -639,8 +777,8 @@ cdef void _array_set_im(object a, object value, object direction, bint deriv) ex
     if isinstance(a, oarrss):
 
         soa = a
-        rows = soa.arr.nrows
-        cols = soa.arr.ncols
+        rows = oarrss_nrows(&soa.arr)
+        cols = oarrss_ncols(&soa.arr)
         data = np.ascontiguousarray(logical.reshape(rows, cols))
 
         if pair[1] == 0:
@@ -651,14 +789,23 @@ cdef void _array_set_im(object a, object value, object direction, bint deriv) ex
         # end if
 
         labels = np.asarray(sorted(set(_unrank(pair[0], pair[1]))), dtype=np.uint16)
-        _check_ss_growth(soa, <bases_t *>labels.data, len(labels), pair[1])
+        lbl_ptr = <bases_t *>labels.data
+        nlbl = <bases_t>len(labels)
+        _check_ss_growth(soa, lbl_ptr, nlbl, pair[1])
         _raise_soa_order(soa, pair[1])
-        oarrss_add_bases(<bases_t *>labels.data, len(labels), &soa.arr)
+
+        with nogil:
+
+            status = oarrss_add_bases(lbl_ptr, nlbl, &soa.arr)
+
+        # end with
+
+        _status("add_bases", status)
         _block_writeable(soa, pair[0], pair[1])[...] = data
 
-        if pair[1] > soa.arr.act_order:
+        if pair[1] > oarrss_act_order(&soa.arr):
 
-            soa.arr.act_order = pair[1]
+            oarrss_set_act_order(&soa.arr, pair[1])
 
         # end if
 
@@ -675,7 +822,9 @@ cdef void _array_set_im(object a, object value, object direction, bint deriv) ex
 
         for j in range(cols):
 
-            ssoti_set_item(data[i, j], pair[0], pair[1], &aos.arr.p_data[j + i * aos.arr.ncols])
+            status = ssoti_set_item(data[i, j], pair[0], pair[1],
+                                    &aos.arr.p_data[j + i * aos.arr.ncols])
+            _status("set_im", status)
 
         # end for
 
@@ -898,7 +1047,7 @@ cdef object _soa_getitem(oarrss a, object key):
         until Phase 8).
     """
 
-    cdef tuple res = _key(key, a._ndim, a.arr.nrows, a.arr.ncols)
+    cdef tuple res = _key(key, a._ndim, oarrss_nrows(&a.arr), oarrss_ncols(&a.arr))
     cdef Py_ssize_t r0 = res[0], rs = res[1], rn = res[2], c0 = res[3], cs = res[4], cn = res[5]
     cdef Py_ssize_t block
     cdef uint64_t nblocks
@@ -910,22 +1059,29 @@ cdef object _soa_getitem(oarrss a, object key):
 
     # end if
 
-    result = oarrss.wrap(oarrss_zeros(a.arr.p_bases, a.arr.nbases, rn, cn, a.arr.trc_order))
+    result = oarrss.wrap(oarrss_zeros(oarrss_bases(&a.arr), oarrss_nbases(&a.arr), rn, cn,
+                                      oarrss_trc_order(&a.arr)))
 
     if rn * cn > 0:
 
-        nblocks = 1 + sshelp_ndir_total(a.arr.nbases, a.arr.trc_order)
+        nblocks = 1 + sshelp_ndir_total(oarrss_nbases(&a.arr), oarrss_trc_order(&a.arr))
 
-        for block in range(nblocks):
+        with nogil:
 
-            _copy_strided(result.arr.p_data + block * result.arr.size, rn, 0, 1, 0, 1,
-                          a.arr.p_data + block * a.arr.size, a.arr.nrows, r0, rs, c0, cs, rn, cn)
+            for block in range(nblocks):
 
-        # end for
+                _copy_strided(oarrss_data(&result.arr) + block * oarrss_size(&result.arr),
+                              rn, 0, 1, 0, 1,
+                              oarrss_data(&a.arr) + block * oarrss_size(&a.arr),
+                              oarrss_nrows(&a.arr), r0, rs, c0, cs, rn, cn)
+
+            # end for
+
+        # end with
 
     # end if
 
-    result.arr.act_order = a.arr.act_order
+    oarrss_set_act_order(&result.arr, oarrss_act_order(&a.arr))
     return _set_shape(result, res[6])
 
 # end function
@@ -1003,12 +1159,20 @@ cdef int _soa_fill_scalar(oarrss a, ssotinum scalar, Py_ssize_t r0, Py_ssize_t r
     cdef coeff_t *buffer = NULL
     cdef bases_t *positions = NULL
     cdef ord_t top
+    cdef int status
 
     _check_ss_growth(a, scalar.num.p_bases, scalar.num.nbases, scalar.num.trc_order)
     _raise_soa_order(a, scalar.num.trc_order)
-    oarrss_add_bases(scalar.num.p_bases, scalar.num.nbases, &a.arr)
-    nblocks = 1 + sshelp_ndir_total(a.arr.nbases, a.arr.trc_order)
-    size = a.arr.size
+
+    with nogil:
+
+        status = oarrss_add_bases(scalar.num.p_bases, scalar.num.nbases, &a.arr)
+
+    # end with
+
+    _status("add_bases", status)
+    nblocks = 1 + sshelp_ndir_total(oarrss_nbases(&a.arr), oarrss_trc_order(&a.arr))
+    size = oarrss_size(&a.arr)
     buffer = <coeff_t *>malloc(nblocks * sizeof(coeff_t))
 
     if buffer == NULL:
@@ -1019,29 +1183,41 @@ cdef int _soa_fill_scalar(oarrss a, ssotinum scalar, Py_ssize_t r0, Py_ssize_t r
 
     try:
 
-        positions = _positions_c(a.arr.p_bases, a.arr.nbases, scalar.num.p_bases, scalar.num.nbases)
+        positions = _positions_c(oarrss_bases(&a.arr), oarrss_nbases(&a.arr),
+                                 scalar.num.p_bases, scalar.num.nbases)
         buffer[0] = scalar.num.re
 
         if nblocks > 1:
 
-            ssoti_kernel_expand(&scalar.num, positions, a.arr.nbases, a.arr.trc_order, buffer + 1)
+            with nogil:
+
+                status = ssoti_kernel_expand(&scalar.num, positions, oarrss_nbases(&a.arr),
+                                             oarrss_trc_order(&a.arr), buffer + 1)
+
+            # end with
+
+            _status("setitem", status)
 
         # end if
 
-        for block in range(nblocks):
+        with nogil:
 
-            for jj in range(cn):
+            for block in range(nblocks):
 
-                for ii in range(rn):
+                for jj in range(cn):
 
-                    a.arr.p_data[block * size + (c0 + jj * cs) * a.arr.nrows + r0 + ii * rs] = (
-                        buffer[block])
+                    for ii in range(rn):
+
+                        oarrss_data(&a.arr)[block * size + (c0 + jj * cs) * oarrss_nrows(&a.arr)
+                                            + r0 + ii * rs] = buffer[block]
+
+                    # end for
 
                 # end for
 
             # end for
 
-        # end for
+        # end with
 
     finally:
 
@@ -1050,11 +1226,12 @@ cdef int _soa_fill_scalar(oarrss a, ssotinum scalar, Py_ssize_t r0, Py_ssize_t r
 
     # end try
 
-    top = scalar.num.act_order if scalar.num.act_order < a.arr.trc_order else a.arr.trc_order
+    top = (scalar.num.act_order if scalar.num.act_order < oarrss_trc_order(&a.arr)
+           else oarrss_trc_order(&a.arr))
 
-    if top > a.arr.act_order:
+    if top > oarrss_act_order(&a.arr):
 
-        a.arr.act_order = top
+        oarrss_set_act_order(&a.arr, top)
 
     # end if
 
@@ -1082,9 +1259,9 @@ cdef int _soa_setitem(oarrss a, object key, object value) except -1:
         Real, scalar, array of OTI numbers or real NumPy array, broadcastable to the selection.
     """
 
-    cdef tuple res = _key(key, a._ndim, a.arr.nrows, a.arr.ncols)
+    cdef tuple res = _key(key, a._ndim, oarrss_nrows(&a.arr), oarrss_ncols(&a.arr))
     cdef Py_ssize_t r0 = res[0], rs = res[1], rn = res[2], c0 = res[3], cs = res[4], cn = res[5]
-    cdef Py_ssize_t nrows = a.arr.nrows
+    cdef Py_ssize_t nrows = oarrss_nrows(&a.arr)
     cdef Py_ssize_t size, block, ii, jj, s_r, s_c
     cdef tuple tshape = () if res[6] is None else res[6]
     cdef uint64_t nblocks
@@ -1098,6 +1275,7 @@ cdef int _soa_setitem(oarrss a, object key, object value) except -1:
     cdef type kind = type(value)
     cdef int plan = 0
     cdef double[:, ::1] full
+    cdef int status
 
     if res[6] is None:
 
@@ -1106,14 +1284,16 @@ cdef int _soa_setitem(oarrss a, object key, object value) except -1:
             scalar = value
             _check_ss_growth(a, scalar.num.p_bases, scalar.num.nbases, scalar.num.trc_order)
             _raise_soa_order(a, scalar.num.trc_order)
-            oarrss_set_item(&scalar.num, r0, c0, &a.arr)
+            status = oarrss_set_item(&scalar.num, r0, c0, &a.arr)
+            _status("setitem", status)
             return 0
 
         # end if
 
         if kind is float or kind is int:
 
-            oarrss_set_item_r(value, r0, c0, &a.arr)
+            status = oarrss_set_item_r(value, r0, c0, &a.arr)
+            _status("setitem", status)
             return 0
 
         # end if
@@ -1128,18 +1308,18 @@ cdef int _soa_setitem(oarrss a, object key, object value) except -1:
         data = np.empty(tshape, dtype=np.float64)
         data[...] = value
         full = np.ascontiguousarray(data.reshape(rn, cn))
-        size = a.arr.size
-        nblocks = 1 + sshelp_ndir_total(a.arr.nbases, a.arr.trc_order)
+        size = oarrss_size(&a.arr)
+        nblocks = 1 + sshelp_ndir_total(oarrss_nbases(&a.arr), oarrss_trc_order(&a.arr))
 
         for jj in range(cn):
 
             for ii in range(rn):
 
-                a.arr.p_data[(c0 + jj * cs) * nrows + r0 + ii * rs] = full[ii, jj]
+                oarrss_data(&a.arr)[(c0 + jj * cs) * nrows + r0 + ii * rs] = full[ii, jj]
 
                 for block in range(1, nblocks):
 
-                    a.arr.p_data[block * size + (c0 + jj * cs) * nrows + r0 + ii * rs] = 0.0
+                    oarrss_data(&a.arr)[block * size + (c0 + jj * cs) * nrows + r0 + ii * rs] = 0.0
 
                 # end for
 
@@ -1178,8 +1358,8 @@ cdef int _soa_setitem(oarrss a, object key, object value) except -1:
 
     if isinstance(value, Real):
 
-        size = a.arr.size
-        nblocks = 1 + sshelp_ndir_total(a.arr.nbases, a.arr.trc_order)
+        size = oarrss_size(&a.arr)
+        nblocks = 1 + sshelp_ndir_total(oarrss_nbases(&a.arr), oarrss_trc_order(&a.arr))
 
         for block in range(nblocks):
 
@@ -1187,7 +1367,7 @@ cdef int _soa_setitem(oarrss a, object key, object value) except -1:
 
                 for ii in range(rn):
 
-                    a.arr.p_data[block * size + (c0 + jj * cs) * nrows + r0 + ii * rs] = (
+                    oarrss_data(&a.arr)[block * size + (c0 + jj * cs) * nrows + r0 + ii * rs] = (
                         <double>value if block == 0 else 0.0)
 
                 # end for
@@ -1207,7 +1387,8 @@ cdef int _soa_setitem(oarrss a, object key, object value) except -1:
     # end if
 
     # S2: a value sharing the target's buffer is read as a snapshot.
-    if source is a or (source.arr.p_data != NULL and source.arr.p_data == a.arr.p_data):
+    if source is a or (oarrss_data(&source.arr) != NULL
+                       and oarrss_data(&source.arr) == oarrss_data(&a.arr)):
 
         source = source.copy()
 
@@ -1230,22 +1411,32 @@ cdef int _soa_setitem(oarrss a, object key, object value) except -1:
 
     # end if
 
-    _check_ss_growth(a, source.arr.p_bases, source.arr.nbases, source.arr.trc_order)
-    _raise_soa_order(a, source.arr.trc_order)
-    oarrss_add_bases(source.arr.p_bases, source.arr.nbases, &a.arr)
-    nblocks = 1 + sshelp_ndir_total(a.arr.nbases, a.arr.trc_order)
-    size = a.arr.size
-    same_set = source.arr.nbases == a.arr.nbases and source.arr.trc_order == a.arr.trc_order and (
-        a.arr.nbases == 0 or memcmp(source.arr.p_bases, a.arr.p_bases,
-                                    a.arr.nbases * sizeof(bases_t)) == 0)
+    _check_ss_growth(a, oarrss_bases(&source.arr), oarrss_nbases(&source.arr),
+                     oarrss_trc_order(&source.arr))
+    _raise_soa_order(a, oarrss_trc_order(&source.arr))
+
+    with nogil:
+
+        status = oarrss_add_bases(oarrss_bases(&source.arr), oarrss_nbases(&source.arr), &a.arr)
+
+    # end with
+
+    _status("add_bases", status)
+    nblocks = 1 + sshelp_ndir_total(oarrss_nbases(&a.arr), oarrss_trc_order(&a.arr))
+    size = oarrss_size(&a.arr)
+    same_set = (oarrss_nbases(&source.arr) == oarrss_nbases(&a.arr)
+                and oarrss_trc_order(&source.arr) == oarrss_trc_order(&a.arr)
+                and (oarrss_nbases(&a.arr) == 0
+                     or memcmp(oarrss_bases(&source.arr), oarrss_bases(&a.arr),
+                               oarrss_nbases(&a.arr) * sizeof(bases_t)) == 0))
 
     if same_set:
 
-        table = source.arr.p_data
+        table = oarrss_data(&source.arr)
 
     else:
 
-        buffer = <coeff_t *>malloc(nblocks * source.arr.size * sizeof(coeff_t))
+        buffer = <coeff_t *>malloc(nblocks * oarrss_size(&source.arr) * sizeof(coeff_t))
 
         if buffer == NULL:
 
@@ -1253,21 +1444,40 @@ cdef int _soa_setitem(oarrss a, object key, object value) except -1:
 
         # end if
 
-        positions = _positions_c(a.arr.p_bases, a.arr.nbases, source.arr.p_bases,
-                                 source.arr.nbases)
-        oarrss_kernel_expand(&source.arr, positions, a.arr.nbases, a.arr.trc_order, buffer)
+        positions = _positions_c(oarrss_bases(&a.arr), oarrss_nbases(&a.arr),
+                                 oarrss_bases(&source.arr), oarrss_nbases(&source.arr))
+
+        with nogil:
+
+            status = oarrss_kernel_expand(&source.arr, positions, oarrss_nbases(&a.arr),
+                                          oarrss_trc_order(&a.arr), buffer)
+
+        # end with
+
+        if status != 0:
+
+            free(buffer)
+            free(positions)
+            _status("setitem", status)
+
+        # end if
+
         table = buffer
 
     # end if
 
     try:
 
-        for block in range(nblocks):
+        with nogil:
 
-            _copy_linear(a.arr.p_data + block * size, nrows, r0, rs, c0, cs,
-                         table + block * source.arr.size, s_r, s_c, rn, cn)
+            for block in range(nblocks):
 
-        # end for
+                _copy_linear(oarrss_data(&a.arr) + block * size, nrows, r0, rs, c0, cs,
+                             table + block * oarrss_size(&source.arr), s_r, s_c, rn, cn)
+
+            # end for
+
+        # end with
 
     finally:
 
@@ -1276,11 +1486,12 @@ cdef int _soa_setitem(oarrss a, object key, object value) except -1:
 
     # end try
 
-    top = source.arr.act_order if source.arr.act_order < a.arr.trc_order else a.arr.trc_order
+    top = (oarrss_act_order(&source.arr) if oarrss_act_order(&source.arr) < oarrss_trc_order(&a.arr)
+           else oarrss_trc_order(&a.arr))
 
-    if top > a.arr.act_order:
+    if top > oarrss_act_order(&a.arr):
 
-        a.arr.act_order = top
+        oarrss_set_act_order(&a.arr, top)
 
     # end if
 
@@ -1312,6 +1523,7 @@ cdef object _aos_getitem(arrss a, object key):
     cdef Py_ssize_t r0 = res[0], rs = res[1], rn = res[2], c0 = res[3], cs = res[4], cn = res[5]
     cdef Py_ssize_t ii, jj
     cdef arrss result
+    cdef int status = 0
 
     if res[6] is None:
 
@@ -1321,17 +1533,34 @@ cdef object _aos_getitem(arrss a, object key):
 
     result = arrss.wrap(arrss_zeros(rn, cn, 0))
 
-    for ii in range(rn):
+    with nogil:
 
-        for jj in range(cn):
+        for ii in range(rn):
 
-            arrss_set_item(arrss_get_item_ptr(r0 + ii * rs, c0 + jj * cs, &a.arr), ii, jj,
-                           &result.arr)
+            for jj in range(cn):
+
+                status = arrss_set_item(arrss_get_item_ptr(r0 + ii * rs, c0 + jj * cs, &a.arr),
+                                        ii, jj, &result.arr)
+
+                if status != 0:
+
+                    break
+
+                # end if
+
+            # end for
+
+            if status != 0:
+
+                break
+
+            # end if
 
         # end for
 
-    # end for
+    # end with
 
+    _status("getitem", status)
     return _set_shape(result, res[6])
 
 # end function
@@ -1363,11 +1592,13 @@ cdef int _aos_setitem(arrss a, object key, object value) except -1:
     cdef arrss source
     cdef int plan
     cdef double[:, ::1] full
+    cdef int status = 0
 
     if res[6] is None and type(value) is ssotinum:
 
         scalar = value
-        arrss_set_item(&scalar.num, r0, c0, &a.arr)
+        status = arrss_set_item(&scalar.num, r0, c0, &a.arr)
+        _status("setitem", status)
         return 0
 
     # end if
@@ -1421,17 +1652,34 @@ cdef int _aos_setitem(arrss a, object key, object value) except -1:
             s_r = cn if plan == 0 else (0 if plan == 2 else 1)
             s_c = 1 if plan != 3 else 0
 
-            for ii in range(rn):
+            with nogil:
 
-                for jj in range(cn):
+                for ii in range(rn):
 
-                    arrss_set_item(&source.arr.p_data[ii * s_r + jj * s_c], r0 + ii * rs,
-                                   c0 + jj * cs, &a.arr)
+                    for jj in range(cn):
+
+                        status = arrss_set_item(&source.arr.p_data[ii * s_r + jj * s_c],
+                                                r0 + ii * rs, c0 + jj * cs, &a.arr)
+
+                        if status != 0:
+
+                            break
+
+                        # end if
+
+                    # end for
+
+                    if status != 0:
+
+                        break
+
+                    # end if
 
                 # end for
 
-            # end for
+            # end with
 
+            _status("setitem", status)
             return 0
 
         # end if
@@ -1456,16 +1704,33 @@ cdef int _aos_setitem(arrss a, object key, object value) except -1:
 
     scalar = value
 
-    for ii in range(rn):
+    with nogil:
 
-        for jj in range(cn):
+        for ii in range(rn):
 
-            arrss_set_item(&scalar.num, r0 + ii * rs, c0 + jj * cs, &a.arr)
+            for jj in range(cn):
+
+                status = arrss_set_item(&scalar.num, r0 + ii * rs, c0 + jj * cs, &a.arr)
+
+                if status != 0:
+
+                    break
+
+                # end if
+
+            # end for
+
+            if status != 0:
+
+                break
+
+            # end if
 
         # end for
 
-    # end for
+    # end with
 
+    _status("setitem", status)
     return 0
 
 # end function
@@ -1473,7 +1738,7 @@ cdef int _aos_setitem(arrss a, object key, object value) except -1:
 
 
 # ********************************************************************************************************
-cdef object _soa_matmul(oarrss lhs, oarrss rhs):
+cdef object _soa_matmul(oarrss lhs, oarrss rhs, object out=None):
     """
     Matrix product with ``numpy.matmul``'s rules for 1-D operands (I3).
 
@@ -1484,16 +1749,20 @@ cdef object _soa_matmul(oarrss lhs, oarrss rhs):
     ----------
     lhs, rhs : oarrss
         Factors of ndim 1 or 2.
+    out : oarrss, optional
+        Output holder; written directly in place when compatible.
 
     Returns
     -------
     oarrss or ssotinum
-        Product.
+        Product, or ``out`` itself.
     """
 
     cdef oarrss left = _as_row(lhs) if lhs._ndim == 1 else lhs
-    cdef oarrss_t result = oarrss_init()
+    cdef oarrss soa_out
+    cdef oarrss_t result
     cdef oarrss product
+    cdef tuple rshape
     cdef int status
 
     if lhs._ndim == 0 or rhs._ndim == 0:
@@ -1502,37 +1771,74 @@ cdef object _soa_matmul(oarrss lhs, oarrss rhs):
 
     # end if
 
-    if left.arr.ncols != rhs.arr.nrows:
+    if oarrss_ncols(&left.arr) != oarrss_nrows(&rhs.arr):
 
-        raise ValueError(_ndmsg("not_aligned", lhs.shape, rhs.shape, left.arr.ncols,
-                                0 if lhs._ndim == 1 else 1, rhs.arr.nrows, 0))
-
-    # end if
-
-    status = oarrss_matmul_OO_to(&left.arr, &rhs.arr, &result, _dhl)
-
-    if status != 0:
-
-        oarrss_free(&result)
-        _status("matmul", status)
+        raise ValueError(_ndmsg("not_aligned", lhs.shape, rhs.shape, oarrss_ncols(&left.arr),
+                                0 if lhs._ndim == 1 else 1, oarrss_nrows(&rhs.arr), 0))
 
     # end if
 
+    if out is not None and not (lhs._ndim == 1 and rhs._ndim == 1):
+
+        if lhs._ndim == 1 or rhs._ndim == 1:
+
+            rshape = ((oarrss_ncols(&rhs.arr),) if lhs._ndim == 1
+                      else (oarrss_nrows(&left.arr),))
+
+        else:
+
+            rshape = (oarrss_nrows(&left.arr), oarrss_ncols(&rhs.arr))
+
+        # end if
+
+        if _soa_direct_ok(out, rshape, &left.arr, &rhs.arr):
+
+            soa_out = <oarrss>out
+
+            with nogil:
+
+                status = oarrss_matmul_OO_to(&left.arr, &rhs.arr, &soa_out.arr, _dhl)
+
+            # end with
+
+            _status("matmul", status)
+
+            if lhs._ndim == 1:
+
+                oarrss_set_matrix_shape(&soa_out.arr, rshape[0], 1)
+
+            # end if
+
+            return out
+
+        # end if
+
+    # end if
+
+    oarrss_init_empty(&result)
+
+    with nogil:
+
+        status = oarrss_matmul_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+
+    # end with
+
+    _soa_ok("matmul", status, &result)
     product = oarrss.wrap(result)
 
     if lhs._ndim == 1 and rhs._ndim == 1:
 
-        return ssotinum.wrap(oarrss_get_item(0, 0, &product.arr))
+        return _finish(ssotinum.wrap(oarrss_get_item(0, 0, &product.arr)), out)
 
     # end if
 
     if lhs._ndim == 1 or rhs._ndim == 1:
 
-        return _nd(product, 1)
+        return _finish(_nd(product, 1), out)
 
     # end if
 
-    return product
+    return _finish(product, out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------

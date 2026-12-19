@@ -2,6 +2,7 @@
 
 
 # ********************************************************************************************************
+@cython.freelist(32)
 cdef class oarrss:
     """
     Column-major structure-of-arrays semi-sparse OTI array of logical ndim 0, 1 or 2.
@@ -17,7 +18,7 @@ cdef class oarrss:
         Initialize an empty owned C array (logically 2-D until a creator says otherwise).
         """
 
-        self.arr = oarrss_init()
+        oarrss_init_empty(&self.arr)
         self._ndim = 2
 
     # end function
@@ -184,7 +185,14 @@ cdef class oarrss:
             Newly allocated sparse matrix.
         """
 
-        cdef arrso_t result = oarrss_to_arrso(&self.arr, _dhl)
+        cdef arrso_t result
+
+        with nogil:
+
+            result = oarrss_to_arrso(&self.arr, _dhl)
+
+        # end with
+
         return _sparse_like(matso.create(&result), self._ndim)
 
     # end function
@@ -202,7 +210,15 @@ cdef class oarrss:
         """
 
         cdef arrss_t result = arrss_init()
-        arrss_from_oarrss(&self.arr, &result)
+        cdef int status
+
+        with nogil:
+
+            status = arrss_from_oarrss(&self.arr, &result)
+
+        # end with
+
+        _aos_ok("to_aos", status, &result)
         return _nd(arrss.wrap(result), self._ndim)
 
     # end function
@@ -220,7 +236,7 @@ cdef class oarrss:
             ``(nrows, ncols)``, ``(n,)`` or ``()``.
         """
 
-        return _lshape(self._ndim, self.arr.nrows, self.arr.ncols)
+        return _lshape(self._ndim, oarrss_nrows(&self.arr), oarrss_ncols(&self.arr))
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -264,7 +280,7 @@ cdef class oarrss:
 
         # end if
 
-        return self.arr.nrows
+        return oarrss_nrows(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -291,7 +307,7 @@ cdef class oarrss:
 
         # end if
 
-        return (self[i] for i in range(self.arr.nrows))
+        return (self[i] for i in range(oarrss_nrows(&self.arr)))
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -308,7 +324,7 @@ cdef class oarrss:
             Highest allocated order.
         """
 
-        return self.arr.trc_order
+        return oarrss_trc_order(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -325,7 +341,7 @@ cdef class oarrss:
             Shared basis labels.
         """
 
-        return tuple(self.arr.p_bases[i] for i in range(self.arr.nbases))
+        return tuple(oarrss_bases(&self.arr)[i] for i in range(oarrss_nbases(&self.arr)))
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -342,7 +358,15 @@ cdef class oarrss:
             Matrix density.
         """
 
-        return oarrss_density(&self.arr)
+        cdef double result
+
+        with nogil:
+
+            result = oarrss_density(&self.arr)
+
+        # end with
+
+        return result
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -376,7 +400,8 @@ cdef class oarrss:
             Transposed copy (a view from Phase 8).
         """
 
-        cdef oarrss_t result = oarrss_init()
+        cdef oarrss_t result
+        cdef int status
 
         if self._ndim < 2:
 
@@ -384,7 +409,15 @@ cdef class oarrss:
 
         # end if
 
-        oarrss_transpose_to(&self.arr, &result, _dhl)
+        oarrss_init_empty(&result)
+
+        with nogil:
+
+            status = oarrss_transpose_to(&self.arr, &result, _dhl)
+
+        # end with
+
+        _soa_ok("T", status, &result)
         return oarrss.wrap(result)
 
     # end function
@@ -422,11 +455,12 @@ cdef class oarrss:
         cdef coeff_t *block = oarrss_get_block(pair[0], pair[1], &self.arr)
         cdef ndir_t local
 
-        if block == NULL and self.arr.size == 0:
+        if block == NULL and oarrss_size(&self.arr) == 0:
 
             # A zero-size array has no native buffer: the block of a direction in the set is empty.
-            if pair[1] == 0 or (pair[1] <= self.arr.trc_order and sshelp_global_to_local(
-                    pair[0], pair[1], self.arr.p_bases, self.arr.nbases, &local) == 1):
+            if pair[1] == 0 or (pair[1] <= oarrss_trc_order(&self.arr) and sshelp_global_to_local(
+                    pair[0], pair[1], oarrss_bases(&self.arr), oarrss_nbases(&self.arr),
+                    &local) == 1):
 
                 return _export_view(self, NULL, 0, self.shape, writeable)
 
@@ -442,11 +476,11 @@ cdef class oarrss:
 
         if writeable and pair[1] > 0:
 
-            self.arr.act_order = self.arr.trc_order
+            oarrss_set_act_order(&self.arr, oarrss_trc_order(&self.arr))
 
         # end if
 
-        return _export_view(self, block, self.arr.size, self.shape, writeable)
+        return _export_view(self, block, oarrss_size(&self.arr), self.shape, writeable)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -467,7 +501,7 @@ cdef class oarrss:
         """
 
         _warn_nrows("nrows")
-        return self.arr.nrows
+        return oarrss_nrows(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -485,7 +519,7 @@ cdef class oarrss:
         """
 
         _warn_nrows("ncols")
-        return self.arr.ncols
+        return oarrss_ncols(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -502,7 +536,7 @@ cdef class oarrss:
             Rows times columns.
         """
 
-        return self.arr.size
+        return oarrss_size(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -535,7 +569,19 @@ cdef class oarrss:
             Independent copy.
         """
 
-        return _nd(oarrss.wrap(oarrss_copy(&self.arr)), self._ndim)
+        cdef oarrss_t copied
+        cdef int status
+
+        oarrss_init_empty(&copied)
+
+        with nogil:
+
+            status = oarrss_copy_to(&self.arr, &copied)
+
+        # end with
+
+        _soa_ok("copy", status, &copied)
+        return _nd(oarrss.wrap(copied), self._ndim)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -572,17 +618,18 @@ cdef class oarrss:
 
         target = np.empty(self.shape, dtype=np.int8).reshape(target).shape
         dims = _creator_dims(target)
-        result = oarrss.wrap(oarrss_zeros(self.arr.p_bases, self.arr.nbases, dims[1], dims[2],
-                                          self.arr.trc_order))
-        result.arr.act_order = self.arr.act_order
+        result = oarrss.wrap(oarrss_zeros(oarrss_bases(&self.arr), oarrss_nbases(&self.arr),
+                                          dims[1], dims[2], oarrss_trc_order(&self.arr)))
+        oarrss_set_act_order(&result.arr, oarrss_act_order(&self.arr))
 
-        if self.arr.size > 0:
+        if oarrss_size(&self.arr) > 0:
 
             # Position of every source element (in row-major order) in the column-major blocks.
-            order_map = np.arange(self.arr.size).reshape(
-                (self.arr.ncols, self.arr.nrows)).T.reshape(-1)
-            _soa_blocks(result)[:, np.arange(result.arr.size).reshape(
-                (result.arr.ncols, result.arr.nrows)).T.reshape(-1)] = _soa_blocks(self)[:, order_map]
+            order_map = np.arange(oarrss_size(&self.arr)).reshape(
+                (oarrss_ncols(&self.arr), oarrss_nrows(&self.arr))).T.reshape(-1)
+            _soa_blocks(result)[:, np.arange(oarrss_size(&result.arr)).reshape(
+                (oarrss_ncols(&result.arr), oarrss_nrows(&result.arr))).T.reshape(-1)] = (
+                    _soa_blocks(self)[:, order_map])
 
         # end if
 
@@ -611,8 +658,10 @@ cdef class oarrss:
 
         cdef list active = _bases(sorted(set(bases))) if bases is not None else []
         cdef np.ndarray[np.uint16_t, ndim=1] labels = np.asarray(active, dtype=np.uint16)
-        cdef ord_t top = self.arr.trc_order
+        cdef ord_t top = oarrss_trc_order(&self.arr)
         cdef bases_t *ptr = <bases_t *>labels.data if active else NULL
+        cdef bases_t nlbl = <bases_t>len(active)
+        cdef int status
 
         if order is not None:
 
@@ -627,12 +676,19 @@ cdef class oarrss:
         # end if
 
         _check_ss_growth(self, ptr, len(active), top)
-        _check_alloc(comb(len(set(active).union(self.active_bases)) + top, top) * self.arr.size * 8)
+        _check_alloc(comb(len(set(active).union(self.active_bases)) + top, top)
+                     * oarrss_size(&self.arr) * 8)
         _raise_soa_order(self, top)
 
         if active:
 
-            oarrss_add_bases(ptr, len(active), &self.arr)
+            with nogil:
+
+                status = oarrss_add_bases(ptr, nlbl, &self.arr)
+
+            # end with
+
+            _status("reserve", status)
 
         # end if
 
@@ -961,7 +1017,7 @@ cdef class oarrss:
         cdef oarrss result = _nd(oarrss.wrap(oarrss_copy(&self.arr)), self._ndim)
         cdef np.ndarray blocks
 
-        if self.arr.size > 0:
+        if oarrss_size(&self.arr) > 0:
 
             blocks = _soa_blocks(result)
             blocks *= np.where(blocks[0] < 0, -1.0, 1.0)
@@ -1091,8 +1147,20 @@ cdef class oarrss:
         """
 
         cdef tuple pair = _direction(humdir)
-        cdef oarrss_t result = oarrss_init()
-        oarrss_truncate_im_to(pair[0], pair[1], &self.arr, &result)
+        cdef oarrss_t result
+        cdef imdir_t d_idx = <imdir_t>pair[0]
+        cdef ord_t d_ord = <ord_t>pair[1]
+        cdef int status
+
+        oarrss_init_empty(&result)
+
+        with nogil:
+
+            status = oarrss_truncate_im_to(d_idx, d_ord, &self.arr, &result)
+
+        # end with
+
+        _soa_ok("truncate", status, &result)
         return _nd(oarrss.wrap(result), self._ndim)
 
     # end function
@@ -1114,8 +1182,19 @@ cdef class oarrss:
             Truncated copy.
         """
 
-        cdef oarrss_t result = oarrss_init()
-        oarrss_truncate_order_to(order, &self.arr, &result)
+        cdef oarrss_t result
+        cdef ord_t c_ord = <ord_t>order
+        cdef int status
+
+        oarrss_init_empty(&result)
+
+        with nogil:
+
+            status = oarrss_truncate_order_to(c_ord, &self.arr, &result)
+
+        # end with
+
+        _soa_ok("truncate_order", status, &result)
         return _nd(oarrss.wrap(result), self._ndim)
 
     # end function
@@ -1137,8 +1216,19 @@ cdef class oarrss:
             Extracted copy.
         """
 
-        cdef oarrss_t result = oarrss_init()
-        oarrss_get_order_im_to(order, &self.arr, &result)
+        cdef oarrss_t result
+        cdef ord_t c_ord = <ord_t>order
+        cdef int status
+
+        oarrss_init_empty(&result)
+
+        with nogil:
+
+            status = oarrss_get_order_im_to(c_ord, &self.arr, &result)
+
+        # end with
+
+        _soa_ok("get_order_im", status, &result)
         return _nd(oarrss.wrap(result), self._ndim)
 
     # end function
@@ -1155,8 +1245,18 @@ cdef class oarrss:
             Compact copy.
         """
 
-        cdef oarrss_t result = oarrss_init()
-        oarrss_compact_to(&self.arr, &result)
+        cdef oarrss_t result
+        cdef int status
+
+        oarrss_init_empty(&result)
+
+        with nogil:
+
+            status = oarrss_compact_to(&self.arr, &result)
+
+        # end with
+
+        _soa_ok("compact", status, &result)
         return _nd(oarrss.wrap(result), self._ndim)
 
     # end function
@@ -1341,8 +1441,18 @@ cdef class oarrss:
             Negated array.
         """
 
-        cdef oarrss_t result = oarrss_init()
-        oarrss_neg_to(&self.arr, &result, _dhl)
+        cdef oarrss_t result
+        cdef int status
+
+        oarrss_init_empty(&result)
+
+        with nogil:
+
+            status = oarrss_neg_to(&self.arr, &result, _dhl)
+
+        # end with
+
+        _soa_ok("neg", status, &result)
         return _nd(oarrss.wrap(result), self._ndim)
 
     # end function
@@ -1366,7 +1476,9 @@ cdef class oarrss:
             Elementwise power.
         """
 
-        cdef oarrss_t result = oarrss_init()
+        cdef oarrss_t result
+        cdef double exp_val
+        cdef int status
 
         if modulus is not None or not isinstance(exponent, Real):
 
@@ -1374,7 +1486,16 @@ cdef class oarrss:
 
         # end if
 
-        oarrss_pow_to(&(<oarrss>self).arr, exponent, &result, _dhl)
+        exp_val = float(exponent)
+        oarrss_init_empty(&result)
+
+        with nogil:
+
+            status = oarrss_pow_to(&(<oarrss>self).arr, exp_val, &result, _dhl)
+
+        # end with
+
+        _soa_ok("pow", status, &result)
         return _nd(oarrss.wrap(result), self._ndim)
 
     # end function

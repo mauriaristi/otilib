@@ -953,15 +953,18 @@ static void test_transpose_reshape(void){
             check(oarr_view_index(&a, 0, NULL, &keep) == OTI_OK,
                     "reshape_root: a view of the whole root");
             st = oarr_reshape_root(&a, 2, shp);
+            check(st == OTI_ERR_BUSY && oarr_data(&a) == before && oarr_ndim(&a) == 3
+                  && oarr_ndim(&keep) == 3,
+                  "reshape_root: refuses shape change while a view is live");
+            oarr_free(&keep);
+            st = oarr_reshape_root(&a, 2, shp);
             if (layout == ND_LAYOUT_F){
                 image_reshape(&im, 2, shp, ND_LAYOUT_F, &ref);
-                check(st == OTI_OK && oarr_data(&a) == before && same_as(&a, &ref)
-                      && oarr_ndim(&keep) == 3,
-                              "reshape_root: F relabel keeps the data; views keep their shape");
+                check(st == OTI_OK && oarr_data(&a) == before && same_as(&a, &ref),
+                      "reshape_root: F relabel keeps the data once views are freed");
             } else {
                 check(st == OTI_ERR_LAYOUT, "reshape_root: a root that is not compact in F order");
             }
-            oarr_free(&keep);
         }
         oarr_free(&a);
     }

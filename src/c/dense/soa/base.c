@@ -134,6 +134,194 @@ static inline int dnob_canon(const oarr_t* a){
 
 
 // *******************************************************************************************************
+// Tells whether an array's element axes are compact in `layout` (ND_LAYOUT_F or ND_LAYOUT_C) and its
+// block stride equals the element count (one block, no element, or no data needs no block stride).
+static int dnob_block_layout_ok(const oarr_t* a, int32_t layout){
+
+    int64_t m = 1;
+    int32_t d;
+
+    if (a->blocks.data == NULL){
+        return 1;
+    }
+
+    for (d = 1; d < a->blocks.ndim; d++){
+        m *= a->blocks.shape[d];
+    }
+
+    if (m == 0 || a->blocks.shape[0] <= 1){
+        return dnob_elems_compact(a, layout);
+    }
+
+    return dnob_elems_compact(a, layout) && a->blocks.strides[0] == m;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+/// Sentinel for "no compact element layout" (ND_LAYOUT_C is 0 and ND_LAYOUT_F is 1).
+#define DNOB_LAYOUT_NONE (-1)
+
+// *******************************************************************************************************
+// Compact element layout of an array: ND_LAYOUT_F, ND_LAYOUT_C, or DNOB_LAYOUT_NONE for non-compact
+// (strided view or padded block stride). Uses the OARR_CANON fast path first; shapes compact in both
+// orders (0-D, 1-D, or at most one extent > 1) report ND_LAYOUT_F.
+static inline int32_t dnob_compact_layout(const oarr_t* a){
+
+    int64_t m = 1;
+    int32_t d;
+
+    if (a->flags & OARR_CANON){
+
+#ifdef OTI_ND_DEBUG
+        assert(oarr_owns(a) && dnob_canon_full(a));
+#endif
+
+        return ND_LAYOUT_F;
+
+    }
+
+    if (a->blocks.data == NULL){
+        return ND_LAYOUT_F;
+    }
+
+    for (d = 1; d < a->blocks.ndim; d++){
+        m *= a->blocks.shape[d];
+    }
+
+    if (m > 0 && a->blocks.shape[0] > 1 && a->blocks.strides[0] != m){
+        return DNOB_LAYOUT_NONE;
+    }
+
+    if (dnob_elems_compact(a, ND_LAYOUT_F)){
+        return ND_LAYOUT_F;
+    }
+
+    if (dnob_elems_compact(a, ND_LAYOUT_C)){
+        return ND_LAYOUT_C;
+    }
+
+    return DNOB_LAYOUT_NONE;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Shared compact element layout of two arrays (ND_LAYOUT_F, ND_LAYOUT_C, or DNOB_LAYOUT_NONE when
+// either is non-compact or their compact orders disagree). Handles shapes compact in both orders.
+static inline int32_t dnob_shared_layout(const oarr_t* a, const oarr_t* b){
+
+    int32_t la, lb;
+
+    if (a->flags & b->flags & OARR_CANON){
+
+#ifdef OTI_ND_DEBUG
+        assert(oarr_owns(a) && dnob_canon_full(a) && oarr_owns(b) && dnob_canon_full(b));
+#endif
+
+        return ND_LAYOUT_F;
+
+    }
+
+    la = dnob_compact_layout(a);
+
+    if (la == DNOB_LAYOUT_NONE){
+        return DNOB_LAYOUT_NONE;
+    }
+
+    lb = dnob_compact_layout(b);
+
+    if (lb == DNOB_LAYOUT_NONE){
+        return DNOB_LAYOUT_NONE;
+    }
+
+    if (la == lb){
+        return la;
+    }
+
+    if (dnob_block_layout_ok(a, lb)){
+        return lb;
+    }
+
+    if (dnob_block_layout_ok(b, la)){
+        return la;
+    }
+
+    return DNOB_LAYOUT_NONE;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Overlap check between a destination and an operand (contracts 3.2): ND_SHARE_NONE, ND_SHARE_EXACT,
+// or ND_SHARE_MAYBE. Compares the full (nblocks, *S) descriptors so views sharing a buffer are caught.
+static inline int dnob_may_alias(const oarr_t* res, const oarr_t* x){
+
+    if (res == NULL || x == NULL || res->blocks.data == NULL || x->blocks.data == NULL){
+        return ND_SHARE_NONE;
+    }
+
+    if (res == x){
+        return ND_SHARE_EXACT;
+    }
+
+    return nd_may_share_memory(&res->blocks, &x->blocks);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Expands a compact result written at (k, trc) at the start of a buffer laid out over (rk, rtrc)
+// (rk >= k, rtrc >= trc), in place, moving order blocks from highest to lowest and zeroing the extra
+// directions and orders. Preserves a reservation on `res` without allocation.
+static void dnob_expand_inplace(coeff_t* d, bases_t k, ord_t trc, bases_t rk, ord_t rtrc, uint64_t m){
+
+    ord_t p;
+
+    if (m == 0 || (k == rk && trc == rtrc)){
+        return;
+    }
+
+    if (rk > k){
+
+        for (p = trc; p >= 1; p--){
+
+            ndir_t off_old = sshelp_order_offset(k, p);
+            ndir_t n_old   = (k == 0) ? 0 : sshelp_ndir_order(k, p);
+            ndir_t off_new = sshelp_order_offset(rk, p);
+            ndir_t n_new   = sshelp_ndir_order(rk, p);
+
+            if (n_old > 0){
+                memmove(d + (1 + (uint64_t)off_new) * m, d + (1 + (uint64_t)off_old) * m,
+                        (size_t)n_old * (size_t)m * sizeof(coeff_t));
+            }
+
+            if (n_new > n_old){
+                memset(d + (1 + (uint64_t)off_new + (uint64_t)n_old) * m, 0,
+                       (size_t)(n_new - n_old) * (size_t)m * sizeof(coeff_t));
+            }
+
+        }
+
+    }
+
+    if (rtrc > trc){
+
+        uint64_t b0 = 1 + (uint64_t)sshelp_ndir_total(rk, trc);
+        uint64_t b1 = 1 + (uint64_t)sshelp_ndir_total(rk, rtrc);
+
+        memset(d + b0 * m, 0, (size_t)(b1 - b0) * (size_t)m * sizeof(coeff_t));
+
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // The element shape of an array (from its blocks descriptor): F order, or C for a C-compact root.
 static inline dnob_shape_t dnob_shape_of(const oarr_t* a){
 
@@ -739,6 +927,62 @@ static int dnob_result_shape_s(oarr_t* res, bases_t nact, const dnob_shape_t* S,
 
 
 // *******************************************************************************************************
+// Prepares an algebra/linalg/utils `_to` destination for element shape S over at least (nact, trc):
+// when `res` already owns (or views) that exact shape in S->layout with nact_r >= nact and
+// trc_r >= trc, keeps its buffer, capacity and reservation (returning its actual (rk, rtrc) in
+// *p_rk / *p_rtrc). Otherwise delegates to dnob_result_shape_s().
+static int dnob_out_shape_s(oarr_t* res, bases_t nact, const dnob_shape_t* S, ord_t trc,
+                            bases_t* p_rk, ord_t* p_rtrc, size_t* p_n){
+
+    dnob_shape_t Sr = *S;
+    int status;
+
+    if (trc > _MAXORDER_OTI){
+        return DN_ERR_INDEX;
+    }
+
+    dnob_keep_shape(res, &Sr);
+
+    if ((dnob_is_view(res) || oarr_owns(res)) && oarr_nact(res) >= nact && oarr_trc_order(res) >= trc
+        && dnob_shape_is(res, &Sr) && dnob_block_layout_ok(res, Sr.layout)){
+
+        if (p_rk != NULL){
+            *p_rk = oarr_nact(res);
+        }
+
+        if (p_rtrc != NULL){
+            *p_rtrc = oarr_trc_order(res);
+        }
+
+        if (p_n != NULL){
+            *p_n = dnob_used(res);
+        }
+
+        return DN_OK;
+
+    }
+
+    status = dnob_result_shape_s(res, nact, &Sr, trc, p_n);
+
+    if (status == DN_OK){
+
+        if (p_rk != NULL){
+            *p_rk = nact;
+        }
+
+        if (p_rtrc != NULL){
+            *p_rtrc = trc;
+        }
+
+    }
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // dnob_result_shape_s() for the matrix shape (nrows, ncols).
 static int dnob_result_shape(oarr_t* res, bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc,
                              size_t* p_n){
@@ -1284,6 +1528,17 @@ static int dnob_store(oarr_t* local, oarr_t* res){
 
     if (dnob_res_direct(res)){
 
+        if (oarr_owns(res) && dnob_same_shape(local, res) && oarr_nact(res) >= oarr_nact(local)
+            && oarr_trc_order(res) >= oarr_trc_order(local)
+            && dnob_block_layout_ok(res, dnob_shape_of(local).layout)){
+
+            status = oarr_assign_to(local, res);
+            oarr_free(local);
+
+            return status;
+
+        }
+
         dnob_move(local, res);
         return DN_OK;
 
@@ -1329,6 +1584,7 @@ void oarr_init_empty(oarr_t* arr){
 
 // *******************************************************************************************************
 int oarr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order, oarr_t* res){
+    DN_ASSERT_NN(res);
 
     size_t n;
     int status;
@@ -1356,6 +1612,7 @@ int oarr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order,
 // *******************************************************************************************************
 int oarr_from_real_to(const coeff_t* data, uint64_t nrows, uint64_t ncols, ord_t trc_order,
                       oarr_t* res){
+    DN_ASSERT_NN(res);
 
     int status;
 
@@ -1379,6 +1636,7 @@ int oarr_from_real_to(const coeff_t* data, uint64_t nrows, uint64_t ncols, ord_t
 
 // *******************************************************************************************************
 int oarr_eye_to(uint64_t n, ord_t trc_order, oarr_t* res){
+    DN_ASSERT_NN(res);
 
     uint64_t i;
     coeff_t* d;
@@ -1406,6 +1664,7 @@ int oarr_eye_to(uint64_t n, ord_t trc_order, oarr_t* res){
 
 // *******************************************************************************************************
 int oarr_reserve(oarr_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols, ord_t trc_order){
+    DN_ASSERT_NN(arr);
 
     uint64_t size;
     bases_t nact = oarr_nact(arr);
@@ -1422,7 +1681,12 @@ int oarr_reserve(oarr_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols, ord_t
         return DN_ERR_INDEX;
     }
 
-    // A view is never regrown: only a request its layout already satisfies succeeds (no change).
+    // A read-only array is not grown, shrunk or reshaped (contracts 3.3); a view is never regrown.
+    if (!(arr->blocks.flags & ND_WRITEABLE)
+        && (!dnob_shape_is(arr, &S) || trc != trc_old || new_cap != arr->cap)){
+        return OTI_ERR_READONLY;
+    }
+
     if (dnob_is_view(arr)){
 
         return (dnob_shape_is(arr, &S) && trc == trc_old && cap <= nact) ? DN_OK : OTI_ERR_BUSY;
@@ -1477,7 +1741,13 @@ int oarr_reserve(oarr_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols, ord_t
 // *******************************************************************************************************
 void oarr_free(oarr_t* arr){
 
-    int32_t sdim = (arr->flags & OARR_GAUSS) ? 3 : 2;
+    int32_t sdim;
+
+    if (arr == NULL){
+        return;
+    }
+
+    sdim = (arr->flags & OARR_GAUSS) ? 3 : 2;
 
     // A root or a retained view releases its references; a temporary view only resets (its buffer and
     // meta are borrowed). A Gauss array stays 4-D (and Gauss); anything else becomes 0 x 0.
@@ -1509,7 +1779,10 @@ int oarr_copy_to(const oarr_t* arr, oarr_t* res){
         return DN_OK;
     }
 
-    DNOB_IN1(arr, res, oarr_copy_to(c_.in[0], c_.res));
+    if (arr == NULL || res == NULL || dnob_compact_layout(arr) == DNOB_LAYOUT_NONE
+        || !dnob_res_direct(res)){
+        DNOB_IN1(arr, res, oarr_copy_to(c_.in[0], c_.res));
+    }
 
     S      = dnob_shape_of(arr);
     status = dnob_result_shape_s(res, oarr_nact(arr), &S, oarr_trc_order(arr), &n);
@@ -1532,6 +1805,7 @@ int oarr_copy_to(const oarr_t* arr, oarr_t* res){
 
 // *******************************************************************************************************
 void oarr_kernel_expand(const oarr_t* arr, bases_t ku, ord_t trc, coeff_t* dst){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(dst);
 
     bases_t k = oarr_nact(arr);
     ord_t p, top = (oarr_act_order(arr) < trc) ? oarr_act_order(arr) : trc;
@@ -1567,6 +1841,7 @@ void oarr_kernel_expand(const oarr_t* arr, bases_t ku, ord_t trc, coeff_t* dst){
 
 // *******************************************************************************************************
 int oarr_add_bases(bases_t nact, oarr_t* arr){
+    DN_ASSERT_NN(arr);
 
     bases_t kold = oarr_nact(arr);
     ord_t trc, p, top;
@@ -1579,6 +1854,11 @@ int oarr_add_bases(bases_t nact, oarr_t* arr){
     // The common case (the bases are there already) returns before any shape work.
     if (nact <= kold){
         return DN_OK;
+    }
+
+    // A read-only array is not grown (contracts 3.3).
+    if (!(arr->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
     }
 
     trc = oarr_trc_order(arr);
@@ -1746,6 +2026,7 @@ int oarr_view_matrix(const oarr_t* arr, uint64_t nrows, uint64_t ncols, oarr_t* 
 
 // *******************************************************************************************************
 coeff_t* oarr_get_block(imdir_t idx, ord_t order, const oarr_t* arr){
+    DN_ASSERT_NN(arr);
 
     if (order == 0){
         return oarr_data(arr);
@@ -1822,6 +2103,7 @@ static int dnob_key2(const oarr_t* arr, uint64_t i, uint64_t j, nd_index_t* key,
 
 // *******************************************************************************************************
 int oarr_get_item_to(uint64_t i, uint64_t j, const oarr_t* arr, otinum_t* res){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(res);
 
     int64_t index[OTI_ND_MAXDIM];
     int32_t n;
@@ -1835,6 +2117,7 @@ int oarr_get_item_to(uint64_t i, uint64_t j, const oarr_t* arr, otinum_t* res){
 
 // *******************************************************************************************************
 int oarr_set_item(const otinum_t* num, uint64_t i, uint64_t j, oarr_t* arr){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(arr);
 
     nd_index_t key[OTI_ND_MAXDIM];
     int32_t n;
@@ -1850,6 +2133,7 @@ int oarr_set_item(const otinum_t* num, uint64_t i, uint64_t j, oarr_t* arr){
 
 // *******************************************************************************************************
 int oarr_set_item_r(coeff_t val, uint64_t i, uint64_t j, oarr_t* arr){
+    DN_ASSERT_NN(arr);
 
     nd_index_t key[OTI_ND_MAXDIM];
     int32_t n;
@@ -1863,6 +2147,7 @@ int oarr_set_item_r(coeff_t val, uint64_t i, uint64_t j, oarr_t* arr){
 
 // *******************************************************************************************************
 double oarr_density(const oarr_t* arr){
+    DN_ASSERT_NN(arr);
 
     size_t nslots, n, nnz = 0;
 
@@ -1908,6 +2193,10 @@ double oarr_density(const oarr_t* arr){
 // *******************************************************************************************************
 size_t oarr_memory_size(const oarr_t* arr){
 
+    if (arr == NULL){
+        return 0;
+    }
+
     return sizeof(oarr_t) + dnob_capacity(arr) * sizeof(coeff_t);
 
 }
@@ -1920,6 +2209,7 @@ size_t oarr_memory_size(const oarr_t* arr){
 
 // *******************************************************************************************************
 int oarr_from_arrso_to(const arrso_t* arr, oarr_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(res);
 
     uint64_t i, j, m;
     bases_t nact = 0;
@@ -2007,6 +2297,7 @@ int oarr_from_arrso_to(const arrso_t* arr, oarr_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 arrso_t oarr_to_arrso(const oarr_t* arr, dhelpl_t dhl){
+    DN_ASSERT_NN(arr);
 
     if (!dnob_canon(arr)){
 
@@ -2141,6 +2432,7 @@ static int dnob_submultiset(const bases_t* small, ord_t p, const bases_t* big, o
 
 // *******************************************************************************************************
 int oarr_truncate_im_to(imdir_t idx, ord_t order, const oarr_t* arr, oarr_t* res){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(res);
 
     bases_t g[256], u[256];
     ord_t q, i;
@@ -2191,6 +2483,7 @@ int oarr_truncate_im_to(imdir_t idx, ord_t order, const oarr_t* arr, oarr_t* res
 
 // *******************************************************************************************************
 int oarr_truncate_order_to(ord_t order, const oarr_t* arr, oarr_t* res){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(res);
 
     size_t off, n;
     int status;
@@ -2241,6 +2534,7 @@ int oarr_truncate_order_to(ord_t order, const oarr_t* arr, oarr_t* res){
 
 // *******************************************************************************************************
 int oarr_get_order_im_to(ord_t order, const oarr_t* arr, oarr_t* res){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(res);
 
     size_t n, lo, hi;
     int status;
@@ -2304,6 +2598,7 @@ static int dnob_all_zero(const coeff_t* x, size_t n){
 
 // *******************************************************************************************************
 int oarr_compact_to(const oarr_t* arr, oarr_t* res){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(res);
 
     bases_t k = oarr_nact(arr), knew = 0;
     uint64_t m = oarr_size(arr);
@@ -2468,6 +2763,7 @@ int oarr_zeros_nd_to(bases_t nact, int32_t ndim, const int64_t* shape, int32_t l
 
 // *******************************************************************************************************
 int oarr_from_real_nd_to(const ndarr_t* data, ord_t trc_order, int32_t layout, oarr_t* res){
+    DN_ASSERT_NN(res);
 
     ndarr_t real;
     int status;
@@ -2981,6 +3277,7 @@ static int dnob_blocks_last(const oarr_t* a, ndarr_t* out){
 
 // *******************************************************************************************************
 int oarr_view_index(const oarr_t* src, int32_t nidx, const nd_index_t* idx, oarr_t* res){
+    if (nidx > 0){ DN_ASSERT_NN(idx); }
 
     nd_index_t items[DNOB_MAX_KEY + 1];
     ndarr_t v;
@@ -3197,6 +3494,7 @@ int oarr_reshape_copy_to(const oarr_t* src, int32_t ndim, const int64_t* shape, 
 
 // *******************************************************************************************************
 int oarr_index_get_to(const oarr_t* src, int32_t nidx, const nd_index_t* idx, oarr_t* res){
+    if (nidx > 0){ DN_ASSERT_NN(idx); }
 
     nd_index_t items[DNOB_MAX_KEY + 2];
     int32_t perm[OTI_ND_MAXDIM], n, d, sdim;
@@ -3504,6 +3802,7 @@ int oarr_index_set_o(oarr_t* dst, int32_t nidx, const nd_index_t* idx, const oti
 
 // *******************************************************************************************************
 int oarr_index_set_r(oarr_t* dst, int32_t nidx, const nd_index_t* idx, coeff_t val){
+    DN_ASSERT_NN(dst); if (nidx > 0){ DN_ASSERT_NN(idx); }
 
     otinum_t num;
     int status;
@@ -3560,15 +3859,42 @@ int oarr_reshape_root(oarr_t* arr, int32_t ndim, const int64_t* shape){
         return DN_ERR_ARGUMENT;
     }
 
-    // A compact F root keeps its flat F order under an F-order reshape: a relabel, no data moves.
-    if (!dnob_canon(arr)){
-        return OTI_ERR_LAYOUT;
-    }
-
     status = dnob_reshape_shape(arr, ndim, shape, full);
 
     if (status != DN_OK){
         return status;
+    }
+
+    // Identical shape is a no-op (allowed while shared, matching arro_reshape).
+    if (ndim == oarr_ndim(arr)){
+
+        int same = 1;
+
+        for (d = 0; d < ndim; d++){
+
+            if (full[1 + d] != oarr_shape(arr, d)){
+
+                same = 0;
+                break;
+
+            }
+
+        }
+
+        if (same){
+            return DN_OK;
+        }
+
+    }
+
+    // Changing the shape of a shared or exported root is refused (contracts 7.2) before layout.
+    if (!dnob_can_replace(arr)){
+        return OTI_ERR_BUSY;
+    }
+
+    // A compact F root keeps its flat F order under an F-order reshape: a relabel, no data moves.
+    if (!dnob_canon(arr)){
+        return OTI_ERR_LAYOUT;
     }
 
     S.sdim   = ndim;

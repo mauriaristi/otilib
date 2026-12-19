@@ -473,6 +473,7 @@ void arro_free(arro_t* arr){
 
 // *******************************************************************************************************
 int arro_resize(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* arr){
+    DN_ASSERT_NN(arr);
 
     uint64_t e, size = nrows * ncols, old, keep;
     int owns = (arr->elems.flags & ND_RETAINED) != 0;
@@ -692,6 +693,7 @@ static int dnaa_fill_zeros(ord_t trc_order, arro_t* res){
 
 // *******************************************************************************************************
 int arro_zeros_to(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* res){
+    DN_ASSERT_NN(res);
 
     int status = arro_resize(nrows, ncols, trc_order, res);
 
@@ -703,6 +705,7 @@ int arro_zeros_to(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* res){
 
 // *******************************************************************************************************
 int arro_copy_to(const arro_t* arr1, arro_t* res){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     uint64_t e;
     int status;
@@ -739,6 +742,7 @@ int arro_copy_to(const arro_t* arr1, arro_t* res){
 
 // *******************************************************************************************************
 const otinum_t* arro_get_item_ptr(uint64_t i, uint64_t j, const arro_t* arr1){
+    DN_ASSERT_NN(arr1);
 
     if (i >= arro_nrows(arr1) || j >= arro_ncols(arr1)){
         return NULL;
@@ -752,6 +756,7 @@ const otinum_t* arro_get_item_ptr(uint64_t i, uint64_t j, const arro_t* arr1){
 
 // *******************************************************************************************************
 int arro_set_item(const otinum_t* num, uint64_t i, uint64_t j, arro_t* arr1){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(arr1);
 
     if (!(arr1->elems.flags & ND_WRITEABLE)){
         return OTI_ERR_READONLY;
@@ -769,6 +774,7 @@ int arro_set_item(const otinum_t* num, uint64_t i, uint64_t j, arro_t* arr1){
 
 // *******************************************************************************************************
 int arro_set_item_r(coeff_t val, uint64_t i, uint64_t j, arro_t* arr1){
+    DN_ASSERT_NN(arr1);
 
     if (!(arr1->elems.flags & ND_WRITEABLE)){
         return OTI_ERR_READONLY;
@@ -788,6 +794,7 @@ int arro_set_item_r(coeff_t val, uint64_t i, uint64_t j, arro_t* arr1){
 
 // *******************************************************************************************************
 int arro_from_arrso_to(const arrso_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     uint64_t e;
     int status = arro_resize(arr1->nrows, arr1->ncols, 0, res);
@@ -814,6 +821,7 @@ int arro_from_arrso_to(const arrso_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 arrso_t arro_to_arrso(const arro_t* arr1, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1);
 
     arrso_t res = arrso_init();
     uint64_t e;
@@ -848,6 +856,7 @@ arrso_t arro_to_arrso(const arro_t* arr1, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_zeros_nd_to(int32_t ndim, const int64_t* shape, ord_t trc_order, arro_t* res){
+    DN_ASSERT_NN(res);
 
     uint64_t nc = 1;
     int32_t d;
@@ -884,6 +893,7 @@ int arro_zeros_nd_to(int32_t ndim, const int64_t* shape, ord_t trc_order, arro_t
 
 // *******************************************************************************************************
 int arro_to_oarr(const arro_t* arr1, oarr_t* res){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     DNOB_IN1(NULL, res, arro_to_oarr(arr1, c_.res));
 
@@ -1017,6 +1027,7 @@ static int dnaa_fill_from_oarr(const oarr_t* arr1, arro_t* res){
 
 // *******************************************************************************************************
 int arro_from_oarr(const oarr_t* arr1, arro_t* res){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     DNOB_IN1(arr1, NULL, arro_from_oarr(c_.in[0], res));
 
@@ -1497,6 +1508,7 @@ int arro_div_Or_to(const arro_t* arr1, coeff_t val, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_neg_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1519,6 +1531,7 @@ int arro_neg_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_exp_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1541,6 +1554,7 @@ int arro_exp_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_log_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1563,6 +1577,7 @@ int arro_log_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_log10_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1585,6 +1600,7 @@ int arro_log10_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_sqrt_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1607,6 +1623,7 @@ int arro_sqrt_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_cbrt_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1629,6 +1646,7 @@ int arro_cbrt_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_sin_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1651,6 +1669,7 @@ int arro_sin_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_cos_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1673,6 +1692,7 @@ int arro_cos_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_tan_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1695,6 +1715,7 @@ int arro_tan_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_asin_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1717,6 +1738,7 @@ int arro_asin_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_acos_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1739,6 +1761,7 @@ int arro_acos_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_atan_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1761,6 +1784,7 @@ int arro_atan_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_sinh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1783,6 +1807,7 @@ int arro_sinh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_cosh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1805,6 +1830,7 @@ int arro_cosh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_tanh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1827,6 +1853,7 @@ int arro_tanh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_asinh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1849,6 +1876,7 @@ int arro_asinh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_acosh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1871,6 +1899,7 @@ int arro_acosh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_atanh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1893,6 +1922,7 @@ int arro_atanh_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_erf_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1915,6 +1945,7 @@ int arro_erf_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_pow_to(const arro_t* arr1, coeff_t ex, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1938,6 +1969,7 @@ int arro_pow_to(const arro_t* arr1, coeff_t ex, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_truncate_im_to(imdir_t idx, ord_t order, const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1960,6 +1992,7 @@ int arro_truncate_im_to(imdir_t idx, ord_t order, const arro_t* arr1, arro_t* re
 
 // *******************************************************************************************************
 int arro_truncate_order_to(ord_t order, const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -1982,6 +2015,7 @@ int arro_truncate_order_to(ord_t order, const arro_t* arr1, arro_t* res, dhelpl_
 
 // *******************************************************************************************************
 int arro_get_order_im_to(ord_t order, const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -2004,6 +2038,7 @@ int arro_get_order_im_to(ord_t order, const arro_t* arr1, arro_t* res, dhelpl_t 
 
 // *******************************************************************************************************
 int arro_compact_to(const arro_t* arr1, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     dnaa_job_t j;
     int status = dnaa_resize_like(arr1, 0, res);
@@ -2129,6 +2164,7 @@ int arro_matmul_OO_to(const arro_t* arr1, const arro_t* arr2, arro_t* res, dhelp
 
 // *******************************************************************************************************
 int arro_transpose_to(const arro_t* arr1, arro_t* res){
+    DN_ASSERT_NN(arr1); DN_ASSERT_NN(res);
 
     uint64_t i, j;
     arro_t tmp = arro_init();
@@ -2171,6 +2207,7 @@ int arro_transpose_to(const arro_t* arr1, arro_t* res){
 
 // *******************************************************************************************************
 int arro_solve_to(const arro_t* K, const arro_t* b, arro_t* x, dhelpl_t dhl){
+    DN_ASSERT_NN(K); DN_ASSERT_NN(b); DN_ASSERT_NN(x);
 
     oarr_t sK, sb, sx;
     oarr_init_empty(&sK);
@@ -2202,6 +2239,7 @@ int arro_solve_to(const arro_t* K, const arro_t* b, arro_t* x, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_inv_to(const arro_t* A, arro_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(A); DN_ASSERT_NN(res);
 
     oarr_t sA, sr;
     oarr_init_empty(&sA);
@@ -2227,6 +2265,7 @@ int arro_inv_to(const arro_t* A, arro_t* res, dhelpl_t dhl){
 
 // *******************************************************************************************************
 int arro_det_to(const arro_t* A, otinum_t* res, dhelpl_t dhl){
+    DN_ASSERT_NN(A); DN_ASSERT_NN(res);
 
     oarr_t sA;
     oarr_init_empty(&sA);

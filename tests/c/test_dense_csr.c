@@ -177,10 +177,10 @@ static oarrss_t ss_soa(const oarr_t* arr){
     size_t n = (size_t)(1 + sshelp_ndir_total(oarr_nact(arr), oarr_trc_order(arr))) * oarr_size(arr);
 
     if (n > 0){
-        memcpy(s.p_data, oarr_data(arr), n * sizeof(coeff_t));
+        memcpy(oarrss_data(&s), oarr_data(arr), n * sizeof(coeff_t));
     }
 
-    s.act_order = oarr_act_order(arr);
+    oarrss_set_act_order(&s, oarr_act_order(arr));
 
     return s;
 
@@ -401,19 +401,20 @@ static void compare_vs_ss(const oarr_t* a, const oarrss_t* s, double tol, const 
 
     size_t n, i, bad = 0;
     char name[256];
-    int same = (oarr_nrows(a) == s->nrows && oarr_ncols(a) == s->ncols && oarr_nact(a) == s->nbases
-                && oarr_trc_order(a) == s->trc_order);
+    int same = (oarr_nrows(a) == oarrss_nrows(s) && oarr_ncols(a) == oarrss_ncols(s)
+                && oarr_nact(a) == oarrss_nbases(s)
+                && oarr_trc_order(a) == oarrss_trc_order(s));
     bases_t u;
 
-    for (u = 0; same && u < s->nbases; u++){
-        same = (s->p_bases[u] == u + 1);
+    for (u = 0; same && u < oarrss_nbases(s); u++){
+        same = (oarrss_bases(s)[u] == u + 1);
     }
 
     if (!same){
 
         snprintf(name, sizeof(name), "%s: layout (dense nact %u trc %u, ss k %u trc %u)", ctx,
-                 (unsigned)oarr_nact(a), (unsigned)oarr_trc_order(a), (unsigned)s->nbases,
-                 (unsigned)s->trc_order);
+                 (unsigned)oarr_nact(a), (unsigned)oarr_trc_order(a), (unsigned)oarrss_nbases(s),
+                 (unsigned)oarrss_trc_order(s));
         check(0, name);
         return;
 
@@ -423,13 +424,13 @@ static void compare_vs_ss(const oarr_t* a, const oarrss_t* s, double tol, const 
 
     for (i = 0; i < n; i++){
 
-        double sc = fmax(1.0, fmax(fabs(oarr_data(a)[i]), fabs(s->p_data[i])));
+        double sc = fmax(1.0, fmax(fabs(oarr_data(a)[i]), fabs(oarrss_data(s)[i])));
 
-        if (fabs(oarr_data(a)[i] - s->p_data[i]) > tol * sc){
+        if (fabs(oarr_data(a)[i] - oarrss_data(s)[i]) > tol * sc){
 
             if (bad < 5){
                 fprintf(stderr, "  mismatch %s at %zu: dense=%.17g ss=%.17g\n", ctx, i, oarr_data(a)[i],
-                        s->p_data[i]);
+                        oarrss_data(s)[i]);
             }
 
             bad++;
@@ -635,23 +636,24 @@ static oarr_t block_solve(const csro_t* K, const oarr_t* b, dhelpl_t dhl){
 static oarrss_t block_solve_ss(const csrss_t* K, const oarrss_t* b, dhelpl_t dhl){
 
     oarrss_t u = oarrss_init(), dense = oarrss_init();
-    uint64_t n = K->nrows, m = b->ncols;
+    uint64_t n = K->nrows, m = oarrss_ncols(b);
     double* A = (double*)malloc((size_t)(n * n) * sizeof(double) + 1);
     ord_t p;
 
     csrss_solve_init(K, b, &u);
     csrss_to_dense(K, &dense);
 
-    memcpy(A, dense.p_data, (size_t)(n * n) * sizeof(double));
-    real_solve(A, n, u.p_data, m);
+    memcpy(A, oarrss_data(&dense), (size_t)(n * n) * sizeof(double));
+    real_solve(A, n, oarrss_data(&u), m);
 
-    for (p = 1; p <= u.trc_order; p++){
+    for (p = 1; p <= oarrss_trc_order(&u); p++){
 
-        ndir_t Np = sshelp_ndir_order(u.nbases, p);
+        ndir_t Np = sshelp_ndir_order(oarrss_nbases(&u), p);
 
         csrss_solve_rhs(K, &u, p, dhl);
-        memcpy(A, dense.p_data, (size_t)(n * n) * sizeof(double));
-        real_solve(A, n, u.p_data + oarrss_block_index(u.nbases, p, 0) * u.size, m * Np);
+        memcpy(A, oarrss_data(&dense), (size_t)(n * n) * sizeof(double));
+        real_solve(A, n, oarrss_data(&u) + oarrss_block_index(oarrss_nbases(&u), p, 0)
+                         * oarrss_size(&u), m * Np);
 
     }
 
@@ -1483,7 +1485,7 @@ static void test_fem_like(dhelpl_t dhl){
     x  = make_soa(3, nn, 1, 2, 2);
     sx = ss_soa(&x);
 
-    check(oarr_size(&h.val) == hs.val.size && csro_check(&h.K) == CSRO_OK, "fem: pattern");
+    check(oarr_size(&h.val) == oarrss_size(&hs.val) && csro_check(&h.K) == CSRO_OK, "fem: pattern");
 
     for (i = 0; i <= nn; i++){
 

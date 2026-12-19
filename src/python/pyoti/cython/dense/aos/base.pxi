@@ -93,16 +93,26 @@ cdef class arro:
         cdef arro_t result = arro_init()
         cdef tuple dims = _shape_of(shape)
         cdef int64_t ext[OTI_ND_MAXDIM]
-        cdef int32_t d
+        cdef int32_t d, ndim = len(dims)
+        cdef ord_t p
+        cdef int status
 
-        for d in range(len(dims)):
+        for d in range(ndim):
 
             ext[d] = dims[d]
 
         # end for
 
         _check_order(order)
-        _aos_ok("zeros", arro_zeros_nd_to(len(dims), ext, order, &result), &result)
+        p = order
+
+        with nogil:
+
+            status = arro_zeros_nd_to(ndim, ext, p, &result)
+
+        # end with
+
+        _aos_ok("zeros", status, &result)
         return arro.wrap(result)
 
     # end function
@@ -126,8 +136,15 @@ cdef class arro:
         """
 
         cdef arro_t result = arro_init()
+        cdef int status
 
-        _aos_ok("from_sparse", arro_from_arrso_to(&value.arr, &result, _dhl), &result)
+        with nogil:
+
+            status = arro_from_arrso_to(&value.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("from_sparse", status, &result)
         return arro.wrap(result)
 
     # end function
@@ -166,7 +183,14 @@ cdef class arro:
             Sparse array.
         """
 
-        cdef arrso_t result = arro_to_arrso(&self.arr, _dhl)
+        cdef arrso_t result
+
+        with nogil:
+
+            result = arro_to_arrso(&self.arr, _dhl)
+
+        # end with
+
         return matso.create(&result)
 
     # end function
@@ -370,6 +394,7 @@ cdef class arro:
         """
 
         cdef arro_t result = arro_init()
+        cdef int status
 
         if arro_ndim(&self.arr) != 2:
 
@@ -377,7 +402,13 @@ cdef class arro:
 
         # end if
 
-        _aos_ok("transpose", arro_transpose_to(&self.arr, &result), &result)
+        with nogil:
+
+            status = arro_transpose_to(&self.arr, &result)
+
+        # end with
+
+        _aos_ok("transpose", status, &result)
         return arro.wrap(result)
 
     # end function
@@ -466,8 +497,15 @@ cdef class arro:
         """
 
         cdef arro_t result = arro_init()
+        cdef int status
 
-        _aos_ok("copy", arro_copy_to(&self.arr, &result), &result)
+        with nogil:
+
+            status = arro_copy_to(&self.arr, &result)
+
+        # end with
+
+        _aos_ok("copy", status, &result)
         return arro.wrap(result)
 
     # end function
@@ -789,19 +827,31 @@ cdef class arro:
         """
 
         cdef arro result = self.copy()
-        cdef uint64_t index
+        cdef uint64_t index, n_elem = arro_size(&result.arr)
+        cdef int status = DN_OK
 
-        for index in range(arro_size(&result.arr)):
+        with nogil:
 
-            if arro_data(&result.arr)[index].re < 0:
+            for index in range(n_elem):
 
-                _status("abs", oti_neg_to(&arro_data(&result.arr)[index], &arro_data(&result.arr)[index],
-                                          _dhl))
+                if arro_data(&result.arr)[index].re < 0:
 
-            # end if
+                    status = oti_neg_to(&arro_data(&result.arr)[index],
+                                        &arro_data(&result.arr)[index], _dhl)
 
-        # end for
+                    if status != DN_OK:
 
+                        break
+
+                    # end if
+
+                # end if
+
+            # end for
+
+        # end with
+
+        _status("abs", status)
         return result
 
     # end function
@@ -924,8 +974,18 @@ cdef class arro:
         """
 
         cdef tuple pair = _direction(humdir)
+        cdef imdir_t idx = pair[0]
+        cdef ord_t d_ord = pair[1]
         cdef arro_t result = arro_init()
-        _aos_ok("truncate", arro_truncate_im_to(pair[0], pair[1], &self.arr, &result, _dhl), &result)
+        cdef int status
+
+        with nogil:
+
+            status = arro_truncate_im_to(idx, d_ord, &self.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("truncate", status, &result)
         return arro.wrap(result)
 
     # end function
@@ -948,7 +1008,16 @@ cdef class arro:
         """
 
         cdef arro_t result = arro_init()
-        _aos_ok("truncate_order", arro_truncate_order_to(order, &self.arr, &result, _dhl), &result)
+        cdef ord_t p = order
+        cdef int status
+
+        with nogil:
+
+            status = arro_truncate_order_to(p, &self.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("truncate_order", status, &result)
         return arro.wrap(result)
 
     # end function
@@ -971,7 +1040,16 @@ cdef class arro:
         """
 
         cdef arro_t result = arro_init()
-        _aos_ok("get_order_im", arro_get_order_im_to(order, &self.arr, &result, _dhl), &result)
+        cdef ord_t p = order
+        cdef int status
+
+        with nogil:
+
+            status = arro_get_order_im_to(p, &self.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("get_order_im", status, &result)
         return arro.wrap(result)
 
     # end function
@@ -989,7 +1067,15 @@ cdef class arro:
         """
 
         cdef arro_t result = arro_init()
-        _aos_ok("compact", arro_compact_to(&self.arr, &result, _dhl), &result)
+        cdef int status
+
+        with nogil:
+
+            status = arro_compact_to(&self.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("compact", status, &result)
         return arro.wrap(result)
 
     # end function
@@ -1007,7 +1093,15 @@ cdef class arro:
         """
 
         cdef arro_t result = arro_init()
-        _aos_ok("neg", arro_neg_to(&self.arr, &result, _dhl), &result)
+        cdef int status
+
+        with nogil:
+
+            status = arro_neg_to(&self.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("neg", status, &result)
         return arro.wrap(result)
 
     # end function
@@ -1200,6 +1294,8 @@ cdef class arro:
         """
 
         cdef arro_t result = arro_init()
+        cdef coeff_t exp_val
+        cdef int status
 
         if modulus is not None or not isinstance(exponent, Real):
 
@@ -1207,7 +1303,15 @@ cdef class arro:
 
         # end if
 
-        _aos_ok("pow", arro_pow_to(&(<arro>self).arr, exponent, &result, _dhl), &result)
+        exp_val = exponent
+
+        with nogil:
+
+            status = arro_pow_to(&self.arr, exp_val, &result, _dhl)
+
+        # end with
+
+        _aos_ok("pow", status, &result)
         return arro.wrap(result)
 
     # end function
@@ -1230,6 +1334,8 @@ cdef class arro:
         """
 
         cdef arro_t result = arro_init()
+        cdef arro rhs
+        cdef int status
 
         if not isinstance(other, arro):
 
@@ -1237,14 +1343,21 @@ cdef class arro:
 
         # end if
 
-        if arro_ncols(&(<arro>self).arr) != arro_nrows(&(<arro>other).arr):
+        rhs = other
+
+        if arro_ncols(&self.arr) != arro_nrows(&rhs.arr):
 
             raise ValueError("matmul: incompatible matrix dimensions")
 
         # end if
 
-        _aos_ok("matmul", arro_matmul_OO_to(&(<arro>self).arr, &(<arro>other).arr, &result, _dhl),
-                &result)
+        with nogil:
+
+            status = arro_matmul_OO_to(&self.arr, &rhs.arr, &result, _dhl)
+
+        # end with
+
+        _aos_ok("matmul", status, &result)
         return arro.wrap(result)
 
     # end function

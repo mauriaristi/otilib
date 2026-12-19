@@ -7,6 +7,13 @@
 
 #include "oti/dense.h"
 
+#ifdef OTI_ND_DEBUG
+#include <assert.h>
+#define DN_ASSERT_NN(p) assert((p) != NULL)
+#else
+#define DN_ASSERT_NN(p) ((void)0)
+#endif
+
 // Dense OTI numbers (PLAN-dense-update.md): dense over the global bases 1..nact, per-number truncation
 // order, semi-sparse order rules. One translation unit: every file below shares the statics of the
 // files before it, so static helpers carry a file-specific prefix.

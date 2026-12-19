@@ -132,23 +132,23 @@ coeff_t ssoti_get_item(imdir_t idx, ord_t order, const ssotinum_t* num){
 
 
 // *******************************************************************************************************
-void ssoti_set_item(coeff_t val, imdir_t idx, ord_t order, ssotinum_t* num){
+int ssoti_set_item(coeff_t val, imdir_t idx, ord_t order, ssotinum_t* num){
 
     bases_t g[_MAXORDER_OTI];
     bases_t unique_g[_MAXORDER_OTI];
     ord_t m = 0, i;
     ndir_t local_idx;
-    int found;
+    int found, st;
 
     if (order == 0){
 
         num->re = val;
-        return;
+        return OTI_OK;
 
     }
 
     if (order > num->trc_order){
-        return;
+        return OTI_OK;
     }
 
     found = sshelp_global_to_local(idx, order, num->p_bases, num->nbases, &local_idx);
@@ -157,10 +157,12 @@ void ssoti_set_item(coeff_t val, imdir_t idx, ord_t order, ssotinum_t* num){
 
         if (val == 0.0){
             // Nothing stored there yet and nothing to add: don't grow the set for a zero.
-            return;
+            return OTI_OK;
         }
 
-        sshelp_global_unrank(idx, order, g);
+        if (sshelp_global_unrank(idx, order, g) != SSHELP_OK){
+            return OTI_ERR_INDEX;
+        }
 
         for (i = 0; i < order; i++){
 
@@ -170,9 +172,17 @@ void ssoti_set_item(coeff_t val, imdir_t idx, ord_t order, ssotinum_t* num){
 
         }
 
-        ssoti_add_bases(unique_g, m, num);
+        st = ssoti_add_bases(unique_g, m, num);
+
+        if (st != OTI_OK){
+            return st;
+        }
 
         found = sshelp_global_to_local(idx, order, num->p_bases, num->nbases, &local_idx);
+
+        if (found != 1){
+            return OTI_ERR_INDEX;
+        }
 
     }
 
@@ -181,6 +191,8 @@ void ssoti_set_item(coeff_t val, imdir_t idx, ord_t order, ssotinum_t* num){
     if (val != 0.0 && order > num->act_order){
         num->act_order = order;
     }
+
+    return OTI_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -313,7 +325,7 @@ ssotinum_t ssoti_from_soti(const sotinum_t* num, dhelpl_t dhl){
     bases_t* p_raw;
     ndir_t total_raw = 0, pos = 0, nk = 0, i;
     ord_t ordi, p, j;
-    ssotinum_t res;
+    ssotinum_t res = ssoti_init();
 
     (void)dhl;
 
@@ -321,8 +333,8 @@ ssotinum_t ssoti_from_soti(const sotinum_t* num, dhelpl_t dhl){
         total_raw += (ndir_t)num->p_nnz[ordi] * (ordi + 1);
     }
 
-    if (total_raw > 0){
-        ssoti_ws_need(ws, 0, 0, (size_t)total_raw);
+    if (total_raw > 0 && ssoti_ws_need(ws, 0, 0, (size_t)total_raw) != OTI_OK){
+        return ssoti_nan();
     }
 
     p_raw = ws->p_bases;
@@ -333,7 +345,9 @@ ssotinum_t ssoti_from_soti(const sotinum_t* num, dhelpl_t dhl){
 
         for (i = 0; i < num->p_nnz[ordi]; i++){
 
-            sshelp_global_unrank(num->p_idx[ordi][i], p, g);
+            if (sshelp_global_unrank(num->p_idx[ordi][i], p, g) != SSHELP_OK){
+                return ssoti_nan();
+            }
 
             for (j = 0; j < p; j++){
                 p_raw[pos++] = g[j];
@@ -355,7 +369,10 @@ ssotinum_t ssoti_from_soti(const sotinum_t* num, dhelpl_t dhl){
 
     }
 
-    res = ssoti_create_empty(p_raw, (bases_t)nk, num->trc_order);
+    if (ssoti_create_empty_to(p_raw, (bases_t)nk, num->trc_order, &res) != OTI_OK){
+        return ssoti_nan();
+    }
+
     res.re = num->re;
 
     for (ordi = 0; ordi < num->act_order; ordi++){
@@ -363,7 +380,10 @@ ssotinum_t ssoti_from_soti(const sotinum_t* num, dhelpl_t dhl){
         p = ordi + 1;
 
         for (i = 0; i < num->p_nnz[ordi]; i++){
-            ssoti_set_item(num->p_im[ordi][i], num->p_idx[ordi][i], p, &res);
+            if (ssoti_set_item(num->p_im[ordi][i], num->p_idx[ordi][i], p, &res) != OTI_OK){
+                ssoti_free(&res);
+                return ssoti_nan();
+            }
         }
 
     }
@@ -375,7 +395,7 @@ ssotinum_t ssoti_from_soti(const sotinum_t* num, dhelpl_t dhl){
 
 
 // *******************************************************************************************************
-sotinum_t ssoti_to_soti(const ssotinum_t* num, dhelpl_t dhl){
+int ssoti_to_soti_to(const ssotinum_t* num, sotinum_t* res, dhelpl_t dhl){
 
     ndir_t p_nnz[_MAXORDER_OTI];
     ord_t ordi, p, act_order = 0;
@@ -383,7 +403,7 @@ sotinum_t ssoti_to_soti(const ssotinum_t* num, dhelpl_t dhl){
     coeff_t val;
     imdir_t gidx;
     int status;
-    sotinum_t res;
+    sotinum_t tmp;
 
     for (ordi = 0; ordi < num->trc_order; ordi++){
 
@@ -406,9 +426,9 @@ sotinum_t ssoti_to_soti(const ssotinum_t* num, dhelpl_t dhl){
 
     }
 
-    res = soti_createEmpty_predef(p_nnz, num->trc_order, dhl);
-    res.re = num->re;
-    res.act_order = act_order;
+    tmp = soti_createEmpty_predef(p_nnz, num->trc_order, dhl);
+    tmp.re = num->re;
+    tmp.act_order = act_order;
 
     for (ordi = 0; ordi < act_order; ordi++){
 
@@ -426,20 +446,40 @@ sotinum_t ssoti_to_soti(const ssotinum_t* num, dhelpl_t dhl){
                 status = sshelp_local_to_global(li, p, num->p_bases, num->nbases, &gidx);
 
                 if (status != SSHELP_OK){
-                    printf("ERROR: Semi-sparse to sparse conversion: global index overflow.\n");
-                    exit(OTI_OutOfMemory);
+                    soti_free(&tmp);
+                    return OTI_ERR_SIZE;
                 }
 
-                res.p_im[ordi][pos]  = val;
-                res.p_idx[ordi][pos] = gidx;
+                tmp.p_im[ordi][pos]  = val;
+                tmp.p_idx[ordi][pos] = gidx;
                 pos++;
 
             }
 
         }
 
-        res.p_nnz[ordi] = pos;
+        tmp.p_nnz[ordi] = pos;
 
+    }
+
+    soti_free(res);
+    *res = tmp;
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+sotinum_t ssoti_to_soti(const ssotinum_t* num, dhelpl_t dhl){
+
+    sotinum_t res = soti_init();
+
+    if (ssoti_to_soti_to(num, &res, dhl) != OTI_OK){
+        soti_free(&res);
+        res = soti_init();
+        res.re = NAN;
     }
 
     return res;
@@ -457,7 +497,10 @@ ssotinum_t ssoti_truncate_im(imdir_t idx, ord_t order, const ssotinum_t* num){
 
     ssotinum_t res = ssoti_init();
 
-    ssoti_truncate_im_to(idx, order, num, &res);
+    if (ssoti_truncate_im_to(idx, order, num, &res) != OTI_OK){
+        ssoti_free(&res);
+        return ssoti_nan();
+    }
 
     return res;
 
@@ -466,17 +509,20 @@ ssotinum_t ssoti_truncate_im(imdir_t idx, ord_t order, const ssotinum_t* num){
 
 
 // *******************************************************************************************************
-void ssoti_truncate_im_to(imdir_t idx, ord_t order, const ssotinum_t* num, ssotinum_t* res){
+int ssoti_truncate_im_to(imdir_t idx, ord_t order, const ssotinum_t* num, ssotinum_t* res){
 
     bases_t u_target[_MAXORDER_OTI];
     bases_t v[_MAXORDER_OTI];
     ndir_t target_local, off, n, li, total;
     ord_t dord, i;
-    int found;
+    int found, st;
 
-    // Safe regardless of aliasing: a no-op when res == num, a full copy otherwise. Every
-    // remaining read/write below happens on res, never on num.
-    ssoti_copy_to(num, res);
+    // Safe regardless of aliasing: a no-op when res == num, a full copy otherwise.
+    st = ssoti_copy_to(num, res);
+
+    if (st != OTI_OK){
+        return st;
+    }
 
     if (order == 0){
 
@@ -489,16 +535,14 @@ void ssoti_truncate_im_to(imdir_t idx, ord_t order, const ssotinum_t* num, ssoti
         res->re        = 0.0;
         res->act_order = 0;
 
-        return;
+        return OTI_OK;
 
     }
 
     found = sshelp_global_to_local(idx, order, res->p_bases, res->nbases, &target_local);
 
     if (found != 1 || order > res->act_order){
-        // Either idx uses a base outside the active set (nothing can contain it), or nothing
-        // at or above 'order' is active: no truncation needed.
-        return;
+        return OTI_OK;
     }
 
     sshelp_unrank(target_local, order, u_target);
@@ -526,6 +570,8 @@ void ssoti_truncate_im_to(imdir_t idx, ord_t order, const ssotinum_t* num, ssoti
 
     }
 
+    return OTI_OK;
+
 }
 // -------------------------------------------------------------------------------------------------------
 
@@ -535,7 +581,10 @@ ssotinum_t ssoti_truncate_order(ord_t order, const ssotinum_t* num){
 
     ssotinum_t res = ssoti_init();
 
-    ssoti_truncate_order_to(order, num, &res);
+    if (ssoti_truncate_order_to(order, num, &res) != OTI_OK){
+        ssoti_free(&res);
+        return ssoti_nan();
+    }
 
     return res;
 
@@ -544,22 +593,25 @@ ssotinum_t ssoti_truncate_order(ord_t order, const ssotinum_t* num){
 
 
 // *******************************************************************************************************
-void ssoti_truncate_order_to(ord_t order, const ssotinum_t* num, ssotinum_t* res){
+int ssoti_truncate_order_to(ord_t order, const ssotinum_t* num, ssotinum_t* res){
 
     ndir_t off, nimag;
+    int st = ssoti_copy_to(num, res);
 
-    ssoti_copy_to(num, res);
+    if (st != OTI_OK){
+        return st;
+    }
 
     // Order 0 removes everything, the real part included (soti_truncate_order).
     if (order == 0){
 
         ssoti_set_r(0.0, res);
-        return;
+        return OTI_OK;
 
     }
 
     if (order > res->trc_order){
-        return;
+        return OTI_OK;
     }
 
     // Keep trc_order; zero orders >= order so that orders above act_order hold zeros.
@@ -572,6 +624,8 @@ void ssoti_truncate_order_to(ord_t order, const ssotinum_t* num, ssotinum_t* res
 
     res->act_order = (res->act_order < order - 1) ? res->act_order : (ord_t)(order - 1);
 
+    return OTI_OK;
+
 }
 // -------------------------------------------------------------------------------------------------------
 
@@ -581,7 +635,10 @@ ssotinum_t ssoti_get_order_im(ord_t order, const ssotinum_t* num){
 
     ssotinum_t res = ssoti_init();
 
-    ssoti_get_order_im_to(order, num, &res);
+    if (ssoti_get_order_im_to(order, num, &res) != OTI_OK){
+        ssoti_free(&res);
+        return ssoti_nan();
+    }
 
     return res;
 
@@ -590,12 +647,15 @@ ssotinum_t ssoti_get_order_im(ord_t order, const ssotinum_t* num){
 
 
 // *******************************************************************************************************
-void ssoti_get_order_im_to(ord_t order, const ssotinum_t* num, ssotinum_t* res){
+int ssoti_get_order_im_to(ord_t order, const ssotinum_t* num, ssotinum_t* res){
 
     ord_t p;
     ndir_t off, n, total;
+    int st = ssoti_copy_to(num, res);
 
-    ssoti_copy_to(num, res);
+    if (st != OTI_OK){
+        return st;
+    }
 
     if (order == 0){
 
@@ -607,7 +667,7 @@ void ssoti_get_order_im_to(ord_t order, const ssotinum_t* num, ssotinum_t* res){
 
         res->act_order = 0;
 
-        return;
+        return OTI_OK;
 
     }
 
@@ -630,6 +690,8 @@ void ssoti_get_order_im_to(ord_t order, const ssotinum_t* num, ssotinum_t* res){
 
     res->act_order = (order <= res->trc_order) ? order : 0;
 
+    return OTI_OK;
+
 }
 // -------------------------------------------------------------------------------------------------------
 
@@ -639,7 +701,10 @@ ssotinum_t ssoti_compact(const ssotinum_t* num){
 
     ssotinum_t res = ssoti_init();
 
-    ssoti_compact_to(num, &res);
+    if (ssoti_compact_to(num, &res) != OTI_OK){
+        ssoti_free(&res);
+        return ssoti_nan();
+    }
 
     return res;
 
@@ -648,7 +713,7 @@ ssotinum_t ssoti_compact(const ssotinum_t* num){
 
 
 // *******************************************************************************************************
-void ssoti_compact_to(const ssotinum_t* num, ssotinum_t* res){
+int ssoti_compact_to(const ssotinum_t* num, ssotinum_t* res){
 
     sshelp_ws_t* ws;
     bases_t old_k = num->nbases, new_k = 0, i;
@@ -657,21 +722,20 @@ void ssoti_compact_to(const ssotinum_t* num, ssotinum_t* res){
     ndir_t off_old, off_new, n, li, nimag_new, nimag_bound, new_li;
     coeff_t* p_new_im;
     coeff_t val;
+    int st;
 
     if (old_k == 0){
-
-        if (res != num){
-            ssoti_copy_to(num, res);
-        }
-
-        return;
-
+        return (res != num) ? ssoti_copy_to(num, res) : OTI_OK;
     }
 
     ws = ssoti_ws();
     nimag_bound = sshelp_ndir_total(old_k, num->trc_order);
 
-    ssoti_ws_need(ws, (size_t)nimag_bound, 0, (size_t)old_k * 3 + (size_t)num->trc_order);
+    st = ssoti_ws_need(ws, (size_t)nimag_bound, 0, (size_t)old_k * 3 + (size_t)num->trc_order);
+
+    if (st != OTI_OK){
+        return st;
+    }
 
     keep      = ws->p_bases;
     new_bases = ws->p_bases + old_k;
@@ -764,9 +828,15 @@ void ssoti_compact_to(const ssotinum_t* num, ssotinum_t* res){
     }
 
     // Every read of num above is done: safe now even when res aliases num.
-    ssoti_reserve(res, new_k, num->trc_order);
+    st = ssoti_reserve(res, new_k, num->trc_order);
 
-    memcpy(res->p_bases, new_bases, (size_t)new_k * sizeof(bases_t));
+    if (st != OTI_OK){
+        return st;
+    }
+
+    if (new_k > 0){
+        memcpy(res->p_bases, new_bases, (size_t)new_k * sizeof(bases_t));
+    }
 
     if (nimag_new > 0){
         memcpy(res->p_im, p_new_im, (size_t)nimag_new * sizeof(coeff_t));
@@ -776,6 +846,8 @@ void ssoti_compact_to(const ssotinum_t* num, ssotinum_t* res){
     res->nbases    = new_k;
     res->act_order = new_act;
     res->trc_order = num->trc_order;
+
+    return OTI_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------

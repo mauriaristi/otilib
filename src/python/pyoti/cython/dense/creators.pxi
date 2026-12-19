@@ -68,11 +68,24 @@ def e(hum_dir, nbases=0, order=0, nip=0):
     """
 
     cdef tuple pair
+    cdef imdir_t idx
+    cdef ord_t d_ord, trc
     cdef otinum unit = otinum.__new__(otinum)
+    cdef int status
 
     _check_creation(nbases, order, nip)
     pair = _direction(hum_dir)
-    _status("e", oti_e_to(pair[0], pair[1], order, &unit.num))
+    idx = pair[0]
+    d_ord = pair[1]
+    trc = order
+
+    with nogil:
+
+        status = oti_e_to(idx, d_ord, trc, &unit.num)
+
+    # end with
+
+    _status("e", status)
 
     if nip != 0:
 
@@ -533,6 +546,8 @@ def array(arr, nbases=0, order=0, nip=0, layout="F"):
     cdef int32_t lay = _layout_of(layout)
     cdef ord_t top = order
     cdef omat out
+    cdef otinum s_res
+    cdef int status
 
     _check_creation(nbases, order, nip)
 
@@ -553,8 +568,15 @@ def array(arr, nbases=0, order=0, nip=0, layout="F"):
         elif isinstance(arr, (otinum, sotinum)):
 
             oarr_init_empty(&native)
-            result = arr if isinstance(arr, otinum) else otinum(arr)
-            _soa_ok("array", oarr_from_oti_to(&(<otinum>result).num, &native), &native)
+            s_res = arr if isinstance(arr, otinum) else otinum(arr)
+
+            with nogil:
+
+                status = oarr_from_oti_to(&s_res.num, &native)
+
+            # end with
+
+            _soa_ok("array", status, &native)
             out = omat.wrap(native)
 
         else:

@@ -17,15 +17,23 @@
 // Tells whether res shares its buffer with arr (then results go through a call-local array).
 static int dnou_alias(const oarr_t* res, const oarr_t* arr){
 
-    return (res == arr) || (oarr_data(res) != NULL && oarr_data(res) == oarr_data(arr));
+    return dnob_may_alias(res, arr) != ND_SHARE_NONE;
 
 }
 // -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
-// Installs a call-local array into res, releasing res's old buffer.
+// Installs a call-local array into res (in place via oarr_assign_to() when `res` keeps the same
+// shape, compact layout and a fitting reservation; else moved, releasing res's old buffer).
 static void dnou_install(oarr_t* tmp, oarr_t* res){
+
+    if (oarr_owns(res) && dnob_same_shape(tmp, res) && oarr_nact(res) >= oarr_nact(tmp)
+        && oarr_trc_order(res) >= oarr_trc_order(tmp)
+        && dnob_block_layout_ok(res, dnob_shape_of(tmp).layout)
+        && oarr_assign_to(tmp, res) == DN_OK){
+        return;
+    }
 
     dnob_move(tmp, res);
 
@@ -35,11 +43,14 @@ static void dnou_install(oarr_t* tmp, oarr_t* res){
 
 // *******************************************************************************************************
 // The array the result is written to: res itself, or the call-local tmp when res is an operand. Makes
-// it a zero array of element shape S over nact bases at truncation order trc (act_order 0).
+// it a zero array of element shape S over at least (nact, trc) (act_order 0), keeping a fitting
+// reservation on `res`.
 static int dnou_target_s(oarr_t* res, int alias, oarr_t* tmp, bases_t nact, const dnob_shape_t* S,
                          ord_t trc, oarr_t** p_out){
 
     size_t n;
+    bases_t rk;
+    ord_t rtrc;
     int status;
 
     *p_out = alias ? tmp : res;
@@ -49,7 +60,8 @@ static int dnou_target_s(oarr_t* res, int alias, oarr_t* tmp, bases_t nact, cons
         return OTI_ERR_BUSY;
     }
 
-    status = dnob_result_shape_s(*p_out, nact, S, trc, &n);
+    status = alias ? dnob_result_shape_s(*p_out, nact, S, trc, &n)
+                   : dnob_out_shape_s(*p_out, nact, S, trc, &rk, &rtrc, &n);
 
     if (status == DN_OK){
 
@@ -172,7 +184,13 @@ static int dnou_extract_common(imdir_t idx, ord_t order, const oarr_t* arr, int 
 
         status = dnou_target(res, alias, &tmp, 0, arr, 0, &out);
 
-        return dnou_finish(status, alias, &tmp, res);
+        if (status == DN_OK && alias){
+            dnob_move(&tmp, res);
+        }
+
+        oarr_free(&tmp);
+
+        return status;
 
     }
 
@@ -185,7 +203,15 @@ static int dnou_extract_common(imdir_t idx, ord_t order, const oarr_t* arr, int 
 
     // A direction above act_order, or with a base above nact, gives zero (in the layout (nact, trc_r)).
     if (order > oarr_act_order(arr) || !dnutil_dir_inside(idx, order, k)){
-        return dnou_finish(DN_OK, alias, &tmp, res);
+
+        if (alias){
+            dnob_move(&tmp, res);
+        }
+
+        oarr_free(&tmp);
+
+        return DN_OK;
+
     }
 
     act_r = (ord_t)(oarr_act_order(arr) - order);
@@ -234,9 +260,17 @@ static int dnou_extract_common(imdir_t idx, ord_t order, const oarr_t* arr, int 
 
     sshelp_rank_tab_free(&tab);
 
+    dnob_expand_inplace(oarr_data(out), k, trc_r, oarr_nact(out), oarr_trc_order(out), m);
     oarr_set_act_order(out, (k == 0) ? 0 : act_r);
 
-    return dnou_finish(DN_OK, alias, &tmp, res);
+    // extract_im / extract_deriv lowers trc_order by order: install directly when aliased.
+    if (alias){
+        dnob_move(&tmp, res);
+    }
+
+    oarr_free(&tmp);
+
+    return DN_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -244,6 +278,7 @@ static int dnou_extract_common(imdir_t idx, ord_t order, const oarr_t* arr, int 
 
 // *******************************************************************************************************
 int oarr_extract_im_to(imdir_t idx, ord_t order, const oarr_t* arr, oarr_t* res){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(res);
 
     DNOB_IN1(arr, res, oarr_extract_im_to(idx, order, c_.in[0], c_.res));
 
@@ -255,6 +290,7 @@ int oarr_extract_im_to(imdir_t idx, ord_t order, const oarr_t* arr, oarr_t* res)
 
 // *******************************************************************************************************
 int oarr_extract_deriv_to(imdir_t idx, ord_t order, const oarr_t* arr, oarr_t* res){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(res);
 
     DNOB_IN1(arr, res, oarr_extract_deriv_to(idx, order, c_.in[0], c_.res));
 
@@ -272,25 +308,70 @@ int oarr_extract_deriv_to(imdir_t idx, ord_t order, const oarr_t* arr, oarr_t* r
 int oarr_trunc_matmul_OO_to(ord_t orda, const oarr_t* A, ord_t ordb, const oarr_t* B,
                             oarr_t* res, dhelpl_t dhl){
 
-    DNOB_IN2(A, B, res, oarr_trunc_matmul_OO_to(orda, c_.in[0], ordb, c_.in[1], c_.res, dhl));
-
-    uint64_t nrows = oarr_nrows(A), ninner = oarr_ncols(A), ncols = oarr_ncols(B);
-    uint64_t sa = nrows * ninner, sb = ninner * ncols, sr = nrows * ncols, e;
-    bases_t nu = (oarr_nact(A) > oarr_nact(B)) ? oarr_nact(A) : oarr_nact(B);
-    ord_t trc = (oarr_trc_order(A) > oarr_trc_order(B)) ? oarr_trc_order(A) : oarr_trc_order(B);
-    unsigned ordr = (unsigned)orda + ordb;
+    int32_t both_c = 0;
+    const oarr_t *A0 = A, *B0 = B;
+    uint64_t nrows, ninner, ncols, r_rows, r_cols;
+    uint64_t sa, sb, sr, e;
+    bases_t nu;
+    ord_t trc;
+    unsigned ordr;
     ndir_t Na = 0, Nb = 0, i, j;
     const coeff_t *Ea = NULL, *Eb = NULL;
     coeff_t *work = NULL, *R;
     oarr_t tmp, *out;
     oarr_init_empty(&tmp);
-    int alias = dnou_alias(res, A) || dnou_alias(res, B), status;
+    int alias, status;
     dnok_pairsrc_t src;
     bases_t ui[256], uj[256];
+
+    if (A != NULL && B != NULL && res != NULL && dnob_is_matrix(A) && dnob_is_matrix(B)
+        && dnob_shared_layout(A, B) == ND_LAYOUT_C && dnob_res_direct(res)
+        && (!oarr_owns(res) || oarr_ndim(res) != 2
+            || oarr_shape(res, 0) != oarr_shape(A, 0)
+            || oarr_shape(res, 1) != oarr_shape(B, 1)
+            || dnob_block_layout_ok(res, ND_LAYOUT_C))){
+        both_c = 1;
+    }
+
+    if (!both_c){
+        DNOB_IN2(A, B, res, oarr_trunc_matmul_OO_to(orda, c_.in[0], ordb, c_.in[1], c_.res, dhl));
+    }
 
     if (!dnob_is_matrix(A) || !dnob_is_matrix(B) || oarr_ncols(A) != oarr_nrows(B)){
         return DN_ERR_SIZE;
     }
+
+    r_rows = oarr_nrows(A);
+    r_cols = oarr_ncols(B);
+
+    // Both C-compact: C = A * B in C order is identical bytes to B^T * A^T in F order (no packing).
+    if (both_c){
+
+        ord_t ot = orda;
+
+        orda   = ordb;
+        ordb   = ot;
+        A      = B0;
+        B      = A0;
+        nrows  = oarr_ncols(A);
+        ninner = oarr_nrows(A);
+        ncols  = oarr_nrows(B);
+
+    } else {
+
+        nrows  = oarr_nrows(A);
+        ninner = oarr_ncols(A);
+        ncols  = oarr_ncols(B);
+
+    }
+
+    sa    = nrows * ninner;
+    sb    = ninner * ncols;
+    sr    = nrows * ncols;
+    nu    = (oarr_nact(A) > oarr_nact(B)) ? oarr_nact(A) : oarr_nact(B);
+    trc   = (oarr_trc_order(A) > oarr_trc_order(B)) ? oarr_trc_order(A) : oarr_trc_order(B);
+    ordr  = (unsigned)orda + ordb;
+    alias = dnou_alias(res, A0) || dnou_alias(res, B0);
 
     if (!oti_lapack_fits(nrows) || !oti_lapack_fits(ninner) || !oti_lapack_fits(ncols)){
         return DN_ERR_SIZE;
@@ -330,7 +411,12 @@ int oarr_trunc_matmul_OO_to(ord_t orda, const oarr_t* A, ord_t ordb, const oarr_
 
     }
 
-    status = dnou_target2(res, alias, &tmp, nu, nrows, ncols, trc, &out);
+    {
+        dnob_shape_t S = dnob_shape2(r_rows, r_cols);
+
+        S.layout = both_c ? ND_LAYOUT_C : ND_LAYOUT_F;
+        status   = dnou_target_s(res, alias, &tmp, nu, &S, trc, &out);
+    }
 
     if (status != DN_OK){
         return dnou_finish(status, alias, &tmp, res);
@@ -338,7 +424,7 @@ int oarr_trunc_matmul_OO_to(ord_t orda, const oarr_t* A, ord_t ordb, const oarr_
 
     if (Ea != NULL && Eb != NULL && Na > 0 && Nb > 0 && sr > 0 && ninner > 0){
 
-        R = oarr_data(out) + oarr_block_index(nu, (ord_t)ordr, 0) * sr;
+        R = oarr_data(out) + oarr_block_index(oarr_nact(out), (ord_t)ordr, 0) * sr;
 
         if (orda == 0){
 
@@ -455,7 +541,7 @@ int oarr_trunc_sub_OO_to(ord_t order, const oarr_t* A, const oarr_t* B, oarr_t* 
 
     } else if (order <= trc && nu > 0){
 
-        D = oarr_data(out) + oarr_block_index(nu, order, 0) * m;
+        D = oarr_data(out) + oarr_block_index(oarr_nact(out), order, 0) * m;
 
         if (order <= dnou_top(A) && oarr_nact(A) > 0){
 
@@ -598,6 +684,7 @@ int oarr_dot_product_OO_to(const oarr_t* A, const oarr_t* B, otinum_t* res, dhel
 
 // *******************************************************************************************************
 int oarr_rom_eval_to(const oarr_t* arr, const coeff_t* deltas, oarr_t* res){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(res);
 
     DNOB_IN1(arr, res, oarr_rom_eval_to(c_.in[0], deltas, c_.res));
 
@@ -691,6 +778,7 @@ static void dnou_block_to_rowmajor(const coeff_t* blk, uint64_t nrows, uint64_t 
 
 // *******************************************************************************************************
 int oarr_get_all_ims_to(const oarr_t* arr, bases_t nbasis, ord_t order, int derivs, coeff_t* out){
+    DN_ASSERT_NN(arr); DN_ASSERT_NN(out);
 
     DNOB_IN1(arr, NULL, oarr_get_all_ims_to(c_.in[0], nbasis, order, derivs, out));
 
@@ -776,6 +864,7 @@ int oarr_get_all_ims_to(const oarr_t* arr, bases_t nbasis, ord_t order, int deri
 
 // *******************************************************************************************************
 bases_t oarr_order_max_base(ord_t p, const oarr_t* arr){
+    DN_ASSERT_NN(arr);
 
     bases_t k = oarr_nact(arr);
     uint64_t m = oarr_size(arr), bp;
@@ -978,6 +1067,10 @@ int oarr_add_order_im_array(ord_t p, const coeff_t* vals, ndir_t width, oarr_t* 
 // *******************************************************************************************************
 int oarr_moving_average_to(const oarr_t* arr, uint64_t size, oarr_t* res){
 
+    if (res != NULL && !(res->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
     DNOB_IN1(arr, res, oarr_moving_average_to(c_.in[0], size, c_.res));
 
     uint64_t n = oarr_size(arr), k, j, b, nblocks;
@@ -1037,6 +1130,7 @@ int oarr_moving_average_to(const oarr_t* arr, uint64_t size, oarr_t* res){
 
     } // end for
 
+    dnob_expand_inplace(oarr_data(out), oarr_nact(arr), top, oarr_nact(out), oarr_trc_order(out), n);
     oarr_set_act_order(out, oarr_act_order(arr));
 
     return dnou_finish(DN_OK, alias, &tmp, res);
@@ -1048,6 +1142,7 @@ int oarr_moving_average_to(const oarr_t* arr, uint64_t size, oarr_t* res){
 // *******************************************************************************************************
 int oarr_interp1d_o_to(const oarr_t* xvals, const oarr_t* yvals, const otinum_t* x, otinum_t* res,
                        dhelpl_t dhl){
+    DN_ASSERT_NN(xvals); DN_ASSERT_NN(yvals); DN_ASSERT_NN(x); DN_ASSERT_NN(res);
 
     DNOB_IN2(xvals, yvals, NULL, oarr_interp1d_o_to(c_.in[0], c_.in[1], x, res, dhl));
 

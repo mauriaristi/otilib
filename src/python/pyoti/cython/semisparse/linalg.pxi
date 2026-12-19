@@ -13,7 +13,7 @@ cdef class _LU:
         Initialize native factor storage before construction.
         """
 
-        self.factor.A = oarrss_init()
+        oarrss_init_empty(&self.factor.A)
         self.factor.p_ipiv = NULL
 
     # end function
@@ -53,18 +53,52 @@ def lu_factor(oarrss A, out=None):
     """
 
     cdef _LU factor = _LU()
+    cdef int status
+    cdef oarrss_t copied
 
-    if A.arr.nrows != A.arr.ncols:
+    if oarrss_nrows(&A.arr) != oarrss_ncols(&A.arr):
 
         raise ValueError("lu_factor: matrix must be square")
 
     # end if
 
-    _status("lu_factor", oarrss_lu_factor(&A.arr, &factor.factor))
+    with nogil:
+
+        status = oarrss_lu_factor(&A.arr, &factor.factor)
+
+    # end with
+
+    _status("lu_factor", status)
 
     if out is not None:
 
-        _assign_out(out, oarrss.wrap(oarrss_copy(&factor.factor.A)))
+        if isinstance(out, oarrss):
+
+            oarrss_init_empty(&copied)
+
+            with nogil:
+
+                status = oarrss_copy_to(&factor.factor.A, &copied)
+
+            # end with
+
+            _soa_ok("lu_factor", status, &copied)
+            _soa_store_out(<oarrss>out, oarrss.wrap(copied))
+
+        else:
+
+            oarrss_init_empty(&copied)
+
+            with nogil:
+
+                status = oarrss_copy_to(&factor.factor.A, &copied)
+
+            # end with
+
+            _soa_ok("lu_factor", status, &copied)
+            _assign_out(out, oarrss.wrap(copied))
+
+        # end if
 
     # end if
 
@@ -94,24 +128,40 @@ def lu_solve(_LU lu_and_piv, oarrss b, out=None):
         Solution; ``out`` itself when it is given.
     """
 
-    cdef oarrss_t result = oarrss_init()
+    cdef oarrss_t result
+    cdef oarrss soa_out
     cdef int status
 
-    if lu_and_piv.factor.A.nrows != b.arr.nrows:
+    if oarrss_nrows(&lu_and_piv.factor.A) != oarrss_nrows(&b.arr):
 
         raise ValueError("lu_solve: incompatible right-hand-side rows")
 
     # end if
 
-    status = oarrss_lu_solve(&lu_and_piv.factor, &b.arr, &result, _dhl)
+    if _soa_direct_ok(out, b.shape, &lu_and_piv.factor.A, &b.arr):
 
-    if status != 0:
+        soa_out = <oarrss>out
 
-        oarrss_free(&result)
+        with nogil:
+
+            status = oarrss_lu_solve(&lu_and_piv.factor, &b.arr, &soa_out.arr, _dhl)
+
+        # end with
+
         _status("lu_solve", status)
+        return out
 
     # end if
 
+    oarrss_init_empty(&result)
+
+    with nogil:
+
+        status = oarrss_lu_solve(&lu_and_piv.factor, &b.arr, &result, _dhl)
+
+    # end with
+
+    _soa_ok("lu_solve", status, &result)
     return _finish(_same_nd(oarrss.wrap(result), b), out)
 
 # end function
@@ -145,11 +195,13 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
         Solution; ``out`` itself when it is given.
     """
 
-    cdef oarrss_t result = oarrss_init()
+    cdef oarrss_t result
     cdef arrss_t aos_result = arrss_init()
-    cdef oarrss soa_matrix, soa_rhs
+    cdef oarrss soa_matrix, soa_rhs, soa_out
     cdef arrss aos_matrix, aos_rhs
     cdef int status
+
+    oarrss_init_empty(&result)
 
     if isinstance(K_in, csr_matrix):
 
@@ -160,12 +212,6 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
     if isinstance(b_in, (oarrss, arrss)) and _ndim_of(b_in) == 0:
 
         raise ValueError(_ndmsg("solve_zero_d"))
-
-    # end if
-
-    if out is not None:
-
-        return _finish(solve(K_in, b_in), out)
 
     # end if
 
@@ -184,16 +230,14 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
 
         # end if
 
-        status = arrss_solve_to(&aos_matrix.arr, &aos_rhs.arr, &aos_result, _dhl)
+        with nogil:
 
-        if status != 0:
+            status = arrss_solve_to(&aos_matrix.arr, &aos_rhs.arr, &aos_result, _dhl)
 
-            arrss_free(&aos_result)
-            _status("solve", status)
+        # end with
 
-        # end if
-
-        return _same_nd(arrss.wrap(aos_result), b_in)
+        _aos_ok("solve", status, &aos_result)
+        return _finish(_same_nd(arrss.wrap(aos_result), b_in), out)
 
     # end if
 
@@ -209,23 +253,37 @@ def solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
     # NumPy's messages: a matrix with fewer than two dimensions, or one that is not square.
     _check_square(K_in)
 
-    if soa_matrix.arr.nrows != soa_rhs.arr.nrows:
+    if oarrss_nrows(&soa_matrix.arr) != oarrss_nrows(&soa_rhs.arr):
 
-        raise ValueError(_ndmsg("not_aligned", K_in.shape, b_in.shape, soa_matrix.arr.ncols, 1,
-                                soa_rhs.arr.nrows, 0))
+        raise ValueError(_ndmsg("not_aligned", K_in.shape, b_in.shape,
+                                oarrss_ncols(&soa_matrix.arr), 1,
+                                oarrss_nrows(&soa_rhs.arr), 0))
 
     # end if
 
-    status = oarrss_solve_to(&soa_matrix.arr, &soa_rhs.arr, &result, _dhl)
+    if _soa_direct_ok(out, b_in.shape, &soa_matrix.arr, &soa_rhs.arr):
 
-    if status != 0:
+        soa_out = <oarrss>out
 
-        oarrss_free(&result)
+        with nogil:
+
+            status = oarrss_solve_to(&soa_matrix.arr, &soa_rhs.arr, &soa_out.arr, _dhl)
+
+        # end with
+
         _status("solve", status)
+        return out
 
     # end if
 
-    return _same_nd(oarrss.wrap(result), b_in)
+    with nogil:
+
+        status = oarrss_solve_to(&soa_matrix.arr, &soa_rhs.arr, &result, _dhl)
+
+    # end with
+
+    _soa_ok("solve", status, &result)
+    return _finish(_same_nd(oarrss.wrap(result), b_in), out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -255,11 +313,13 @@ def inv(arr, out=None):
 
     # end if
 
-    cdef oarrss_t result = oarrss_init()
+    cdef oarrss_t result
     cdef arrss_t aos_result = arrss_init()
-    cdef oarrss soa_matrix
+    cdef oarrss soa_matrix, soa_out
     cdef arrss aos_matrix
     cdef int status
+
+    oarrss_init_empty(&result)
 
     if isinstance(arr, arrss):
 
@@ -267,15 +327,13 @@ def inv(arr, out=None):
 
         _check_square(aos_matrix)
 
-        status = arrss_inv_to(&aos_matrix.arr, &aos_result, _dhl)
+        with nogil:
 
-        if status != 0:
+            status = arrss_inv_to(&aos_matrix.arr, &aos_result, _dhl)
 
-            arrss_free(&aos_result)
-            _status("inv", status)
+        # end with
 
-        # end if
-
+        _aos_ok("inv", status, &aos_result)
         return _finish(arrss.wrap(aos_result), out)
 
     # end if
@@ -290,15 +348,28 @@ def inv(arr, out=None):
 
     _check_square(soa_matrix)
 
-    status = oarrss_inv_to(&soa_matrix.arr, &result, _dhl)
+    if _soa_direct_ok(out, soa_matrix.shape, &soa_matrix.arr, NULL):
 
-    if status != 0:
+        soa_out = <oarrss>out
 
-        oarrss_free(&result)
+        with nogil:
+
+            status = oarrss_inv_to(&soa_matrix.arr, &soa_out.arr, _dhl)
+
+        # end with
+
         _status("inv", status)
+        return out
 
     # end if
 
+    with nogil:
+
+        status = oarrss_inv_to(&soa_matrix.arr, &result, _dhl)
+
+    # end with
+
+    _soa_ok("inv", status, &result)
     return _finish(oarrss.wrap(result), out)
 
 # end function
@@ -340,7 +411,11 @@ def det(arr, out=None):
 
         _check_square(aos_matrix)
 
-        status = arrss_det_to(&aos_matrix.arr, &result, _dhl)
+        with nogil:
+
+            status = arrss_det_to(&aos_matrix.arr, &result, _dhl)
+
+        # end with
 
     elif isinstance(arr, oarrss):
 
@@ -348,7 +423,11 @@ def det(arr, out=None):
 
         _check_square(soa_matrix)
 
-        status = oarrss_det_to(&soa_matrix.arr, &result, _dhl)
+        with nogil:
+
+            status = oarrss_det_to(&soa_matrix.arr, &result, _dhl)
+
+        # end with
 
     else:
 
@@ -356,13 +435,7 @@ def det(arr, out=None):
 
     # end if
 
-    if status != 0:
-
-        ssoti_free(&result)
-        _status("det", status)
-
-    # end if
-
+    _ss_ok("det", status, &result)
     return _finish(ssotinum.wrap(result), out)
 
 # end function

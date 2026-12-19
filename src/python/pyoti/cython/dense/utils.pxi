@@ -764,9 +764,17 @@ cdef void _raise_soa_order(omat value, ord_t order) except *:
 
     # end if
 
+    cdef int status
+
     if order > oarr_trc_order(&value.arr):
 
-        _status("raise order", oarr_grow_layout(&value.arr, oarr_nact(&value.arr), order))
+        with nogil:
+
+            status = oarr_grow_layout(&value.arr, oarr_nact(&value.arr), order)
+
+        # end with
+
+        _status("raise order", status)
 
     # end if
 
@@ -863,28 +871,29 @@ cdef object _assign_out(object out, object result):
 
 
 # ********************************************************************************************************
-cdef int _soa_store_out(omat out, omat result) except -1:
+cdef omat _soa_out_target(omat out, tuple rshape):
     """
-    Store a result into ``out=`` (contracts 7.3, 11.5 S1b, 11.6 G1.3).
+    Validate a SoA ``out=`` holder against a result shape (rule S1b) and return the write target.
 
-    A root nobody shares takes the result (its layout becomes the result's, as in 1.x). A view, or a
-    root with live views or exports, is written in place: the result must fit its layout (truncation
-    order and bases), else BufferError; nothing is clipped. ``out`` may have extra leading axes of
-    extent 1 (rule S1b): the result is written into the view of ``out`` without them.
+    A root or writable view of the exact shape is returned as itself; extra leading axes of extent 1
+    are peeled off by a view so the C ``_to`` call writes directly into ``out``'s buffer without
+    allocating or swapping.
 
     Parameters
     ----------
     out : omat
-        Holder.
-    result : omat
-        Computed result (a new root).
+        Caller-provided output holder.
+    rshape : tuple of int
+        Expected result shape.
+
+    Returns
+    -------
+    omat
+        ``out`` itself, or a view without extra leading unit axes.
     """
 
     cdef tuple oshape = out.shape
-    cdef tuple rshape = result.shape
     cdef int32_t extra = len(oshape) - len(rshape)
-    cdef oarr_t atmp
-    cdef omat target
 
     if not out.FLAGS & 1:
 
@@ -898,17 +907,40 @@ cdef int _soa_store_out(omat out, omat result) except -1:
 
     # end if
 
-    if extra == 0 and not oarr_is_shared(&out.arr) and not oarr_is_view(&result.arr):
+    return out if extra == 0 else out[(0,) * extra + (Ellipsis,)]
 
-        atmp       = out.arr
-        out.arr    = result.arr
-        result.arr = atmp
-        return 0
+# end function
+# --------------------------------------------------------------------------------------------------------
 
-    # end if
 
-    target = out if extra == 0 else out[(0,) * extra + (Ellipsis,)]
-    _status("out", oarr_assign_to(&result.arr, &target.arr))
+# ********************************************************************************************************
+cdef int _soa_store_out(omat out, omat result) except -1:
+    """
+    Store a result into ``out=`` in place via ``oarr_assign_to`` (contracts 7.3, 11.5 S1b, 11.6 G1.3).
+
+    Never swaps buffers: when ``out`` matches the shape and fits ``result``'s ``(nact, trc)`` it keeps
+    its buffer pointer, capacity, layout and reservation. A smaller unshared root grows; a shared root
+    or view that would need to grow raises ``BufferError``. ``out`` may have extra leading axes of
+    extent 1 (rule S1b).
+
+    Parameters
+    ----------
+    out : omat
+        Holder.
+    result : omat
+        Computed result.
+    """
+
+    cdef omat target = _soa_out_target(out, result.shape)
+    cdef int status
+
+    with nogil:
+
+        status = oarr_assign_to(&result.arr, &target.arr)
+
+    # end with
+
+    _status("out", status)
     return 0
 
 # end function
@@ -1097,21 +1129,40 @@ cdef otinum _extract_scalar(otinum value, uint64_t index, ord_t order, bint deri
     """
 
     cdef otinum result = otinum.__new__(otinum)
+    cdef int status
 
     if order == 0:
 
-        _status("extract", oti_copy_to(&value.num, &result.num))
+        with nogil:
+
+            status = oti_copy_to(&value.num, &result.num)
+
+        # end with
+
+        _status("extract", status)
         return result
 
     # end if
 
     if deriv:
 
-        _status("extract_deriv", oti_extract_deriv_to(index, order, &value.num, &result.num))
+        with nogil:
+
+            status = oti_extract_deriv_to(index, order, &value.num, &result.num)
+
+        # end with
+
+        _status("extract_deriv", status)
 
     else:
 
-        _status("extract_im", oti_extract_im_to(index, order, &value.num, &result.num))
+        with nogil:
+
+            status = oti_extract_im_to(index, order, &value.num, &result.num)
+
+        # end with
+
+        _status("extract_im", status)
 
     # end if
 

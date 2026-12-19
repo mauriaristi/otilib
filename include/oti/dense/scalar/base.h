@@ -41,6 +41,9 @@
 //     scratch arrays or any other global temporary. Scalar operations may keep a bounded
 //     coefficient buffer there (at most 64 KiB per thread; larger needs are malloc'd and freed in
 //     the call); SoA operations keep only index buffers there (include/oti/dense/soa/base.h).
+//   - Pointer arguments must not be NULL unless a function's documentation explicitly states NULL is
+//     allowed; debug builds (`OTI_ND_DEBUG`) assert non-NULL at public entry points, while release
+//     builds do not test it per function.
 //   - Exceptions to "never exit()", all in shared code: conversions to the sparse types
 //     (oti_to_soti(), oarr_to_arrso(), arro_to_arrso()) and the shared product tables
 //     (sshelp_get_pair(), the dhelp multiplication tables) exit on an allocation failure.

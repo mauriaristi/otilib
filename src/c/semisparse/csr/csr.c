@@ -3,44 +3,12 @@
 // Declarations in include/oti/semisparse/csr/csr.h.
 //
 // Unity-included from src/c/semisparse.c after the SoA files, so the SoA product-index helpers
-// (oarrss_pairsrc_*, soa/kernels.c) and ssoti_out_of_memory() (scalar/memory.c) are in scope.
+// (oarrss_pairsrc_*, soa/kernels.c) are in scope. Every failure returns an error status.
 
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     LOCAL HELPERS     -----------------------------------------
 // -------------------------------------------------------------------------------------------------------
-
-// *******************************************************************************************************
-// malloc that exits on failure (never returns NULL, also for n == 0).
-static void* csrss_malloc(size_t n){
-
-    void* p = malloc(n + 1);
-
-    if (p == NULL){
-        ssoti_out_of_memory();
-    }
-
-    return p;
-
-}
-// -------------------------------------------------------------------------------------------------------
-
-
-// *******************************************************************************************************
-// calloc that exits on failure (never returns NULL, also for n == 0).
-static void* csrss_calloc(size_t n){
-
-    void* p = calloc(1, n + 1);
-
-    if (p == NULL){
-        ssoti_out_of_memory();
-    }
-
-    return p;
-
-}
-// -------------------------------------------------------------------------------------------------------
-
 
 // *******************************************************************************************************
 // Hash of a matrix position (splitmix64 finalizer).
@@ -90,18 +58,30 @@ static inline uint64_t lilss_slot(const lilss_t* lil, uint64_t i, uint64_t j){
 
 // *******************************************************************************************************
 // Rebuilds the hash table with nslot slots (a power of two above twice the entry count).
-static void lilss_rehash(lilss_t* lil, uint64_t nslot){
+static int lilss_rehash(lilss_t* lil, uint64_t nslot){
 
     uint64_t e;
+    uint64_t* p_slot;
+
+    if (nslot > SIZE_MAX / sizeof(uint64_t) - 1){
+        return OTI_ERR_MEMORY;
+    }
+
+    p_slot = (uint64_t*)calloc(1, (size_t)nslot * sizeof(uint64_t) + 1);
+
+    if (p_slot == NULL){
+        return OTI_ERR_MEMORY;
+    }
 
     free(lil->p_slot);
-
     lil->nslot  = nslot;
-    lil->p_slot = (uint64_t*)csrss_calloc((size_t)nslot * sizeof(uint64_t));
+    lil->p_slot = p_slot;
 
     for (e = 0; e < lil->nnz; e++){
         lil->p_slot[lilss_slot(lil, lil->p_row[e], lil->p_col[e])] = e + 1;
     }
+
+    return CSRSS_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -109,41 +89,62 @@ static void lilss_rehash(lilss_t* lil, uint64_t nslot){
 
 // *******************************************************************************************************
 // Entry index of position (i, j), inserting an entry when there is none. *created tells which; a new
-// entry's value is uninitialized (the caller writes it).
-static uint64_t lilss_entry(lilss_t* lil, uint64_t i, uint64_t j, int* created){
+// entry's value is initialized to ssoti_init().
+static int lilss_entry(lilss_t* lil, uint64_t i, uint64_t j, int* created, uint64_t* out,
+                       uint64_t* out_slot){
 
     uint64_t s, e;
 
     if (2 * (lil->nnz + 1) > lil->nslot){
-        lilss_rehash(lil, (lil->nslot == 0) ? 64 : 2 * lil->nslot);
+
+        int st = lilss_rehash(lil, (lil->nslot == 0) ? 64 : 2 * lil->nslot);
+
+        if (st != CSRSS_OK){
+            return st;
+        }
+
     }
 
     s = lilss_slot(lil, i, j);
 
     if (lil->p_slot[s] != 0){
 
-        *created = 0;
-        return lil->p_slot[s] - 1;
+        *created  = 0;
+        *out      = lil->p_slot[s] - 1;
+        *out_slot = s;
+        return CSRSS_OK;
 
     }
 
     if (lil->nnz == lil->cap){
 
         uint64_t cap = (lil->cap == 0) ? 64 : 2 * lil->cap;
-        ssotinum_t* p_val = (ssotinum_t*)realloc(lil->p_val, (size_t)cap * sizeof(ssotinum_t));
-        uint64_t* p_row = (uint64_t*)realloc(lil->p_row, (size_t)cap * sizeof(uint64_t));
+        ssotinum_t* p_val;
+        uint64_t* p_row;
         uint64_t* p_col;
 
-        if (p_val == NULL || p_row == NULL){
-            ssoti_out_of_memory();
+        if (cap > SIZE_MAX / sizeof(ssotinum_t)){
+            return OTI_ERR_MEMORY;
+        }
+
+        p_val = (ssotinum_t*)realloc(lil->p_val, (size_t)cap * sizeof(ssotinum_t));
+
+        if (p_val == NULL){
+            return OTI_ERR_MEMORY;
         }
 
         lil->p_val = p_val;
+        p_row = (uint64_t*)realloc(lil->p_row, (size_t)cap * sizeof(uint64_t));
+
+        if (p_row == NULL){
+            return OTI_ERR_MEMORY;
+        }
+
         lil->p_row = p_row;
         p_col = (uint64_t*)realloc(lil->p_col, (size_t)cap * sizeof(uint64_t));
 
         if (p_col == NULL){
-            ssoti_out_of_memory();
+            return OTI_ERR_MEMORY;
         }
 
         lil->p_col = p_col;
@@ -154,10 +155,25 @@ static uint64_t lilss_entry(lilss_t* lil, uint64_t i, uint64_t j, int* created){
     e = lil->nnz++;
     lil->p_row[e]  = i;
     lil->p_col[e]  = j;
+    lil->p_val[e]  = ssoti_init();
     lil->p_slot[s] = e + 1;
-    *created = 1;
+    *created  = 1;
+    *out      = e;
+    *out_slot = s;
 
-    return e;
+    return CSRSS_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Rolls back a newly inserted entry when writing its value fails.
+static void lilss_rollback_new(lilss_t* lil, uint64_t e, uint64_t slot){
+
+    ssoti_free(&lil->p_val[e]);
+    lil->p_slot[slot] = 0;
+    lil->nnz--;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -165,32 +181,46 @@ static uint64_t lilss_entry(lilss_t* lil, uint64_t i, uint64_t j, int* created){
 
 // *******************************************************************************************************
 // Adds element t of a SoA array to a scalar in place when the scalar has the array's active set and at
-// least its truncation order (the coefficients then line up, since order offsets depend only on the
-// number of bases). Returns 1 when done, 0 (scalar unchanged) otherwise.
-static int lilss_add_soa_inplace(ssotinum_t* v, const oarrss_t* arr, uint64_t t){
+// least its truncation order. Sets *done = 1 when done, 0 (scalar unchanged) otherwise.
+static int lilss_add_soa_inplace(ssotinum_t* v, const oarrss_t* arr, uint64_t t, int* done){
 
-    ndir_t k, nimag;
+    ndir_t k, nimag = 0;
+    bases_t ak = oarrss_nbases(arr);
+    ord_t atrc = oarrss_trc_order(arr), aact = oarrss_act_order(arr);
+    const bases_t* ab = oarrss_bases(arr);
+    const coeff_t* ad = oarrss_data(arr);
+    uint64_t asz = oarrss_size(arr);
+    int st;
 
-    if (v->nbases != arr->nbases || v->trc_order < arr->trc_order){
-        return 0;
+    *done = 0;
+
+    if (v->nbases != ak || v->trc_order < atrc){
+        return CSRSS_OK;
     }
 
-    if (arr->nbases > 0 && memcmp(v->p_bases, arr->p_bases, (size_t)arr->nbases * sizeof(bases_t)) != 0){
-        return 0;
+    if (ak > 0 && memcmp(v->p_bases, ab, (size_t)ak * sizeof(bases_t)) != 0){
+        return CSRSS_OK;
     }
 
-    nimag = ssoti_nimag_checked(arr->nbases, arr->trc_order);
-    v->re += arr->p_data[t];
+    st = ssoti_nimag_checked(ak, atrc, &nimag);
+
+    if (st != OTI_OK){
+        return st;
+    }
+
+    v->re += ad[t];
 
     for (k = 0; k < nimag; k++){
-        v->p_im[k] += arr->p_data[(1 + k) * arr->size + t];
+        v->p_im[k] += ad[(1 + k) * asz + t];
     }
 
-    if (arr->act_order > v->act_order){
-        v->act_order = arr->act_order;
+    if (aact > v->act_order){
+        v->act_order = aact;
     }
 
-    return 1;
+    *done = 1;
+
+    return CSRSS_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -243,37 +273,6 @@ static void csrss_remap_identity(csrss_remap_t* rm, ord_t n){
 
 
 // *******************************************************************************************************
-// Builds the remaps of a k-base set whose bases sit at pos[] in a ku-base set, for orders 1..n.
-static void csrss_remap_init(csrss_remap_t* rm, bases_t k, const bases_t* pos, bases_t ku, ord_t n){
-
-    ord_t p;
-    sshelp_rank_tab_t tab;
-    bases_t u[256];
-
-    csrss_remap_identity(rm, n);
-
-    if (k == 0 || n == 0 || sshelp_is_leading(pos, k)){
-        return;
-    }
-
-    if (sshelp_rank_tab_init(&tab, ku, n) != SSHELP_OK){
-        ssoti_out_of_memory();
-    }
-
-    for (p = 1; p <= n; p++){
-
-        rm->map[p] = (ndir_t*)csrss_malloc((size_t)sshelp_ndir_order(k, p) * sizeof(ndir_t));
-        sshelp_remap_order(k, pos, p, &tab, rm->map[p], u);
-
-    }
-
-    sshelp_rank_tab_free(&tab);
-
-}
-// -------------------------------------------------------------------------------------------------------
-
-
-// *******************************************************************************************************
 static void csrss_remap_free(csrss_remap_t* rm){
 
     ord_t p;
@@ -284,6 +283,48 @@ static void csrss_remap_free(csrss_remap_t* rm){
         rm->map[p] = NULL;
 
     }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Builds the remaps of a k-base set whose bases sit at pos[] in a ku-base set, for orders 1..n.
+static int csrss_remap_init(csrss_remap_t* rm, bases_t k, const bases_t* pos, bases_t ku, ord_t n){
+
+    ord_t p;
+    sshelp_rank_tab_t tab = {NULL, 0, 0};
+    bases_t u[256];
+
+    csrss_remap_identity(rm, n);
+
+    if (k == 0 || n == 0 || sshelp_is_leading(pos, k)){
+        return CSRSS_OK;
+    }
+
+    if (sshelp_rank_tab_init(&tab, ku, n) != SSHELP_OK){
+        return OTI_ERR_MEMORY;
+    }
+
+    for (p = 1; p <= n; p++){
+
+        size_t len = (size_t)sshelp_ndir_order(k, p);
+
+        rm->map[p] = (ndir_t*)malloc(len * sizeof(ndir_t) + 1);
+
+        if (rm->map[p] == NULL){
+            sshelp_rank_tab_free(&tab);
+            csrss_remap_free(rm);
+            return OTI_ERR_MEMORY;
+        }
+
+        sshelp_remap_order(k, pos, p, &tab, rm->map[p], u);
+
+    }
+
+    sshelp_rank_tab_free(&tab);
+
+    return CSRSS_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -341,41 +382,49 @@ static inline void csrss_spmm_block(const csrss_t* K, const coeff_t* v, const co
 // R += alpha * [K_p X_q] over the ku-base union set, for plo <= p <= phi, qlo <= q <= qhi and
 // rlo <= p + q <= rhi. K's values are over kK bases (remap rK), X's over kX bases (remap rX, blocks of
 // ldx = ncols(K) * m reals); R is over ku bases, blocks of ldr = nrows(K) * m reals.
-static void csrss_kernel_acc(const csrss_t* K, const csrss_remap_t* rK, ord_t plo, ord_t phi,
-                             const oarrss_t* X, const csrss_remap_t* rX, ord_t qlo, ord_t qhi,
-                             bases_t ku, ord_t rlo, ord_t rhi, coeff_t alpha, coeff_t* R,
-                             dhelpl_t dhl){
+static int csrss_kernel_acc(const csrss_t* K, const csrss_remap_t* rK, ord_t plo, ord_t phi,
+                            const oarrss_t* X, const csrss_remap_t* rX, ord_t qlo, ord_t qhi,
+                            bases_t ku, ord_t rlo, ord_t rhi, coeff_t alpha, coeff_t* R,
+                            dhelpl_t dhl){
 
     const oarrss_t* V = K->p_val;
-    bases_t kK = V->nbases, kX = X->nbases;
-    uint64_t nnz = V->size, m = X->ncols, ldx = X->size, ldr = K->nrows * X->ncols;
+    bases_t kK = oarrss_nbases(V), kX = oarrss_nbases(X);
+    ord_t vtrc = oarrss_trc_order(V), xtrc = oarrss_trc_order(X);
+    uint64_t nnz = oarrss_size(V), m = oarrss_ncols(X), ldx = oarrss_size(X);
+    uint64_t ldr = K->nrows * oarrss_ncols(X);
+    const coeff_t *Vd = oarrss_data(V), *Xd = oarrss_data(X);
     uint8_t* xnz;
     uint64_t nxb, b;
     ord_t p, q;
+    int st = CSRSS_OK;
 
-    if (qhi > X->trc_order){
-        qhi = X->trc_order;
+    if (qhi > xtrc){
+        qhi = xtrc;
     }
 
-    if (phi > V->trc_order){
-        phi = V->trc_order;
+    if (phi > vtrc){
+        phi = vtrc;
     }
 
     // Nonzero flag of every X block up to order qhi.
     nxb = 1 + sshelp_ndir_total(kX, qhi);
-    xnz = (uint8_t*)csrss_malloc((size_t)nxb);
+    xnz = (uint8_t*)malloc((size_t)nxb + 1);
 
-    for (b = 0; b < nxb; b++){
-        xnz[b] = !csrss_all_zero(X->p_data + b * ldx, ldx);
+    if (xnz == NULL){
+        return OTI_ERR_MEMORY;
     }
 
-    for (p = plo; p <= phi; p++){
+    for (b = 0; b < nxb; b++){
+        xnz[b] = !csrss_all_zero(Xd + b * ldx, ldx);
+    }
+
+    for (p = plo; p <= phi && st == CSRSS_OK; p++){
 
         ndir_t Np = sshelp_ndir_order(kK, p), i;
         uint64_t bp = oarrss_block_index(kK, p, 0);
 
         // Block offsets once per order (block of direction i of order p: bp + i).
-        for (q = qlo; q <= qhi; q++){
+        for (q = qlo; q <= qhi && st == CSRSS_OK; q++){
 
             ndir_t Nq = sshelp_ndir_order(kX, q), j;
             uint64_t bq, bpq;
@@ -387,11 +436,15 @@ static void csrss_kernel_acc(const csrss_t* K, const csrss_remap_t* rK, ord_t pl
 
             bq  = oarrss_block_index(kX, q, 0);
             bpq = oarrss_block_index(ku, p + q, 0);
-            src = oarrss_pairsrc_init(ku, p, q, dhl);
+            st  = oarrss_pairsrc_init(ku, p, q, dhl, &src);
+
+            if (st != OTI_OK){
+                break;
+            }
 
             for (i = 0; i < Np; i++){
 
-                const coeff_t* Ki = V->p_data + (bp + i) * nnz;
+                const coeff_t* Ki = Vd + (bp + i) * nnz;
                 ndir_t iu = csrss_remap_idx(rK, p, i);
 
                 if (csrss_all_zero(Ki, nnz)){
@@ -410,7 +463,7 @@ static void csrss_kernel_acc(const csrss_t* K, const csrss_remap_t* rK, ord_t pl
                     ju = csrss_remap_idx(rX, q, j);
                     d  = oarrss_pairsrc_idx(&src, iu, ju);
 
-                    csrss_spmm_block(K, Ki, X->p_data + bx * ldx, K->ncols, m, alpha,
+                    csrss_spmm_block(K, Ki, Xd + bx * ldx, K->ncols, m, alpha,
                         R + (bpq + d) * ldr, K->nrows);
 
                 }
@@ -424,6 +477,8 @@ static void csrss_kernel_acc(const csrss_t* K, const csrss_remap_t* rK, ord_t pl
     }
 
     free(xnz);
+
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -520,26 +575,40 @@ const ssotinum_t* lilss_get(const lilss_t* lil, uint64_t i, uint64_t j){
 
 
 // *******************************************************************************************************
-void lilss_set(lilss_t* lil, uint64_t i, uint64_t j, const ssotinum_t* val){
+int lilss_set(lilss_t* lil, uint64_t i, uint64_t j, const ssotinum_t* val){
 
-    int created;
-    uint64_t e = lilss_entry(lil, i, j, &created);
+    int created = 0, st;
+    uint64_t e = 0, slot = 0;
 
-    if (created){
-        lil->p_val[e] = ssoti_copy(val);
-    } else {
-        ssoti_copy_to(val, &lil->p_val[e]);
+    st = lilss_entry(lil, i, j, &created, &e, &slot);
+
+    if (st != CSRSS_OK){
+        return st;
     }
+
+    st = ssoti_copy_to(val, &lil->p_val[e]);
+
+    if (st != OTI_OK && created){
+        lilss_rollback_new(lil, e, slot);
+    }
+
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
-void lilss_set_r(lilss_t* lil, uint64_t i, uint64_t j, coeff_t val){
+int lilss_set_r(lilss_t* lil, uint64_t i, uint64_t j, coeff_t val){
 
-    int created;
-    uint64_t e = lilss_entry(lil, i, j, &created);
+    int created = 0, st;
+    uint64_t e = 0, slot = 0;
+
+    st = lilss_entry(lil, i, j, &created, &e, &slot);
+
+    if (st != CSRSS_OK){
+        return st;
+    }
 
     // A real replaces the entry entirely (order 0, no bases), as a new sotinum does in pyoti.sparse.
     if (!created){
@@ -548,21 +617,34 @@ void lilss_set_r(lilss_t* lil, uint64_t i, uint64_t j, coeff_t val){
 
     lil->p_val[e] = ssoti_create_r(val, 0);
 
+    return CSRSS_OK;
+
 }
 // -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
-void lilss_add(lilss_t* lil, uint64_t i, uint64_t j, const ssotinum_t* val, dhelpl_t dhl){
+int lilss_add(lilss_t* lil, uint64_t i, uint64_t j, const ssotinum_t* val, dhelpl_t dhl){
 
-    int created;
-    uint64_t e = lilss_entry(lil, i, j, &created);
+    int created = 0, st;
+    uint64_t e = 0, slot = 0;
+
+    st = lilss_entry(lil, i, j, &created, &e, &slot);
+
+    if (st != CSRSS_OK){
+        return st;
+    }
 
     if (created){
-        lil->p_val[e] = ssoti_copy(val);
+        st = ssoti_copy_to(val, &lil->p_val[e]);
+        if (st != OTI_OK){
+            lilss_rollback_new(lil, e, slot);
+        }
     } else {
-        ssoti_sum_oo_to(&lil->p_val[e], val, &lil->p_val[e], dhl);
+        st = ssoti_sum_oo_to(&lil->p_val[e], val, &lil->p_val[e], dhl);
     }
+
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -574,8 +656,9 @@ int lilss_add_block(lilss_t* lil, const uint64_t* rows, uint64_t nr, const uint6
 
     ssotinum_t v;
     uint64_t a, b;
+    int st = CSRSS_OK;
 
-    if (blk->nrows != nr || blk->ncols != nc){
+    if (oarrss_nrows(blk) != nr || oarrss_ncols(blk) != nc){
         return CSRSS_ERR_SIZE;
     }
 
@@ -596,26 +679,44 @@ int lilss_add_block(lilss_t* lil, const uint64_t* rows, uint64_t nr, const uint6
     }
 
     // Column by column, the order of the SoA elements. A new entry is written straight from the
-    // block; a stored one over the block's set takes the block's coefficients in place (the SoA
-    // block of local direction k is 1 + k, the scalar's coefficient k); any other goes through a sum.
+    // block; a stored one over the block's set takes the block's coefficients in place; any other
+    // goes through a sum.
     v = ssoti_init();
 
-    for (b = 0; b < nc; b++){
+    for (b = 0; b < nc && st == CSRSS_OK; b++){
 
-        for (a = 0; a < nr; a++){
+        for (a = 0; a < nr && st == CSRSS_OK; a++){
 
-            int created;
-            uint64_t e = lilss_entry(lil, rows[a], cols[b], &created);
+            int created = 0, done = 0;
+            uint64_t e = 0, slot = 0;
+
+            st = lilss_entry(lil, rows[a], cols[b], &created, &e, &slot);
+
+            if (st != CSRSS_OK){
+                break;
+            }
 
             if (created){
 
-                lil->p_val[e] = ssoti_init();
-                oarrss_get_item_to(a, b, blk, &lil->p_val[e]);
+                st = oarrss_get_item_to(a, b, blk, &lil->p_val[e]);
 
-            } else if (!lilss_add_soa_inplace(&lil->p_val[e], blk, a + b * nr)){
+                if (st != OTI_OK){
+                    lilss_rollback_new(lil, e, slot);
+                }
 
-                oarrss_get_item_to(a, b, blk, &v);
-                ssoti_sum_oo_to(&lil->p_val[e], &v, &lil->p_val[e], dhl);
+            } else {
+
+                st = lilss_add_soa_inplace(&lil->p_val[e], blk, a + b * nr, &done);
+
+                if (st == CSRSS_OK && !done){
+
+                    st = oarrss_get_item_to(a, b, blk, &v);
+
+                    if (st == OTI_OK){
+                        st = ssoti_sum_oo_to(&lil->p_val[e], &v, &lil->p_val[e], dhl);
+                    }
+
+                }
 
             }
 
@@ -625,46 +726,68 @@ int lilss_add_block(lilss_t* lil, const uint64_t* rows, uint64_t nr, const uint6
 
     ssoti_free(&v);
 
-    return CSRSS_OK;
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
-void lilss_copy_to(const lilss_t* src, lilss_t* dst){
+int lilss_copy_to(const lilss_t* src, lilss_t* dst){
 
     uint64_t e;
+    lilss_t out;
+    int st;
 
     if (src == dst){
-        return;
+        return CSRSS_OK;
+    }
+
+    out = lilss_init(src->nrows, src->ncols);
+
+    if (src->nnz == 0){
+        lilss_free(dst);
+        *dst = out;
+        return CSRSS_OK;
+    }
+
+    out.p_val  = (ssotinum_t*)calloc((size_t)src->nnz, sizeof(ssotinum_t));
+    out.p_row  = (uint64_t*)malloc((size_t)src->nnz * sizeof(uint64_t) + 1);
+    out.p_col  = (uint64_t*)malloc((size_t)src->nnz * sizeof(uint64_t) + 1);
+    out.p_slot = (uint64_t*)malloc((size_t)src->nslot * sizeof(uint64_t) + 1);
+
+    if (out.p_val == NULL || out.p_row == NULL || out.p_col == NULL || out.p_slot == NULL){
+        free(out.p_val);
+        free(out.p_row);
+        free(out.p_col);
+        free(out.p_slot);
+        return OTI_ERR_MEMORY;
+    }
+
+    out.cap   = src->nnz;
+    out.nnz   = src->nnz;
+    out.nslot = src->nslot;
+
+    memcpy(out.p_row, src->p_row, (size_t)src->nnz * sizeof(uint64_t));
+    memcpy(out.p_col, src->p_col, (size_t)src->nnz * sizeof(uint64_t));
+    memcpy(out.p_slot, src->p_slot, (size_t)src->nslot * sizeof(uint64_t));
+
+    for (e = 0; e < src->nnz; e++){
+
+        out.p_val[e] = ssoti_init();
+        st = ssoti_copy_to(&src->p_val[e], &out.p_val[e]);
+
+        if (st != OTI_OK){
+            lilss_free(&out);
+            return st;
+        }
+
     }
 
     lilss_free(dst);
+    *dst = out;
 
-    dst->nrows = src->nrows;
-    dst->ncols = src->ncols;
-
-    if (src->nnz == 0){
-        return;
-    }
-
-    dst->cap   = src->nnz;
-    dst->nnz   = src->nnz;
-    dst->p_val = (ssotinum_t*)csrss_malloc((size_t)src->nnz * sizeof(ssotinum_t));
-    dst->p_row = (uint64_t*)csrss_malloc((size_t)src->nnz * sizeof(uint64_t));
-    dst->p_col = (uint64_t*)csrss_malloc((size_t)src->nnz * sizeof(uint64_t));
-
-    memcpy(dst->p_row, src->p_row, (size_t)src->nnz * sizeof(uint64_t));
-    memcpy(dst->p_col, src->p_col, (size_t)src->nnz * sizeof(uint64_t));
-
-    for (e = 0; e < src->nnz; e++){
-        dst->p_val[e] = ssoti_copy(&src->p_val[e]);
-    }
-
-    dst->nslot  = src->nslot;
-    dst->p_slot = (uint64_t*)csrss_malloc((size_t)src->nslot * sizeof(uint64_t));
-    memcpy(dst->p_slot, src->p_slot, (size_t)src->nslot * sizeof(uint64_t));
+    return CSRSS_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -694,8 +817,17 @@ ord_t lilss_trc_order(const lilss_t* lil){
 int lilss_sorted(const lilss_t* lil, uint64_t* perm, int64_t* indptr){
 
     uint64_t n = lil->nnz, e, c, r;
-    uint64_t* bycol = (uint64_t*)csrss_malloc((size_t)n * sizeof(uint64_t));
-    uint64_t* cstart = (uint64_t*)csrss_calloc((size_t)(lil->ncols + 1) * sizeof(uint64_t));
+    uint64_t* bycol;
+    uint64_t* cstart;
+
+    bycol  = (uint64_t*)malloc((size_t)n * sizeof(uint64_t) + 1);
+    cstart = (uint64_t*)calloc(1, (size_t)(lil->ncols + 1) * sizeof(uint64_t) + 1);
+
+    if (bycol == NULL || cstart == NULL){
+        free(bycol);
+        free(cstart);
+        return OTI_ERR_MEMORY;
+    }
 
     // Stable counting sort by column, then by row: rows in order, columns sorted within each row.
     for (e = 0; e < n; e++){
@@ -751,16 +883,26 @@ int lilss_sorted(const lilss_t* lil, uint64_t* perm, int64_t* indptr){
 int lilss_to_csr(const lilss_t* lil, oarrss_t* val, int64_t* indices, int64_t* indptr){
 
     uint64_t n = lil->nnz, t, e;
-    uint8_t* used = (uint8_t*)csrss_calloc(65536);
-    bases_t* upos = (bases_t*)csrss_malloc(65536 * sizeof(bases_t));
-    bases_t* ubases = (bases_t*)csrss_malloc(65536 * sizeof(bases_t));
-    bases_t* pos = (bases_t*)csrss_malloc(65536 * sizeof(bases_t));
-    uint64_t* perm = (uint64_t*)csrss_malloc((size_t)n * sizeof(uint64_t));
+    uint8_t* used = (uint8_t*)calloc(1, 65536);
+    bases_t* upos = (bases_t*)malloc(65536 * sizeof(bases_t));
+    bases_t* ubases = (bases_t*)malloc(65536 * sizeof(bases_t));
+    bases_t* pos = (bases_t*)malloc(65536 * sizeof(bases_t));
+    uint64_t* perm = (uint64_t*)malloc((size_t)n * sizeof(uint64_t) + 1);
     const ssotinum_t* last = NULL;
     csrss_remap_t rm;
+    oarrss_t out;
     ord_t trc = 0, act = 0, p;
     bases_t ku = 0;
     uint32_t label;
+    int st = CSRSS_OK;
+
+    oarrss_init_empty(&out);
+    csrss_remap_identity(&rm, 0);
+
+    if (used == NULL || upos == NULL || ubases == NULL || pos == NULL || perm == NULL){
+        st = OTI_ERR_MEMORY;
+        goto cleanup;
+    }
 
     // Union of the entries' active sets, largest truncation and active orders.
     for (e = 0; e < n; e++){
@@ -794,25 +936,35 @@ int lilss_to_csr(const lilss_t* lil, oarrss_t* val, int64_t* indices, int64_t* i
     }
 
     free(used);
+    used = NULL;
 
     if (act > trc){
         act = trc;
     }
 
-    oarrss_free(val);
-    *val = oarrss_zeros(ubases, ku, n, 1, trc);
-    val->act_order = act;
+    out = oarrss_zeros(ubases, ku, n, 1, trc);
 
-    lilss_sorted(lil, perm, indptr);
-    csrss_remap_identity(&rm, 0);
+    if (n > 0 && oarrss_data(&out) == NULL){
+        st = OTI_ERR_MEMORY;
+        goto cleanup;
+    }
+
+    oarrss_set_act_order(&out, act);
+
+    st = lilss_sorted(lil, perm, indptr);
+
+    if (st != CSRSS_OK){
+        goto cleanup;
+    }
 
     for (t = 0; t < n; t++){
 
         const ssotinum_t* v = &lil->p_val[perm[t]];
         ord_t top = (v->act_order < trc) ? v->act_order : trc;
+        coeff_t* vd = oarrss_data(&out);
 
         indices[t] = (int64_t)lil->p_col[perm[t]];
-        val->p_data[t] = v->re;
+        vd[t] = v->re;
 
         if (v->nbases == 0 || top == 0){
             continue;
@@ -830,7 +982,11 @@ int lilss_to_csr(const lilss_t* lil, oarrss_t* val, int64_t* indices, int64_t* i
                 pos[u] = upos[v->p_bases[u]];
             }
 
-            csrss_remap_init(&rm, v->nbases, pos, ku, trc);
+            st = csrss_remap_init(&rm, v->nbases, pos, ku, trc);
+
+            if (st != CSRSS_OK){
+                goto cleanup;
+            }
 
         }
 
@@ -840,7 +996,7 @@ int lilss_to_csr(const lilss_t* lil, oarrss_t* val, int64_t* indices, int64_t* i
 
             ndir_t Np = sshelp_ndir_order(v->nbases, p), i;
             ndir_t off = sshelp_order_offset(v->nbases, p);
-            coeff_t* D = val->p_data + oarrss_block_index(ku, p, 0) * n + t;
+            coeff_t* D = vd + oarrss_block_index(ku, p, 0) * n + t;
 
             for (i = 0; i < Np; i++){
                 D[csrss_remap_idx(&rm, p, i) * n] = v->p_im[off + i];
@@ -850,13 +1006,21 @@ int lilss_to_csr(const lilss_t* lil, oarrss_t* val, int64_t* indices, int64_t* i
 
     }
 
+    oarrss_free(val);
+    *val = out;
+    oarrss_init_empty(&out);
+
+cleanup:
+
+    oarrss_free(&out);
     csrss_remap_free(&rm);
+    free(used);
     free(upos);
     free(ubases);
     free(pos);
     free(perm);
 
-    return CSRSS_OK;
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -870,10 +1034,10 @@ int lilss_to_csr(const lilss_t* lil, oarrss_t* val, int64_t* indices, int64_t* i
 int csrss_check(const csrss_t* K){
 
     const oarrss_t* V = K->p_val;
-    uint64_t nnz = V->size, r;
+    uint64_t nnz = oarrss_size(V), r;
     int64_t t;
 
-    if (V->ncols != 1 && nnz > 0){
+    if (oarrss_ncols(V) != 1 && nnz > 0){
         return CSRSS_ERR_SIZE;
     }
 
@@ -904,17 +1068,36 @@ int csrss_check(const csrss_t* K){
 
 
 // *******************************************************************************************************
-void csrss_to_dense(const csrss_t* K, oarrss_t* res){
+int csrss_to_dense(const csrss_t* K, oarrss_t* res){
 
     const oarrss_t* V = K->p_val;
-    uint64_t nnz = V->size, nb = 1 + sshelp_ndir_total(V->nbases, V->trc_order), b, r;
-    uint64_t size = K->nrows * K->ncols;
-    oarrss_t out = oarrss_zeros(V->p_bases, V->nbases, K->nrows, K->ncols, V->trc_order);
+    bases_t kV = oarrss_nbases(V);
+    ord_t trcV = oarrss_trc_order(V);
+    uint64_t nnz = oarrss_size(V), nb = 1 + sshelp_ndir_total(kV, trcV), b, r;
+    uint64_t size = 0;
+    const coeff_t* vd = oarrss_data(V);
+    oarrss_t out;
+    coeff_t* od;
+    int st;
+
+    st = oarrss_shape_size(K->nrows, K->ncols, &size);
+
+    if (st != OTI_OK){
+        return st;
+    }
+
+    out = oarrss_zeros(oarrss_bases(V), kV, K->nrows, K->ncols, trcV);
+
+    if (size > 0 && oarrss_data(&out) == NULL){
+        return OTI_ERR_MEMORY;
+    }
+
+    od = oarrss_data(&out);
 
     for (b = 0; b < nb; b++){
 
-        const coeff_t* src = V->p_data + b * nnz;
-        coeff_t* dst = out.p_data + b * size;
+        const coeff_t* src = vd + b * nnz;
+        coeff_t* dst = od + b * size;
 
         for (r = 0; r < K->nrows; r++){
 
@@ -928,10 +1111,12 @@ void csrss_to_dense(const csrss_t* K, oarrss_t* res){
 
     }
 
-    out.act_order = V->act_order;
+    oarrss_set_act_order(&out, oarrss_act_order(V));
 
     oarrss_free(res);
     *res = out;
+
+    return CSRSS_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -941,47 +1126,72 @@ void csrss_to_dense(const csrss_t* K, oarrss_t* res){
 int csrss_matmul_to(const csrss_t* K, const oarrss_t* x, oarrss_t* res, dhelpl_t dhl){
 
     const oarrss_t* V = K->p_val;
-    bases_t kK = V->nbases, kx = x->nbases, nu;
-    bases_t* U = (bases_t*)csrss_malloc(((size_t)kK + kx) * sizeof(bases_t));
-    bases_t* posK = (bases_t*)csrss_malloc(((size_t)kK + 1) * sizeof(bases_t));
-    bases_t* posX = (bases_t*)csrss_malloc(((size_t)kx + 1) * sizeof(bases_t));
-    ord_t trc = (V->trc_order > x->trc_order) ? V->trc_order : x->trc_order;
-    ord_t aK = (V->act_order < V->trc_order) ? V->act_order : V->trc_order;
-    ord_t ax = (x->act_order < x->trc_order) ? x->act_order : x->trc_order;
+    bases_t kK = oarrss_nbases(V), kx = oarrss_nbases(x), nu;
+    ord_t vtrc = oarrss_trc_order(V), xtrc = oarrss_trc_order(x);
+    ord_t vact = oarrss_act_order(V), xact = oarrss_act_order(x);
+    bases_t* U = NULL;
+    bases_t* posK = NULL;
+    bases_t* posX = NULL;
+    ord_t trc = (vtrc > xtrc) ? vtrc : xtrc;
+    ord_t aK = (vact < vtrc) ? vact : vtrc;
+    ord_t ax = (xact < xtrc) ? xact : xtrc;
     csrss_remap_t rK, rX;
     oarrss_t out;
+    int st = CSRSS_OK;
 
-    if (K->ncols != x->nrows){
+    oarrss_init_empty(&out);
+    csrss_remap_identity(&rK, 0);
+    csrss_remap_identity(&rX, 0);
 
-        free(U);
-        free(posK);
-        free(posX);
+    if (K->ncols != oarrss_nrows(x)){
         return CSRSS_ERR_SIZE;
-
     }
 
-    nu = sshelp_union_bases(V->p_bases, kK, x->p_bases, kx, U, posK, posX);
-    out = oarrss_zeros(U, nu, K->nrows, x->ncols, trc);
+    U    = (bases_t*)malloc(((size_t)kK + kx) * sizeof(bases_t) + 1);
+    posK = (bases_t*)malloc(((size_t)kK + 1) * sizeof(bases_t));
+    posX = (bases_t*)malloc(((size_t)kx + 1) * sizeof(bases_t));
 
-    csrss_remap_init(&rK, kK, posK, nu, trc);
-    csrss_remap_init(&rX, kx, posX, nu, trc);
-
-    if (out.size > 0 && V->size > 0){
-        csrss_kernel_acc(K, &rK, 0, aK, x, &rX, 0, ax, nu, 0, trc, 1.0, out.p_data, dhl);
+    if (U == NULL || posK == NULL || posX == NULL){
+        st = OTI_ERR_MEMORY;
+        goto cleanup;
     }
 
-    out.act_order = ((unsigned)aK + ax > trc) ? trc : (ord_t)(aK + ax);
+    nu  = sshelp_union_bases(oarrss_bases(V), kK, oarrss_bases(x), kx, U, posK, posX);
+    out = oarrss_zeros(U, nu, K->nrows, oarrss_ncols(x), trc);
 
+    if (K->nrows > 0 && oarrss_ncols(x) > 0 && oarrss_data(&out) == NULL){
+        st = OTI_ERR_MEMORY;
+        goto cleanup;
+    }
+
+    st = csrss_remap_init(&rK, kK, posK, nu, trc);
+
+    if (st == CSRSS_OK){
+        st = csrss_remap_init(&rX, kx, posX, nu, trc);
+    }
+
+    if (st == CSRSS_OK && oarrss_size(&out) > 0 && oarrss_size(V) > 0){
+        st = csrss_kernel_acc(K, &rK, 0, aK, x, &rX, 0, ax, nu, 0, trc, 1.0,
+                              oarrss_data(&out), dhl);
+    }
+
+    if (st == CSRSS_OK){
+        oarrss_set_act_order(&out, ((unsigned)aK + ax > trc) ? trc : (ord_t)(aK + ax));
+        oarrss_free(res);
+        *res = out;
+        oarrss_init_empty(&out);
+    }
+
+cleanup:
+
+    oarrss_free(&out);
     csrss_remap_free(&rK);
     csrss_remap_free(&rX);
     free(U);
     free(posK);
     free(posX);
 
-    oarrss_free(res);
-    *res = out;
-
-    return CSRSS_OK;
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -991,38 +1201,62 @@ int csrss_matmul_to(const csrss_t* K, const oarrss_t* x, oarrss_t* res, dhelpl_t
 int csrss_solve_init(const csrss_t* K, const oarrss_t* b, oarrss_t* u){
 
     const oarrss_t* V = K->p_val;
-    bases_t kK = V->nbases, kb = b->nbases, nu;
-    bases_t* U;
-    bases_t* posK;
-    bases_t* posB;
-    ord_t trc = (V->trc_order > b->trc_order) ? V->trc_order : b->trc_order;
+    bases_t kK = oarrss_nbases(V), kb = oarrss_nbases(b), nu;
+    ord_t vtrc = oarrss_trc_order(V), btrc = oarrss_trc_order(b), bact = oarrss_act_order(b);
+    bases_t* U = NULL;
+    bases_t* posK = NULL;
+    bases_t* posB = NULL;
+    ord_t trc = (vtrc > btrc) ? vtrc : btrc;
     oarrss_t out;
+    int st = CSRSS_OK;
 
-    if (K->nrows != K->ncols || K->nrows != b->nrows){
+    oarrss_init_empty(&out);
+
+    if (K->nrows != K->ncols || K->nrows != oarrss_nrows(b)){
         return CSRSS_ERR_SIZE;
     }
 
-    U    = (bases_t*)csrss_malloc(((size_t)kK + kb) * sizeof(bases_t));
-    posK = (bases_t*)csrss_malloc(((size_t)kK + 1) * sizeof(bases_t));
-    posB = (bases_t*)csrss_malloc(((size_t)kb + 1) * sizeof(bases_t));
+    U    = (bases_t*)malloc(((size_t)kK + kb) * sizeof(bases_t) + 1);
+    posK = (bases_t*)malloc(((size_t)kK + 1) * sizeof(bases_t));
+    posB = (bases_t*)malloc(((size_t)kb + 1) * sizeof(bases_t));
 
-    nu  = sshelp_union_bases(V->p_bases, kK, b->p_bases, kb, U, posK, posB);
-    out = oarrss_zeros(U, nu, b->nrows, b->ncols, trc);
-
-    if (out.size > 0){
-        oarrss_kernel_expand(b, posB, nu, trc, out.p_data);
+    if (U == NULL || posK == NULL || posB == NULL){
+        st = OTI_ERR_MEMORY;
+        goto cleanup;
     }
 
-    out.act_order = (b->act_order < trc) ? b->act_order : trc;
+    nu  = sshelp_union_bases(oarrss_bases(V), kK, oarrss_bases(b), kb, U, posK, posB);
+    out = oarrss_zeros(U, nu, oarrss_nrows(b), oarrss_ncols(b), trc);
 
+    if (oarrss_size(b) > 0 && oarrss_data(&out) == NULL){
+        st = OTI_ERR_MEMORY;
+        goto cleanup;
+    }
+
+    if (oarrss_size(&out) > 0){
+
+        st = oarrss_kernel_expand(b, posB, nu, trc, oarrss_data(&out));
+
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+
+    }
+
+    oarrss_set_act_order(&out, (bact < trc) ? bact : trc);
+
+    oarrss_free(u);
+    *u = out;
+    oarrss_init_empty(&out);
+
+cleanup:
+
+    oarrss_free(&out);
     free(U);
     free(posK);
     free(posB);
 
-    oarrss_free(u);
-    *u = out;
-
-    return CSRSS_OK;
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1032,51 +1266,62 @@ int csrss_solve_init(const csrss_t* K, const oarrss_t* b, oarrss_t* u){
 int csrss_solve_rhs(const csrss_t* K, oarrss_t* u, ord_t n, dhelpl_t dhl){
 
     const oarrss_t* V = K->p_val;
-    bases_t kK = V->nbases;
+    bases_t kK = oarrss_nbases(V), ku = oarrss_nbases(u);
+    ord_t vtrc = oarrss_trc_order(V), vact = oarrss_act_order(V), utrc = oarrss_trc_order(u);
     bases_t* posK;
-    ord_t aK = (V->act_order < V->trc_order) ? V->act_order : V->trc_order;
+    ord_t aK = (vact < vtrc) ? vact : vtrc;
     ord_t phi = (aK < n) ? aK : n;
     csrss_remap_t rK;
+    int st = CSRSS_OK;
 
-    if (K->nrows != K->ncols || K->ncols != u->nrows){
+    if (K->nrows != K->ncols || K->ncols != oarrss_nrows(u)){
         return CSRSS_ERR_SIZE;
     }
 
-    if (n == 0 || n > u->trc_order){
+    if (n == 0 || n > utrc){
         return CSRSS_ERR_ORDER;
     }
 
-    posK = (bases_t*)csrss_malloc(((size_t)kK + 1) * sizeof(bases_t));
+    posK = (bases_t*)malloc(((size_t)kK + 1) * sizeof(bases_t));
 
-    if (!csrss_positions(V->p_bases, kK, u->p_bases, u->nbases, posK)){
+    if (posK == NULL){
+        return OTI_ERR_MEMORY;
+    }
+
+    if (!csrss_positions(oarrss_bases(V), kK, oarrss_bases(u), ku, posK)){
 
         free(posK);
         return CSRSS_ERR_SET;
 
     }
 
-    if (phi >= 1 && u->size > 0 && V->size > 0){
+    if (phi >= 1 && oarrss_size(u) > 0 && oarrss_size(V) > 0){
 
         csrss_remap_t rU;
 
-        csrss_remap_init(&rK, kK, posK, u->nbases, n);
-        csrss_remap_identity(&rU, 0);
+        st = csrss_remap_init(&rK, kK, posK, ku, n);
 
-        // Reads orders 0 .. n-1 of u, writes order n only: no overlap.
-        csrss_kernel_acc(K, &rK, 1, phi, u, &rU, 0, (ord_t)(n - 1), u->nbases, n, n, -1.0,
-            u->p_data, dhl);
+        if (st == CSRSS_OK){
 
-        csrss_remap_free(&rK);
+            csrss_remap_identity(&rU, 0);
 
-        if (u->act_order < n){
-            u->act_order = n;
+            // Reads orders 0 .. n-1 of u, writes order n only: no overlap.
+            st = csrss_kernel_acc(K, &rK, 1, phi, u, &rU, 0, (ord_t)(n - 1), ku, n, n, -1.0,
+                                  oarrss_data(u), dhl);
+
+            csrss_remap_free(&rK);
+
+        }
+
+        if (st == CSRSS_OK && oarrss_act_order(u) < n){
+            oarrss_set_act_order(u, n);
         }
 
     }
 
     free(posK);
 
-    return CSRSS_OK;
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------

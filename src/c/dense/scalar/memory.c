@@ -306,6 +306,7 @@ otinum_t oti_create_empty(bases_t nact, ord_t trc_order){
 
 // *******************************************************************************************************
 int oti_create_empty_to(bases_t nact, ord_t trc_order, otinum_t* res){
+    DN_ASSERT_NN(res);
 
     ndir_t nimag;
     int status = dnsm_prepare(res, nact, trc_order);
@@ -364,6 +365,7 @@ otinum_t oti_e(imdir_t idx, ord_t order, ord_t trc_order){
 
 // *******************************************************************************************************
 int oti_e_to(imdir_t idx, ord_t order, ord_t trc_order, otinum_t* res){
+    DN_ASSERT_NN(res);
 
     bases_t g[256];
     ord_t trc = (trc_order > order) ? trc_order : order;
@@ -405,6 +407,7 @@ int oti_e_to(imdir_t idx, ord_t order, ord_t trc_order, otinum_t* res){
 
 // *******************************************************************************************************
 int oti_reserve(otinum_t* num, bases_t cap, ord_t trc_order){
+    DN_ASSERT_NN(num);
 
     bases_t new_cap = (cap > num->nact) ? cap : num->nact;
     ord_t new_trc = (trc_order > num->trc_order) ? trc_order : num->trc_order;
@@ -457,6 +460,10 @@ int oti_reserve(otinum_t* num, bases_t cap, ord_t trc_order){
 // *******************************************************************************************************
 void oti_free(otinum_t* num){
 
+    if (num == NULL){
+        return;
+    }
+
     free(num->p_im);
     *num = oti_init();
 
@@ -466,6 +473,7 @@ void oti_free(otinum_t* num){
 
 // *******************************************************************************************************
 otinum_t oti_copy(const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -477,6 +485,7 @@ otinum_t oti_copy(const otinum_t* num){
 
 // *******************************************************************************************************
 int oti_copy_to(const otinum_t* num, otinum_t* res){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     ndir_t nimag;
     int status;
@@ -508,6 +517,7 @@ int oti_copy_to(const otinum_t* num, otinum_t* res){
 
 // *******************************************************************************************************
 int oti_add_bases(bases_t nact, otinum_t* num){
+    DN_ASSERT_NN(num);
 
     bases_t kold = num->nact;
     ord_t p, trc = num->trc_order;
@@ -586,6 +596,7 @@ int oti_add_bases(bases_t nact, otinum_t* num){
 
 // *******************************************************************************************************
 void oti_set_r(coeff_t val, otinum_t* num){
+    DN_ASSERT_NN(num);
 
     num->re        = val;
     num->nact      = 0;

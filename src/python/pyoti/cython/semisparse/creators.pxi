@@ -31,17 +31,32 @@ cdef object _reserve_creation(object result, object nbases, object bases):
     cdef oarrss soa = result
     cdef list active = _bases(bases)
     cdef np.ndarray[np.uint16_t, ndim=1] labels
+    cdef bases_t *lbl_ptr
+    cdef bases_t nlbl
+    cdef int status
+    cdef bases_t cap_b
+    cdef uint64_t nr, nc
+    cdef ord_t trc
 
     if active:
 
         labels = np.asarray(active, dtype=np.uint16)
-        _check_alloc(comb(len(set(active).union(soa.active_bases)) + soa.arr.trc_order,
-                          soa.arr.trc_order) * soa.arr.size * 8)
-        oarrss_add_bases(<bases_t *>labels.data, len(active), &soa.arr)
+        _check_alloc(comb(len(set(active).union(soa.active_bases)) + oarrss_trc_order(&soa.arr),
+                          oarrss_trc_order(&soa.arr)) * oarrss_size(&soa.arr) * 8)
+        lbl_ptr = <bases_t *>labels.data
+        nlbl = <bases_t>len(active)
+
+        with nogil:
+
+            status = oarrss_add_bases(lbl_ptr, nlbl, &soa.arr)
+
+        # end with
+
+        _status("add_bases", status)
 
     # end if
 
-    if nbases > soa.arr.cap_bases:
+    if nbases > oarrss_cap_bases(&soa.arr):
 
         if nbases > 65535:
 
@@ -49,8 +64,20 @@ cdef object _reserve_creation(object result, object nbases, object bases):
 
         # end if
 
-        _check_alloc(comb(nbases + soa.arr.trc_order, soa.arr.trc_order) * soa.arr.size * 8)
-        oarrss_reserve(&soa.arr, nbases, soa.arr.nrows, soa.arr.ncols, soa.arr.trc_order)
+        _check_alloc(comb(nbases + oarrss_trc_order(&soa.arr), oarrss_trc_order(&soa.arr))
+                     * oarrss_size(&soa.arr) * 8)
+        cap_b = <bases_t>nbases
+        nr = oarrss_nrows(&soa.arr)
+        nc = oarrss_ncols(&soa.arr)
+        trc = oarrss_trc_order(&soa.arr)
+
+        with nogil:
+
+            status = oarrss_reserve(&soa.arr, cap_b, nr, nc, trc)
+
+        # end with
+
+        _status("reserve", status)
 
     # end if
 
@@ -127,11 +154,27 @@ def e(hum_dir, nbases=0, order=0, nip=0):
     """
 
     cdef tuple pair
+    cdef ssotinum_t raw_unit
     cdef ssotinum unit
+    cdef imdir_t d_idx
+    cdef ord_t d_ord, d_trc
+    cdef int status
 
     _check_creation(nbases, order, nip)
     pair = _direction(hum_dir)
-    unit = ssotinum.wrap(ssoti_e(pair[0], pair[1], order))
+    d_idx = <imdir_t>pair[0]
+    d_ord = <ord_t>pair[1]
+    d_trc = <ord_t>order
+    raw_unit = ssoti_init()
+
+    with nogil:
+
+        status = ssoti_e_to(d_idx, d_ord, d_trc, &raw_unit)
+
+    # end with
+
+    _ss_ok("e", status, &raw_unit)
+    unit = ssotinum.wrap(raw_unit)
 
     if nip != 0:
 
@@ -262,6 +305,9 @@ def zeros(shape_in, nbases=0, order=0, nip=0, bases=()):
     """
 
     cdef tuple dims
+    cdef uint64_t nr, nc
+    cdef ord_t c_ord
+    cdef oarrss_t z
 
     # Fast path: the common (rows, columns) call without a basis set.
     if nip == 0 and type(shape_in) is tuple and len(<tuple>shape_in) == 2 and (
@@ -274,7 +320,17 @@ def zeros(shape_in, nbases=0, order=0, nip=0, bases=()):
             dims[0] >= 0 and dims[1] >= 0 and 0 <= order <= _MAXORDER_OTI and nbases == 0
         ):
 
-            return oarrss.wrap(oarrss_zeros(NULL, 0, dims[0], dims[1], order))
+            nr = <uint64_t>dims[0]
+            nc = <uint64_t>dims[1]
+            c_ord = <ord_t>order
+
+            with nogil:
+
+                z = oarrss_zeros(NULL, 0, nr, nc, c_ord)
+
+            # end with
+
+            return oarrss.wrap(z)
 
         # end if
 
@@ -375,7 +431,9 @@ def eye(size, nbases=0, order=0, nip=0):
     """
 
     cdef object result
-    cdef uint64_t i
+    cdef uint64_t i, c_size
+    cdef ord_t c_ord
+    cdef oarrss_t eye_arr
 
     _check_creation(nbases, order, nip)
 
@@ -400,7 +458,16 @@ def eye(size, nbases=0, order=0, nip=0):
     # end if
 
     _check_alloc(size * size * 8)
-    return _reserve_creation(oarrss.wrap(oarrss_eye(size, order)), nbases, ())
+    c_size = <uint64_t>size
+    c_ord = <ord_t>order
+
+    with nogil:
+
+        eye_arr = oarrss_eye(c_size, c_ord)
+
+    # end with
+
+    return _reserve_creation(oarrss.wrap(eye_arr), nbases, ())
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -583,6 +650,7 @@ cdef object _array_from_lists(object arr, ord_t order):
     cdef oarrss result
     cdef ssotinum scalar
     cdef object rows
+    cdef int status
 
     if not isinstance(arr, (list, tuple)) or len(arr) == 0:
 
@@ -662,11 +730,12 @@ cdef object _array_from_lists(object arr, ord_t order):
             if type(item) is ssotinum:
 
                 scalar = item
-                oarrss_set_item(&scalar.num, i, j, &result.arr)
+                status = oarrss_set_item(&scalar.num, i, j, &result.arr)
+                _status("array", status)
 
             else:
 
-                result.arr.p_data[i + j * nr] = item
+                oarrss_data(&result.arr)[i + j * nr] = item
 
             # end if
 

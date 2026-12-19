@@ -195,11 +195,12 @@ static void compare_oarrss_vs_arrso(const oarrss_t* got, arrso_t* expected, dhel
     uint64_t i, j, checked = 0, mismatches = 0;
     char message[256];
 
-    check(got->nrows == expected->nrows && got->ncols == expected->ncols, label);
+    check(oarrss_nrows(got) == expected->nrows && oarrss_ncols(got) == expected->ncols,
+          label);
 
-    for (i = 0; i < got->nrows; i++){
+    for (i = 0; i < oarrss_nrows(got); i++){
 
-        for (j = 0; j < got->ncols; j++){
+        for (j = 0; j < oarrss_ncols(got); j++){
 
             ssotinum_t item = oarrss_get_item(i, j, got);
             sotinum_t* oracle = &expected->p_data[j + i * expected->ncols];
@@ -349,9 +350,10 @@ static void test_memory_copy_grow(dhelpl_t dhl){
             feoarrss_copy_to(&fe, &copy);
             check(fe.nrows == 2 && fe.ncols == 3 && fe.nip == NIPS[ni],
                 "zeros/copy: Gauss shape and points");
-            check(fe.arr.nrows == NIPS[ni] && fe.arr.ncols == 6,
+            check(oarrss_nrows(&fe.arr) == NIPS[ni] && oarrss_ncols(&fe.arr) == 6,
                 "zeros: embedded array shape");
-            check(copy.arr.nbases == fe.arr.nbases && copy.arr.trc_order == order,
+            check(oarrss_nbases(&copy.arr) == oarrss_nbases(&fe.arr)
+                && oarrss_trc_order(&copy.arr) == order,
                 "copy: active set and truncation order");
 
             for (ip = 0; ip < fe.nip; ip++){
@@ -371,9 +373,10 @@ static void test_memory_copy_grow(dhelpl_t dhl){
 
             feoarrss_copy_to(&fe, &grown);
             feoarrss_grow(add, 1, MAX_ORDER, &grown);
-            check(grown.arr.nbases == 3 && grown.arr.p_bases[2] == 5,
+            check(oarrss_nbases(&grown.arr) == 3 && oarrss_bases(&grown.arr)[2] == 5,
                 "grow: sorted active-base union");
-            check(grown.arr.trc_order == MAX_ORDER, "grow: order raises and zero extends");
+            check(oarrss_trc_order(&grown.arr) == MAX_ORDER,
+                  "grow: order raises and zero extends");
 
             for (ip = 0; ip < fe.nip; ip++){
 
@@ -471,8 +474,8 @@ static void test_set_shape_from_oarrss_and_bcast(dhelpl_t dhl){
 static oarrss_t expected_slice(const oarrss_t* source, uint64_t i0, uint64_t ni, int64_t istep,
                                uint64_t j0, uint64_t nj, int64_t jstep){
 
-    oarrss_t result = oarrss_zeros(source->p_bases, source->nbases, ni, nj,
-        source->trc_order);
+    oarrss_t result = oarrss_zeros(oarrss_bases(source), oarrss_nbases(source), ni, nj,
+                                   oarrss_trc_order(source));
     uint64_t i, j;
 
     for (j = 0; j < nj; j++){
@@ -501,7 +504,7 @@ static void apply_expected_slice(const oarrss_t* values, uint64_t i0, uint64_t n
                                  uint64_t j0, uint64_t nj, int64_t jstep, oarrss_t* target){
 
     uint64_t i, j;
-    int broadcast = values->nrows == 1 && values->ncols == 1;
+    int broadcast = oarrss_nrows(values) == 1 && oarrss_ncols(values) == 1;
 
     for (j = 0; j < nj; j++){
 
@@ -634,7 +637,8 @@ static void test_slices(dhelpl_t dhl){
             feoarrss_free(&got);
             got = clone_fe(&source);
             feoarrss_set_slice(&scalar, 0, 3, 1, 0, 4, 1, &got);
-            check(got.arr.trc_order == order, "set_slice broadcast keeps the current order");
+            check(oarrss_trc_order(&got.arr) == order,
+                  "set_slice broadcast keeps the current order");
 
             for (ip = 0; ip < nip; ip++){
 
@@ -689,9 +693,10 @@ static void test_set_ip_and_set_ijk(dhelpl_t dhl){
     }
 
     feoarrss_set_ip(&replacement, 1, &fe);
-    check(fe.arr.nbases == 4 && fe.arr.p_bases[0] == 1 && fe.arr.p_bases[1] == 2 &&
-        fe.arr.p_bases[2] == 3 && fe.arr.p_bases[3] == 5, "set_ip grows active-set union");
-    check(fe.arr.trc_order == 4, "set_ip raises truncation order");
+    check(oarrss_nbases(&fe.arr) == 4 && oarrss_bases(&fe.arr)[0] == 1
+        && oarrss_bases(&fe.arr)[1] == 2 && oarrss_bases(&fe.arr)[2] == 3
+        && oarrss_bases(&fe.arr)[3] == 5, "set_ip grows active-set union");
+    check(oarrss_trc_order(&fe.arr) == 4, "set_ip raises truncation order");
     arrso_free(&oracle_points[1]);
     oracle_points[1] = oarrss_to_arrso(&replacement, dhl);
 
@@ -739,10 +744,10 @@ static void test_set_ip_and_set_ijk(dhelpl_t dhl){
             soti_free(&real_value);
         }
 
-        check(set_fe.arr.nbases == 3 && set_fe.arr.p_bases[0] == 1 &&
-            set_fe.arr.p_bases[1] == 2 && set_fe.arr.p_bases[2] == 5,
+        check(oarrss_nbases(&set_fe.arr) == 3 && oarrss_bases(&set_fe.arr)[0] == 1
+            && oarrss_bases(&set_fe.arr)[1] == 2 && oarrss_bases(&set_fe.arr)[2] == 5,
             "set_ijk grows sorted bases");
-        check(set_fe.arr.trc_order == 4, "set_ijk raises order");
+        check(oarrss_trc_order(&set_fe.arr) == 4, "set_ijk raises order");
 
         for (ip = 0; ip < 3; ip++){
 
@@ -1483,7 +1488,8 @@ static void test_integrate(dhelpl_t dhl){
                     (unsigned)order, (unsigned long long)nip);
                 compare_oarrss_vs_arrso(&semi_sum, &sparse_sum, dhl, 1e-13, label);
                 compare_oarrss_vs_arrso(&result, &sparse_sum, dhl, 1e-13, label);
-                check(result.nrows == 2 && result.ncols == 3, "integrate returns plain shape");
+                check(oarrss_nrows(&result) == 2 && oarrss_ncols(&result) == 3,
+                      "integrate returns plain shape");
 
                 feoarrss_free(&values);
                 feoarrss_free(&weights);

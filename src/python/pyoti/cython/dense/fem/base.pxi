@@ -34,7 +34,11 @@ cdef omat _fe_take_rows(omat src, object rows, int64_t ncols=-1):
     cdef uint64_t nr, m, n
     cdef uint64_t nb = 1 + sshelp_ndir_total(oarr_nact(&src.arr), oarr_trc_order(&src.arr))
     cdef omat res
-    cdef uint64_t d, c, i, r
+    cdef uint64_t d, c, i, r, res_sz
+    cdef const int64_t *p_idx
+    cdef coeff_t *p_dst
+    cdef coeff_t *p_src
+    cdef int status
 
     # A 1-D global array is a column (contracts 11.2: fem accepts (n,) and (n, 1) alike); a strided
     # view is read through a compact copy.
@@ -71,24 +75,37 @@ cdef omat _fe_take_rows(omat src, object rows, int64_t ncols=-1):
     # end for
 
     res = omat.__new__(omat)
-    _soa_ok("get_local", oarr_zeros_to(oarr_nact(&src.arr), nr, m, oarr_trc_order(&src.arr), &res.arr),
-            &res.arr)
 
-    for d in range(nb):
+    with nogil:
 
-        for c in range(m):
+        status = oarr_zeros_to(oarr_nact(&src.arr), nr, m, oarr_trc_order(&src.arr), &res.arr)
 
-            for i in range(nr):
+    # end with
 
-                r = idx[i]
-                oarr_data(&res.arr)[d * oarr_size(&res.arr) + i + c * nr] = (
-                    oarr_data(&src.arr)[d * oarr_size(&src.arr) + r + c * n])
+    _soa_ok("get_local", status, &res.arr)
+    p_idx = <const int64_t *>idx.data
+    p_dst = oarr_data(&res.arr)
+    p_src = oarr_data(&src.arr)
+    res_sz = oarr_size(&res.arr)
+
+    with nogil:
+
+        for d in range(nb):
+
+            for c in range(m):
+
+                for i in range(nr):
+
+                    r = p_idx[i]
+                    p_dst[d * res_sz + i + c * nr] = p_src[d * oarr_size(&src.arr) + r + c * n]
+
+                # end for
 
             # end for
 
         # end for
 
-    # end for
+    # end with
 
     oarr_set_act_order(&res.arr, oarr_act_order(&src.arr))
 

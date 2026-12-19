@@ -297,10 +297,10 @@ static oarrss_t to_oarrss(const oarr_t* A){
     s = oarrss_zeros(bases, oarr_nact(A), oarr_nrows(A), oarr_ncols(A), oarr_trc_order(A));
 
     if (oarr_size(A) > 0){
-        memcpy(s.p_data, oarr_data(A), (size_t)arr_nreals(A) * sizeof(coeff_t));
+        memcpy(oarrss_data(&s), oarr_data(A), (size_t)arr_nreals(A) * sizeof(coeff_t));
     }
 
-    s.act_order = oarr_act_order(A);
+    oarrss_set_act_order(&s, oarr_act_order(A));
 
     return s;
 
@@ -392,16 +392,17 @@ static void compare_dense_vs_ss(const oarr_t* a, const oarrss_t* s, double tol, 
     int prefix = 1;
     char name[256];
 
-    for (u = 0; u < s->nbases; u++){
-        prefix = prefix && (s->p_bases[u] == u + 1);
+    for (u = 0; u < oarrss_nbases(s); u++){
+        prefix = prefix && (oarrss_bases(s)[u] == u + 1);
     }
 
-    if (oarr_nrows(a) != s->nrows || oarr_ncols(a) != s->ncols || oarr_nact(a) != s->nbases ||
-        oarr_trc_order(a) != s->trc_order || !prefix){
+    if (oarr_nrows(a) != oarrss_nrows(s) || oarr_ncols(a) != oarrss_ncols(s)
+        || oarr_nact(a) != oarrss_nbases(s)
+        || oarr_trc_order(a) != oarrss_trc_order(s) || !prefix){
 
         snprintf(name, sizeof(name), "%s: dense and semi-sparse have the same shape, set, trc "
-                 "(k=%u/%u trc=%u/%u)", ctx, (unsigned)oarr_nact(a), (unsigned)s->nbases,
-                 (unsigned)oarr_trc_order(a), (unsigned)s->trc_order);
+                 "(k=%u/%u trc=%u/%u)", ctx, (unsigned)oarr_nact(a), (unsigned)oarrss_nbases(s),
+                 (unsigned)oarr_trc_order(a), (unsigned)oarrss_trc_order(s));
         check(0, name);
         return;
 
@@ -421,13 +422,13 @@ static void compare_dense_vs_ss(const oarr_t* a, const oarrss_t* s, double tol, 
                     e = (bp + idx) * oarr_size(a) + i + j * oarr_nrows(a);
                     n_checked++;
 
-                    if (!approx_equal(oarr_data(a)[e], s->p_data[e], tol) &&
-                        !(isnan(oarr_data(a)[e]) && isnan(s->p_data[e]))){
+                    if (!approx_equal(oarr_data(a)[e], oarrss_data(s)[e], tol) &&
+                        !(isnan(oarr_data(a)[e]) && isnan(oarrss_data(s)[e]))){
 
                         if (n_mismatch < 5){
                             fprintf(stderr, "  mismatch %s (%llu,%llu) p=%u idx=%llu: %.17g vs %.17g\n",
                                     ctx, (unsigned long long)i, (unsigned long long)j, (unsigned)p,
-                                    (unsigned long long)idx, oarr_data(a)[e], s->p_data[e]);
+                                    (unsigned long long)idx, oarr_data(a)[e], oarrss_data(s)[e]);
                         }
 
                         n_mismatch++;
@@ -447,8 +448,8 @@ static void compare_dense_vs_ss(const oarr_t* a, const oarrss_t* s, double tol, 
     check(n_mismatch == 0, name);
 
     snprintf(name, sizeof(name), "%s: act_order %u covers semi-sparse's %u", ctx,
-             (unsigned)oarr_act_order(a), (unsigned)s->act_order);
-    check(oarr_act_order(a) >= s->act_order && oarr_act_order(a) <= oarr_trc_order(a), name);
+             (unsigned)oarr_act_order(a), (unsigned)oarrss_act_order(s));
+    check(oarr_act_order(a) >= oarrss_act_order(s) && oarr_act_order(a) <= oarr_trc_order(a), name);
 
 }
 // -------------------------------------------------------------------------------------------------------

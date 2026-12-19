@@ -89,7 +89,7 @@ int oarrss_kernel_matmul_acc(const coeff_t* A, ord_t alo, ord_t ahi, const coeff
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sum_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sum_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -101,7 +101,7 @@ void oarrss_sum_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res,
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sum_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sum_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -113,7 +113,7 @@ void oarrss_sum_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sum_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sum_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -125,7 +125,7 @@ void oarrss_sum_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sub_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sub_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -137,7 +137,7 @@ void oarrss_sub_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res,
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sub_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sub_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -149,7 +149,7 @@ void oarrss_sub_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sub_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sub_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -161,7 +161,7 @@ void oarrss_sub_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sub_Oo_to(const oarrss_t* arr1, const ssotinum_t* num, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sub_Oo_to(const oarrss_t* arr1, const ssotinum_t* num, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -173,7 +173,7 @@ void oarrss_sub_Oo_to(const oarrss_t* arr1, const ssotinum_t* num, oarrss_t* res
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sub_Or_to(const oarrss_t* arr1, coeff_t val, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sub_Or_to(const oarrss_t* arr1, coeff_t val, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -185,7 +185,7 @@ void oarrss_sub_Or_to(const oarrss_t* arr1, coeff_t val, oarrss_t* res, dhelpl_t
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_mul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl);
+int oarrss_mul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -197,7 +197,7 @@ void oarrss_mul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res,
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_mul_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_mul_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -209,7 +209,7 @@ void oarrss_mul_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_mul_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_mul_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -221,7 +221,7 @@ void oarrss_mul_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_div_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl);
+int oarrss_div_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -233,7 +233,7 @@ void oarrss_div_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res,
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_div_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_div_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -245,7 +245,7 @@ void oarrss_div_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_div_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_div_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -257,7 +257,7 @@ void oarrss_div_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_div_Oo_to(const oarrss_t* arr1, const ssotinum_t* num, oarrss_t* res, dhelpl_t dhl);
+int oarrss_div_Oo_to(const oarrss_t* arr1, const ssotinum_t* num, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -269,7 +269,7 @@ void oarrss_div_Oo_to(const oarrss_t* arr1, const ssotinum_t* num, oarrss_t* res
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_div_Or_to(const oarrss_t* arr1, coeff_t val, oarrss_t* res, dhelpl_t dhl);
+int oarrss_div_Or_to(const oarrss_t* arr1, coeff_t val, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -280,7 +280,7 @@ void oarrss_div_Or_to(const oarrss_t* arr1, coeff_t val, oarrss_t* res, dhelpl_t
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_neg_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_neg_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -299,7 +299,7 @@ void oarrss_neg_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -310,7 +310,7 @@ void oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res,
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_exp_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_exp_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -321,7 +321,7 @@ void oarrss_exp_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_log_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_log_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -332,7 +332,7 @@ void oarrss_log_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_log10_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_log10_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -343,7 +343,7 @@ void oarrss_log10_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sqrt_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sqrt_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -354,7 +354,7 @@ void oarrss_sqrt_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_cbrt_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_cbrt_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -365,7 +365,7 @@ void oarrss_cbrt_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sin_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sin_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -376,7 +376,7 @@ void oarrss_sin_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_cos_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_cos_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -387,7 +387,7 @@ void oarrss_cos_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_tan_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_tan_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -398,7 +398,7 @@ void oarrss_tan_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_asin_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_asin_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -409,7 +409,7 @@ void oarrss_asin_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_acos_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_acos_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -420,7 +420,7 @@ void oarrss_acos_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_atan_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_atan_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -431,7 +431,7 @@ void oarrss_atan_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_sinh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_sinh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -442,7 +442,7 @@ void oarrss_sinh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_cosh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_cosh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -453,7 +453,7 @@ void oarrss_cosh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_tanh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_tanh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -464,7 +464,7 @@ void oarrss_tanh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_asinh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_asinh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -475,7 +475,7 @@ void oarrss_asinh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_acosh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_acosh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -486,7 +486,7 @@ void oarrss_acosh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_atanh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_atanh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -497,7 +497,7 @@ void oarrss_atanh_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_erf_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_erf_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -509,7 +509,7 @@ void oarrss_erf_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_pow_to(const oarrss_t* arr1, coeff_t e, oarrss_t* res, dhelpl_t dhl);
+int oarrss_pow_to(const oarrss_t* arr1, coeff_t e, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -540,7 +540,7 @@ int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* re
  * @param[in,out] res  Result; may alias @p arr1.
  * @param[in]     dhl  Direction helper list.
  */
-void oarrss_transpose_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
+int oarrss_transpose_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 

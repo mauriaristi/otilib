@@ -596,14 +596,15 @@ int oarr_index_set_o(oarr_t* dst, int32_t nidx, const nd_index_t* idx, const oti
 int oarr_index_set_r(oarr_t* dst, int32_t nidx, const nd_index_t* idx, coeff_t val);
 
 /**
- * @brief Reshapes a canonical root in place, in F index order (a relabel: no data moves). Views of the
- *        root keep their own shapes.
+ * @brief Reshapes a canonical root in place, in F index order (a relabel: no data moves). Changing
+ *        the shape of a shared or exported root fails with OTI_ERR_BUSY (contracts 7.2).
  *
  * @param[in,out] arr   Root, compact in F order (every `_to` result).
  * @param[in]     ndim  New rank.
  * @param[in]     shape New extents (one -1 allowed); same element count.
  *
- * @return DN_OK; DN_ERR_ARGUMENT (not a root); OTI_ERR_LAYOUT (not compact in F order); DN_ERR_SIZE.
+ * @return DN_OK; DN_ERR_ARGUMENT (not a root); OTI_ERR_LAYOUT (not compact in F order);
+ *         OTI_ERR_BUSY (shape change on a shared or exported root); DN_ERR_SIZE.
  */
 int oarr_reshape_root(oarr_t* arr, int32_t ndim, const int64_t* shape);
 

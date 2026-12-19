@@ -329,12 +329,12 @@ static void compare_vs_ss(const oarr_t* res, const oarrss_t* ss, double tol, con
     size_t n, i, n_mismatch = 0;
     bases_t u;
     char name[256];
-    int same = (oarr_nrows(res) == ss->nrows && oarr_ncols(res) == ss->ncols
-                && oarr_nact(res) == ss->nbases
-                && oarr_trc_order(res) == ss->trc_order);
+    int same = (oarr_nrows(res) == oarrss_nrows(ss) && oarr_ncols(res) == oarrss_ncols(ss)
+                && oarr_nact(res) == oarrss_nbases(ss)
+                && oarr_trc_order(res) == oarrss_trc_order(ss));
 
-    for (u = 0; same && u < ss->nbases; u++){
-        same = (ss->p_bases[u] == u + 1);
+    for (u = 0; same && u < oarrss_nbases(ss); u++){
+        same = (oarrss_bases(ss)[u] == u + 1);
     }
 
     if (!same){
@@ -342,7 +342,7 @@ static void compare_vs_ss(const oarr_t* res, const oarrss_t* ss, double tol, con
         snprintf(name, sizeof(name), "%s: layout (dense nact=%u trc=%u %llux%llu, ss k=%u trc=%u)",
                  ctx, (unsigned)oarr_nact(res), (unsigned)oarr_trc_order(res),
                  (unsigned long long)oarr_nrows(res), (unsigned long long)oarr_ncols(res),
-                 (unsigned)ss->nbases, (unsigned)ss->trc_order);
+                 (unsigned)oarrss_nbases(ss), (unsigned)oarrss_trc_order(ss));
         check(0, name);
         return;
 
@@ -352,11 +352,11 @@ static void compare_vs_ss(const oarr_t* res, const oarrss_t* ss, double tol, con
 
     for (i = 0; i < n; i++){
 
-        if (!approx_equal(oarr_data(res)[i], ss->p_data[i], tol)){
+        if (!approx_equal(oarr_data(res)[i], oarrss_data(ss)[i], tol)){
 
             if (n_mismatch < 5){
                 fprintf(stderr, "  mismatch %s at %zu: dense=%.17g ss=%.17g\n", ctx, i,
-                        oarr_data(res)[i], ss->p_data[i]);
+                        oarr_data(res)[i], oarrss_data(ss)[i]);
             }
 
             n_mismatch++;
@@ -857,7 +857,7 @@ static int pair_cases(ord_t trc, pair_case_t* pc){
 
 typedef void (*arrso_OO_fn)(arrso_t*, arrso_t*, arrso_t*, dhelpl_t);
 typedef int (*oarr_OO_fn)(const oarr_t*, const oarr_t*, oarr_t*, dhelpl_t);
-typedef void (*oarrss_OO_fn)(const oarrss_t*, const oarrss_t*, oarrss_t*, dhelpl_t);
+typedef int (*oarrss_OO_fn)(const oarrss_t*, const oarrss_t*, oarrss_t*, dhelpl_t);
 
 typedef struct { const char* name; arrso_OO_fn so; oarr_OO_fn dn; oarrss_OO_fn ss; } oo_op_t;
 
@@ -1117,7 +1117,7 @@ static void test_act_order(dhelpl_t dhl){
 
 typedef void (*arrso_un_fn)(arrso_t*, arrso_t*, dhelpl_t);
 typedef int (*oarr_un_fn)(const oarr_t*, oarr_t*, dhelpl_t);
-typedef void (*oarrss_un_fn)(const oarrss_t*, oarrss_t*, dhelpl_t);
+typedef int (*oarrss_un_fn)(const oarrss_t*, oarrss_t*, dhelpl_t);
 
 typedef struct {
     const char* name; coeff_t re_lo, re_hi; arrso_un_fn so; oarr_un_fn dn; oarrss_un_fn ss;

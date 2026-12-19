@@ -121,6 +121,7 @@ static int dnsu_extract_common(imdir_t idx, ord_t order, const otinum_t* num, in
 
 // *******************************************************************************************************
 otinum_t oti_extract_im(imdir_t idx, ord_t order, const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -132,6 +133,7 @@ otinum_t oti_extract_im(imdir_t idx, ord_t order, const otinum_t* num){
 
 // *******************************************************************************************************
 int oti_extract_im_to(imdir_t idx, ord_t order, const otinum_t* num, otinum_t* res){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     return dnsu_extract_common(idx, order, num, 0, res);
 
@@ -141,6 +143,7 @@ int oti_extract_im_to(imdir_t idx, ord_t order, const otinum_t* num, otinum_t* r
 
 // *******************************************************************************************************
 otinum_t oti_extract_deriv(imdir_t idx, ord_t order, const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     otinum_t res = oti_init();
 
@@ -152,6 +155,7 @@ otinum_t oti_extract_deriv(imdir_t idx, ord_t order, const otinum_t* num){
 
 // *******************************************************************************************************
 int oti_extract_deriv_to(imdir_t idx, ord_t order, const otinum_t* num, otinum_t* res){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(res);
 
     return dnsu_extract_common(idx, order, num, 1, res);
 
@@ -165,6 +169,7 @@ int oti_extract_deriv_to(imdir_t idx, ord_t order, const otinum_t* num, otinum_t
 
 // *******************************************************************************************************
 int oti_trunc_sub_to(ord_t order, const otinum_t* num1, const otinum_t* num2, otinum_t* res){
+    DN_ASSERT_NN(num1); DN_ASSERT_NN(num2); DN_ASSERT_NN(res);
 
     bases_t k = (num1->nact > num2->nact) ? num1->nact : num2->nact;
     ord_t trc = (num1->trc_order > num2->trc_order) ? num1->trc_order : num2->trc_order;
@@ -229,6 +234,7 @@ int oti_trunc_sub_to(ord_t order, const otinum_t* num1, const otinum_t* num2, ot
 
 // *******************************************************************************************************
 coeff_t oti_rom_eval(const otinum_t* num, const coeff_t* deltas){
+    DN_ASSERT_NN(num);
 
     bases_t k = num->nact, u[256];
     ord_t top = (k == 0) ? 0 : num->act_order, p, i;
@@ -271,6 +277,7 @@ coeff_t oti_rom_eval(const otinum_t* num, const coeff_t* deltas){
 
 // *******************************************************************************************************
 int oti_rom_eval_points(const otinum_t* num, const coeff_t* deltas, uint64_t npts, coeff_t* out){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(out);
 
     bases_t k = num->nact, u[256];
     ord_t top = (k == 0) ? 0 : num->act_order, p, i;
@@ -351,6 +358,7 @@ int oti_rom_eval_points(const otinum_t* num, const coeff_t* deltas, uint64_t npt
 // *******************************************************************************************************
 void oti_get_all_ims_to(const otinum_t* num, bases_t nbasis, ord_t order, int derivs,
                         coeff_t* out, uint64_t stride){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(out);
 
     bases_t k = (num->nact < nbasis) ? num->nact : nbasis, u[256];
     ord_t top = (num->nact == 0) ? 0 : num->act_order, p;
@@ -398,6 +406,7 @@ void oti_get_all_ims_to(const otinum_t* num, bases_t nbasis, ord_t order, int de
 
 // *******************************************************************************************************
 bases_t oti_order_max_base(ord_t p, const otinum_t* num){
+    DN_ASSERT_NN(num);
 
     bases_t k = num->nact;
     ndir_t Np, j;
@@ -428,6 +437,7 @@ bases_t oti_order_max_base(ord_t p, const otinum_t* num){
 // *******************************************************************************************************
 void oti_scatter_order_im(ord_t p, const otinum_t* num, ndir_t width, coeff_t* out,
                           uint64_t stride){
+    DN_ASSERT_NN(num); DN_ASSERT_NN(out);
 
     ndir_t Np, j;
     const coeff_t* C;
@@ -465,6 +475,7 @@ void oti_scatter_order_im(ord_t p, const otinum_t* num, ndir_t width, coeff_t* o
 // *******************************************************************************************************
 int oti_add_order_im_global(ord_t p, const coeff_t* vals, ndir_t nvals, uint64_t stride,
                             otinum_t* num){
+    DN_ASSERT_NN(vals); DN_ASSERT_NN(num);
 
     bases_t g[256], k;
     ndir_t d, dmax = 0, off;

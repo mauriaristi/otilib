@@ -8,6 +8,8 @@
 // the merged tuples when no table is available. Unity-included from src/c/dense.c: static helpers
 // carry the dnok_ prefix.
 
+#include "oti/dense/soa/kernels.h"
+
 /// Elementwise kernels may run in parallel (oti_parallel_for(), disjoint element ranges with all their
 /// blocks) from this many elements: the per-loop floor of the OTI products (contracts S27).
 #define DNOK_OMP_MIN_ELEMS 4096
@@ -163,32 +165,75 @@ static inline int dnok_all_zero(const coeff_t* x, uint64_t n){
 
 
 // *******************************************************************************************************
-// Elementwise block product with per-operand nact, accumulated into R over (k, trc), for a run of n
-// elements. Every operand comes as a pointer to the first element of the run in its block 0 and its
-// block stride (sa, sb, sr), the signature of the generated static block kernels (kernel(A, sa, B,
-// sb, R, sr, n)), so strided element runs plug in unchanged. A is over ka bases and B over kb bases
-// (both <= k). With a_bcast set, A is one coefficient per direction (a scalar broadcast over the
-// elements: sa = 1, no element offset). Orders p of A in [alo, ahi], q of B in [blo, bhi], p + q <= trc.
-//
-// An A block that is zero is skipped. With anz != NULL, anz[b] tells whether A block b is nonzero over
-// the WHOLE array (dnok_block_nz(), computed once and shared by every chunk), so the skip, and with it
-// the propagation of a non-finite B (0 * inf), does not depend on how the elements are chunked: the
-// result is that of one call over all elements (1.x at one thread) for every worker count. With anz
-// NULL the run itself is tested (oarr_kernel_mul_acc()).
-//
-// The zero-skip stays (decision 2026-11-14 (3)), with its IEEE consequence for non-finite values: an A
-// block that is all zero over the array (or the run) is skipped as a whole, so 0 * inf and 0 * NaN give
-// 0 there, never NaN (likewise a broadcast A coefficient that is 0). Whether a block is skipped depends
-// on the block's other elements and on which operand is A, so a non-finite coefficient beside a zero
-// block need not make the product NaN, and A * B and B * A can then differ (0 in one, NaN in the
-// other). Finite inputs are not affected (the skipped terms are exact zeros). Non-finite inputs are
-// outside the determinism rule (contracts 5.4).
-static void dnok_mul_acc(const coeff_t* A, int64_t sa, bases_t ka, int a_bcast, ord_t alo, ord_t ahi,
-                         const coeff_t* B, int64_t sb, bases_t kb, ord_t blo, ord_t bhi, coeff_t* R,
-                         int64_t sr, bases_t k, ord_t trc, int64_t n, const uint8_t* anz, dhelpl_t dhl){
+int oti_soa_basis_map_size(bases_t k_src, ord_t top, size_t* len){
 
+    ndir_t nimag;
+
+    if (len == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (sshelp_ndir_total_checked(k_src, top, &nimag) != SSHELP_OK){
+        return OTI_ERR_MEMORY;
+    }
+
+    *len = 1 + (size_t)nimag;
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oti_soa_fill_basis_map(const bases_t* pos, bases_t k_src, bases_t k_union, ord_t top, ndir_t* dst){
+
+    sshelp_rank_tab_t tab;
+    bases_t u[256];
+    ord_t p;
+
+    if (k_src == 0 || top == 0 || (pos != NULL && sshelp_is_leading(pos, k_src))){
+        return OTI_OK;
+    }
+
+    if (pos == NULL || dst == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    dst[0] = 0;
+
+    if (sshelp_rank_tab_init(&tab, k_union, top) != SSHELP_OK){
+        return OTI_ERR_MEMORY;
+    }
+
+    for (p = 1; p <= top; p++){
+        sshelp_remap_order(k_src, pos, p, &tab, dst + 1 + sshelp_order_offset(k_src, p), u);
+    }
+
+    sshelp_rank_tab_free(&tab);
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Unified elementwise block product with runtime active-set maps (include/oti/dense/soa/kernels.h).
+// Branches once per (p, q) order pair on whether either operand needs a basis map, so the dense and
+// leading-prefix path runs with zero map indirection. Whole-block zero-skip stays (decision 2026-11-14
+// (3)): an all-zero A block is skipped as a whole, so 0 * inf and 0 * NaN give 0 there, never NaN.
+void oti_soa_mul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, int a_bcast,
+                     ord_t alo, ord_t ahi, const coeff_t* B, int64_t sb, const oti_basis_map_t* mb,
+                     ord_t blo, ord_t bhi, coeff_t* R, int64_t sr, bases_t k, ord_t trc, int64_t n,
+                     const uint8_t* anz, dhelpl_t dhl){
+    DN_ASSERT_NN(A); DN_ASSERT_NN(ma); DN_ASSERT_NN(B); DN_ASSERT_NN(mb); DN_ASSERT_NN(R);
+
+    bases_t ka = ma->nbases, kb = mb->nbases;
+    const ndir_t* map_a = (ma->kind == OTI_META_BASES) ? ma->map : NULL;
+    const ndir_t* map_b = (mb->kind == OTI_META_BASES) ? mb->map : NULL;
     ord_t p, q;
-    ndir_t i, j, Np, Nq;
+    ndir_t i, j, ui_idx, uj_idx, Np, Nq;
     uint64_t bp, bq, bpq;
     int64_t e;
     const coeff_t *Ai, *Bj;
@@ -202,11 +247,15 @@ static void dnok_mul_acc(const coeff_t* A, int64_t sa, bases_t ka, int a_bcast, 
 
     for (p = alo; p <= ahi && p + blo <= trc; p++){
 
+        const ndir_t* mpa = (map_a != NULL && p > 0) ? map_a : NULL;
+
         // Block offsets once per order (direction i of order p: block bp + i).
         Np = sshelp_ndir_order(ka, p);
         bp = oarr_block_index(ka, p, 0);
 
         for (q = blo; q <= bhi && p + q <= trc; q++){
+
+            const ndir_t* mpb = (map_b != NULL && q > 0) ? map_b : NULL;
 
             Nq  = sshelp_ndir_order(kb, q);
             bq  = oarr_block_index(kb, q, 0);
@@ -217,64 +266,153 @@ static void dnok_mul_acc(const coeff_t* A, int64_t sa, bases_t ka, int a_bcast, 
             }
 
             src = dnok_pairsrc_init(k, p, q, dhl);
-            dnok_tuple_reset(ui, p);
 
-            for (i = 0; i < Np; i++){
+            if (mpa == NULL && mpb == NULL){
 
-                if (a_bcast){
+                // Fast path: dense or leading-prefix operands (no index indirection).
+                dnok_tuple_reset(ui, p);
 
-                    coeff_t a = A[(int64_t)(bp + i) * sa];
+                for (i = 0; i < Np; i++){
 
-                    if (a != 0.0){
+                    if (a_bcast){
 
-                        dnok_tuple_reset(uj, q);
+                        coeff_t a = A[(int64_t)(bp + i) * sa];
 
-                        for (j = 0; j < Nq; j++){
+                        if (a != 0.0){
 
-                            Bj = B + (int64_t)(bq + j) * sb;
-                            Rd = R + (int64_t)(bpq + dnok_pair_idx(&src, i, ui, j, uj)) * sr;
+                            dnok_tuple_reset(uj, q);
 
-                            for (e = 0; e < n; e++){
-                                Rd[e] += a * Bj[e];
+                            for (j = 0; j < Nq; j++){
+
+                                Bj = B + (int64_t)(bq + j) * sb;
+                                Rd = R + (int64_t)(bpq + dnok_pair_idx(&src, i, ui, j, uj)) * sr;
+
+                                for (e = 0; e < n; e++){
+                                    Rd[e] += a * Bj[e];
+                                }
+
+                                if (src.fallback){
+                                    sshelp_next_dir(uj, q, k);
+                                }
+
                             }
 
-                            if (src.fallback){
-                                sshelp_next_dir(uj, q, k);
+                        }
+
+                    } else {
+
+                        Ai = A + (int64_t)(bp + i) * sa;
+
+                        if ((anz != NULL) ? anz[bp + i] : !dnok_all_zero(Ai, (uint64_t)n)){
+
+                            dnok_tuple_reset(uj, q);
+
+                            for (j = 0; j < Nq; j++){
+
+                                Bj = B + (int64_t)(bq + j) * sb;
+                                Rd = R + (int64_t)(bpq + dnok_pair_idx(&src, i, ui, j, uj)) * sr;
+
+                                for (e = 0; e < n; e++){
+                                    Rd[e] += Ai[e] * Bj[e];
+                                }
+
+                                if (src.fallback){
+                                    sshelp_next_dir(uj, q, k);
+                                }
+
                             }
 
                         }
 
                     }
 
-                } else {
-
-                    Ai = A + (int64_t)(bp + i) * sa;
-
-                    if ((anz != NULL) ? anz[bp + i] : !dnok_all_zero(Ai, (uint64_t)n)){
-
-                        dnok_tuple_reset(uj, q);
-
-                        for (j = 0; j < Nq; j++){
-
-                            Bj = B + (int64_t)(bq + j) * sb;
-                            Rd = R + (int64_t)(bpq + dnok_pair_idx(&src, i, ui, j, uj)) * sr;
-
-                            for (e = 0; e < n; e++){
-                                Rd[e] += Ai[e] * Bj[e];
-                            }
-
-                            if (src.fallback){
-                                sshelp_next_dir(uj, q, k);
-                            }
-
-                        }
-
+                    if (src.fallback){
+                        sshelp_next_dir(ui, p, k);
                     }
 
                 }
 
-                if (src.fallback){
-                    sshelp_next_dir(ui, p, k);
+            } else {
+
+                // Remapped path: read local blocks (bp + i, bq + j), map to union indices (ui, uj).
+                for (i = 0; i < Np; i++){
+
+                    ui_idx = (mpa != NULL) ? mpa[bp + i] : i;
+
+                    if (a_bcast){
+
+                        coeff_t a = A[(int64_t)(bp + i) * sa];
+
+                        if (a != 0.0){
+
+                            if (src.fallback && p > 0){
+                                sshelp_unrank(ui_idx, p, ui);
+                            }
+
+                            dnok_tuple_reset(uj, q);
+
+                            for (j = 0; j < Nq; j++){
+
+                                uj_idx = (mpb != NULL) ? mpb[bq + j] : j;
+
+                                if (src.fallback && q > 0 && mpb != NULL){
+                                    sshelp_unrank(uj_idx, q, uj);
+                                }
+
+                                Bj = B + (int64_t)(bq + j) * sb;
+                                Rd = R + (int64_t)(bpq + dnok_pair_idx(&src, ui_idx, ui, uj_idx, uj))
+                                         * sr;
+
+                                for (e = 0; e < n; e++){
+                                    Rd[e] += a * Bj[e];
+                                }
+
+                                if (src.fallback && mpb == NULL){
+                                    sshelp_next_dir(uj, q, k);
+                                }
+
+                            }
+
+                        }
+
+                    } else {
+
+                        Ai = A + (int64_t)(bp + i) * sa;
+
+                        if ((anz != NULL) ? anz[bp + i] : !dnok_all_zero(Ai, (uint64_t)n)){
+
+                            if (src.fallback && p > 0){
+                                sshelp_unrank(ui_idx, p, ui);
+                            }
+
+                            dnok_tuple_reset(uj, q);
+
+                            for (j = 0; j < Nq; j++){
+
+                                uj_idx = (mpb != NULL) ? mpb[bq + j] : j;
+
+                                if (src.fallback && q > 0 && mpb != NULL){
+                                    sshelp_unrank(uj_idx, q, uj);
+                                }
+
+                                Bj = B + (int64_t)(bq + j) * sb;
+                                Rd = R + (int64_t)(bpq + dnok_pair_idx(&src, ui_idx, ui, uj_idx, uj))
+                                         * sr;
+
+                                for (e = 0; e < n; e++){
+                                    Rd[e] += Ai[e] * Bj[e];
+                                }
+
+                                if (src.fallback && mpb == NULL){
+                                    sshelp_next_dir(uj, q, k);
+                                }
+
+                            }
+
+                        }
+
+                    }
+
                 }
 
             }
@@ -290,11 +428,23 @@ static void dnok_mul_acc(const coeff_t* A, int64_t sa, bases_t ka, int a_bcast, 
 
 
 // *******************************************************************************************************
-// The whole-block zero predicate of dnok_mul_acc(): nz[b] = 1 when block b of X (stride sx, n
-// elements) holds a nonzero, for the blocks b0 <= b < b1; nz[b] = 0 below b0. One scan per block,
-// stopping at the first nonzero.
-static void dnok_block_nz(const coeff_t* X, int64_t sx, uint64_t n, uint64_t b0, uint64_t b1,
-                          uint8_t* nz){
+static void dnok_mul_acc(const coeff_t* A, int64_t sa, bases_t ka, int a_bcast, ord_t alo, ord_t ahi,
+                         const coeff_t* B, int64_t sb, bases_t kb, ord_t blo, ord_t bhi, coeff_t* R,
+                         int64_t sr, bases_t k, ord_t trc, int64_t n, const uint8_t* anz, dhelpl_t dhl){
+
+    oti_basis_map_t ma = {OTI_META_DENSE, ka, ahi, NULL};
+    oti_basis_map_t mb = {OTI_META_DENSE, kb, bhi, NULL};
+
+    oti_soa_mul_acc(A, sa, &ma, a_bcast, alo, ahi, B, sb, &mb, blo, bhi, R, sr, k, trc, n, anz, dhl);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+void oti_soa_block_nz(const coeff_t* X, int64_t sx, uint64_t n, uint64_t b0, uint64_t b1,
+                      uint8_t* nz){
+    DN_ASSERT_NN(X); DN_ASSERT_NN(nz);
 
     uint64_t b;
 
@@ -305,6 +455,16 @@ static void dnok_block_nz(const coeff_t* X, int64_t sx, uint64_t n, uint64_t b0,
     for (b = b0; b < b1; b++){
         nz[b] = (uint8_t)!dnok_all_zero(X + (int64_t)b * sx, n);
     }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void dnok_block_nz(const coeff_t* X, int64_t sx, uint64_t n, uint64_t b0, uint64_t b1,
+                          uint8_t* nz){
+
+    oti_soa_block_nz(X, sx, n, b0, b1, nz);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -452,6 +612,7 @@ static void dnok_mul_acc_all(const coeff_t* A, bases_t ka, int a_bcast, ord_t al
 void oarr_kernel_mul_acc(const coeff_t* A, ord_t alo, ord_t ahi, const coeff_t* B, ord_t blo,
                          ord_t bhi, bases_t k, ord_t trc, uint64_t m, uint64_t e0, uint64_t e1,
                          coeff_t* R, dhelpl_t dhl){
+    DN_ASSERT_NN(A); DN_ASSERT_NN(B); DN_ASSERT_NN(R);
 
     if (e1 <= e0){
         return;
@@ -467,8 +628,8 @@ void oarr_kernel_mul_acc(const coeff_t* A, ord_t alo, ord_t ahi, const coeff_t* 
 // *******************************************************************************************************
 // Size checks of a matrix block product: every dimension handed to oti_dgemm as an int, including the
 // column count ncols * N_q(kb) of each order of B in [blo, bhi].
-static int dnok_matmul_fits(bases_t kb, ord_t blo, ord_t bhi, uint64_t nrows, uint64_t ninner,
-                            uint64_t ncols){
+int oti_soa_matmul_fits(bases_t kb, ord_t blo, ord_t bhi, uint64_t nrows, uint64_t ninner,
+                        uint64_t ncols){
 
     ord_t q;
 
@@ -502,18 +663,33 @@ static int dnok_matmul_fits(bases_t kb, ord_t blo, ord_t bhi, uint64_t nrows, ui
 
 
 // *******************************************************************************************************
-// Matrix block product with per-operand nact (see dnok_mul_acc()): A over ka bases, B over kb bases,
-// R over (k, trc), each with its block stride (sa, sb, sr). Blocks of A are column-major nrows x
-// ninner, of B ninner x ncols, of R nrows x ncols. `work` holds nrows * ncols * max_q N_q(kb) reals.
-// Returns DN_OK, DN_ERR_SIZE (LAPACK integers) or DN_ERR_ARGUMENT (strides, see below).
-static int dnok_matmul_acc(const coeff_t* A, int64_t sa, bases_t ka, ord_t alo, ord_t ahi,
-                           const coeff_t* B, int64_t sb, bases_t kb, ord_t blo, ord_t bhi, bases_t k,
-                           ord_t trc, uint64_t nrows, uint64_t ninner, uint64_t ncols, coeff_t alpha,
-                           coeff_t* R, int64_t sr, coeff_t* work, dhelpl_t dhl){
+static int dnok_matmul_fits(bases_t kb, ord_t blo, ord_t bhi, uint64_t nrows, uint64_t ninner,
+                            uint64_t ncols){
 
+    return oti_soa_matmul_fits(kb, blo, bhi, nrows, ninner, ncols);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Unified matrix block product with runtime active-set maps (include/oti/dense/soa/kernels.h).
+int oti_soa_matmul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, ord_t alo, ord_t ahi,
+                       const coeff_t* B, int64_t sb, const oti_basis_map_t* mb, ord_t blo, ord_t bhi,
+                       bases_t k, ord_t trc, uint64_t nrows, uint64_t ninner, uint64_t ncols,
+                       coeff_t alpha, coeff_t* R, int64_t sr, coeff_t* work, dhelpl_t dhl){
+    DN_ASSERT_NN(A);
+    DN_ASSERT_NN(ma);
+    DN_ASSERT_NN(B);
+    DN_ASSERT_NN(mb);
+    DN_ASSERT_NN(R);
+
+    bases_t ka = ma->nbases, kb = mb->nbases;
+    const ndir_t* map_a = (ma->kind == OTI_META_BASES) ? ma->map : NULL;
+    const ndir_t* map_b = (mb->kind == OTI_META_BASES) ? mb->map : NULL;
     ord_t p, q;
-    ndir_t i, j, Np, Nq;
-    uint64_t e, ma = nrows * ninner, mr = nrows * ncols, bp, bpq;
+    ndir_t i, j, ui_idx, uj_idx, Np, Nq;
+    uint64_t e, ma_sz = nrows * ninner, mr = nrows * ncols, bp, bq, bpq;
     const coeff_t *Ai, *Bq;
     coeff_t *Rd, *Wj;
     dnok_pairsrc_t src;
@@ -524,7 +700,7 @@ static int dnok_matmul_acc(const coeff_t* A, int64_t sa, bases_t ka, ord_t alo, 
         return DN_OK;
     }
 
-    status = dnok_matmul_fits(kb, blo, bhi, nrows, ninner, ncols);
+    status = oti_soa_matmul_fits(kb, blo, bhi, nrows, ninner, ncols);
 
     if (status != DN_OK){
         return status;
@@ -533,7 +709,7 @@ static int dnok_matmul_acc(const coeff_t* A, int64_t sa, bases_t ka, ord_t alo, 
     // The order-q blocks of B are read, and those of R written, as one F matrix of ncols * N_q
     // columns: their block strides must be the matrix sizes; A's blocks are column-major nrows x
     // ninner matrices at any stride from that size.
-    if (sa < (int64_t)ma || sb != (int64_t)(ninner * ncols) || sr != (int64_t)mr){
+    if (sa < (int64_t)ma_sz || sb != (int64_t)(ninner * ncols) || sr != (int64_t)mr){
         return DN_ERR_ARGUMENT;
     }
 
@@ -544,16 +720,21 @@ static int dnok_matmul_acc(const coeff_t* A, int64_t sa, bases_t ka, ord_t alo, 
 
     for (p = alo; p <= ahi && p + blo <= trc; p++){
 
+        const ndir_t* mpa = (map_a != NULL && p > 0) ? map_a : NULL;
+
         Np = sshelp_ndir_order(ka, p);
         bp = oarr_block_index(ka, p, 0);
 
         for (q = blo; q <= bhi && p + q <= trc; q++){
 
+            const ndir_t* mpb = (map_b != NULL && q > 0) ? map_b : NULL;
+
             Nq  = sshelp_ndir_order(kb, q);
-            Bq  = B + (int64_t)oarr_block_index(kb, q, 0) * sb;
+            bq  = oarr_block_index(kb, q, 0);
+            Bq  = B + (int64_t)bq * sb;
             bpq = oarr_block_index(k, (ord_t)(p + q), 0);
 
-            if (Np == 0 || Nq == 0){
+            if (Nq == 0 || Np == 0){
                 continue;
             }
 
@@ -564,9 +745,9 @@ static int dnok_matmul_acc(const coeff_t* A, int64_t sa, bases_t ka, ord_t alo, 
 
                 Ai = A + (int64_t)(bp + i) * sa;
 
-                if (dnok_all_zero(Ai, ma)){
+                if (dnok_all_zero(Ai, ma_sz)){
 
-                    if (src.fallback){
+                    if (src.fallback && mpa == NULL){
                         sshelp_next_dir(ui, p, k);
                     }
 
@@ -574,32 +755,67 @@ static int dnok_matmul_acc(const coeff_t* A, int64_t sa, bases_t ka, ord_t alo, 
 
                 }
 
-                if (p == 0 || q == 0){
+                ui_idx = (mpa != NULL) ? mpa[bp + i] : i;
 
-                    // Identity product index: the order-q blocks of B (or the one block) land on
-                    // contiguous result blocks (a prefix of the order), so dgemm writes into R.
-                    Rd = R + (int64_t)(bpq + ((p == 0) ? 0 : i)) * sr;
+                if (p == 0 && mpb == NULL){
+
+                    // Identity product index and contiguous B blocks in R: direct dgemm.
+                    Rd = R + (int64_t)bpq * sr;
                     oti_dgemm('N', 'N', (int)nrows, (int)(ncols * Nq), (int)ninner, alpha, Ai,
                               (int)nrows, Bq, (int)ninner, 1.0, Rd, (int)nrows);
 
-                } else {
+                } else if (p == 0){
 
-                    // A_i x [B_1 ... B_Nq] into scratch, then scatter-add each block.
+                    // B is a non-prefix subset of U: multiply into scratch and scatter per block.
                     oti_dgemm('N', 'N', (int)nrows, (int)(ncols * Nq), (int)ninner, alpha, Ai,
                               (int)nrows, Bq, (int)ninner, 0.0, work, (int)nrows);
-
-                    dnok_tuple_reset(uj, q);
 
                     for (j = 0; j < Nq; j++){
 
                         Wj = work + j * mr;
-                        Rd = R + (int64_t)(bpq + dnok_pair_idx(&src, i, ui, j, uj)) * sr;
+                        Rd = R + (int64_t)(bpq + mpb[bq + j]) * sr;
 
                         for (e = 0; e < mr; e++){
                             Rd[e] += Wj[e];
                         }
 
-                        if (src.fallback){
+                    }
+
+                } else if (q == 0){
+
+                    // Single real block of B: direct dgemm into union block ui_idx of order p.
+                    Rd = R + (int64_t)(bpq + ui_idx) * sr;
+                    oti_dgemm('N', 'N', (int)nrows, (int)ncols, (int)ninner, alpha, Ai,
+                              (int)nrows, Bq, (int)ninner, 1.0, Rd, (int)nrows);
+
+                } else {
+
+                    // A_i x [B_0 ... B_{Nq-1}] into scratch, then scatter-add each block.
+                    oti_dgemm('N', 'N', (int)nrows, (int)(ncols * Nq), (int)ninner, alpha, Ai,
+                              (int)nrows, Bq, (int)ninner, 0.0, work, (int)nrows);
+
+                    if (src.fallback && mpa != NULL){
+                        sshelp_unrank(ui_idx, p, ui);
+                    }
+
+                    dnok_tuple_reset(uj, q);
+
+                    for (j = 0; j < Nq; j++){
+
+                        uj_idx = (mpb != NULL) ? mpb[bq + j] : j;
+
+                        if (src.fallback && mpb != NULL){
+                            sshelp_unrank(uj_idx, q, uj);
+                        }
+
+                        Wj = work + j * mr;
+                        Rd = R + (int64_t)(bpq + dnok_pair_idx(&src, ui_idx, ui, uj_idx, uj)) * sr;
+
+                        for (e = 0; e < mr; e++){
+                            Rd[e] += Wj[e];
+                        }
+
+                        if (src.fallback && mpb == NULL){
                             sshelp_next_dir(uj, q, k);
                         }
 
@@ -607,7 +823,7 @@ static int dnok_matmul_acc(const coeff_t* A, int64_t sa, bases_t ka, ord_t alo, 
 
                 }
 
-                if (src.fallback){
+                if (src.fallback && mpa == NULL){
                     sshelp_next_dir(ui, p, k);
                 }
 
@@ -626,10 +842,27 @@ static int dnok_matmul_acc(const coeff_t* A, int64_t sa, bases_t ka, ord_t alo, 
 
 
 // *******************************************************************************************************
+static int dnok_matmul_acc(const coeff_t* A, int64_t sa, bases_t ka, ord_t alo, ord_t ahi,
+                           const coeff_t* B, int64_t sb, bases_t kb, ord_t blo, ord_t bhi, bases_t k,
+                           ord_t trc, uint64_t nrows, uint64_t ninner, uint64_t ncols, coeff_t alpha,
+                           coeff_t* R, int64_t sr, coeff_t* work, dhelpl_t dhl){
+
+    oti_basis_map_t ma = {OTI_META_DENSE, ka, ahi, NULL};
+    oti_basis_map_t mb = {OTI_META_DENSE, kb, bhi, NULL};
+
+    return oti_soa_matmul_acc(A, sa, &ma, alo, ahi, B, sb, &mb, blo, bhi, k, trc, nrows, ninner, ncols,
+                              alpha, R, sr, work, dhl);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 int oarr_kernel_matmul_acc(const coeff_t* A, ord_t alo, ord_t ahi, const coeff_t* B, ord_t blo,
                            ord_t bhi, bases_t k, ord_t trc, uint64_t nrows, uint64_t ninner,
                            uint64_t ncols, coeff_t alpha, coeff_t* R, coeff_t* work,
                            dhelpl_t dhl){
+    DN_ASSERT_NN(A); DN_ASSERT_NN(B); DN_ASSERT_NN(R);
 
     return dnok_matmul_acc(A, (int64_t)(nrows * ninner), k, alo, ahi, B, (int64_t)(ninner * ncols), k,
                            blo,

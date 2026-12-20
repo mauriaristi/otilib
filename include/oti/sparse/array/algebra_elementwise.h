@@ -51,12 +51,12 @@ void arrso_abs_to(arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
 @param[in]    dhl    Direction helper list object.
 ******************************************************************************************************/ 
 arrso_t arrso_sum_OO(arrso_t*   lhs, arrso_t* rhs, dhelpl_t dhl);
-arrso_t arrso_sum_RO(darr_t*    lhs, arrso_t* rhs, dhelpl_t dhl);
+arrso_t arrso_sum_RO(const ndarr_t* lhs, arrso_t* rhs, dhelpl_t dhl);
 arrso_t arrso_sum_oO(sotinum_t* lhs, arrso_t* rhs, dhelpl_t dhl);
 arrso_t arrso_sum_rO(coeff_t    lhs, arrso_t* rhs, dhelpl_t dhl);
 
 void arrso_sum_OO_to(arrso_t*   lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
-void arrso_sum_RO_to(darr_t*    lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
+void arrso_sum_RO_to(const ndarr_t* lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
 void arrso_sum_oO_to(sotinum_t* lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
 void arrso_sum_rO_to(coeff_t    lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
 
@@ -83,16 +83,16 @@ void arrso_trunc_sum_OO_to( ord_t ord, arrso_t* arr1, arrso_t* arr2, arrso_t* re
 @param[in]    dhl    Direction helper list object.
 ******************************************************************************************************/ 
 arrso_t arrso_sub_OO(arrso_t*   lhs, arrso_t*   rhs, dhelpl_t dhl);
-arrso_t arrso_sub_RO(darr_t*    lhs, arrso_t*   rhs, dhelpl_t dhl);
-arrso_t arrso_sub_OR(arrso_t*   lhs, darr_t*    rhs, dhelpl_t dhl);
+arrso_t arrso_sub_RO(const ndarr_t* lhs, arrso_t* rhs, dhelpl_t dhl);
+arrso_t arrso_sub_OR(arrso_t* lhs, const ndarr_t* rhs, dhelpl_t dhl);
 arrso_t arrso_sub_oO(sotinum_t* lhs, arrso_t*   rhs, dhelpl_t dhl);
 arrso_t arrso_sub_Oo(arrso_t*   lhs, sotinum_t* rhs, dhelpl_t dhl);
 arrso_t arrso_sub_rO(coeff_t    lhs, arrso_t*   rhs, dhelpl_t dhl);
 arrso_t arrso_sub_Or(arrso_t*   lhs, coeff_t    rhs, dhelpl_t dhl);
 
 void arrso_sub_OO_to( arrso_t*   lhs, arrso_t*   rhs, arrso_t* res, dhelpl_t dhl);
-void arrso_sub_RO_to( darr_t*    lhs, arrso_t*   rhs, arrso_t* res, dhelpl_t dhl);
-void arrso_sub_OR_to( arrso_t*   lhs, darr_t*    rhs, arrso_t* res, dhelpl_t dhl);
+void arrso_sub_RO_to(const ndarr_t* lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
+void arrso_sub_OR_to(arrso_t* lhs, const ndarr_t* rhs, arrso_t* res, dhelpl_t dhl);
 void arrso_sub_oO_to( sotinum_t* lhs, arrso_t*   rhs, arrso_t* res, dhelpl_t dhl);
 void arrso_sub_Oo_to( arrso_t*   lhs, sotinum_t* rhs, arrso_t* res, dhelpl_t dhl);
 void arrso_sub_rO_to( coeff_t    lhs, arrso_t*   rhs, arrso_t* res, dhelpl_t dhl);
@@ -118,12 +118,12 @@ void arrso_trunc_sub_OO_to( ord_t ord, arrso_t* arr1, arrso_t* arr2, arrso_t* re
 @param[in]    dhl    Direction helper list object.
 ******************************************************************************************************/ 
 arrso_t arrso_mul_OO(arrso_t*   lhs, arrso_t* rhs, dhelpl_t dhl);
-arrso_t arrso_mul_RO(darr_t*    lhs, arrso_t* rhs, dhelpl_t dhl);
+arrso_t arrso_mul_RO(const ndarr_t* lhs, arrso_t* rhs, dhelpl_t dhl);
 arrso_t arrso_mul_oO(sotinum_t* lhs, arrso_t* rhs, dhelpl_t dhl);
 arrso_t arrso_mul_rO(coeff_t    lhs, arrso_t* rhs, dhelpl_t dhl);
 
 void arrso_mul_OO_to(arrso_t*   lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
-void arrso_mul_RO_to(darr_t*    lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
+void arrso_mul_RO_to(const ndarr_t* lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
 void arrso_mul_oO_to(sotinum_t* lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
 void arrso_mul_rO_to(coeff_t    lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
 
@@ -152,16 +152,16 @@ operations are supported:
 @param[in]    dhl    Direction helper list object.
 ******************************************************************************************************/ 
 arrso_t arrso_div_OO(arrso_t*   lhs, arrso_t*   rhs, dhelpl_t dhl);
-arrso_t arrso_div_OR(arrso_t*   lhs, darr_t*    rhs, dhelpl_t dhl);
-arrso_t arrso_div_RO(darr_t*    lhs, arrso_t*   rhs, dhelpl_t dhl);
+arrso_t arrso_div_OR(arrso_t* lhs, const ndarr_t* rhs, dhelpl_t dhl);
+arrso_t arrso_div_RO(const ndarr_t* lhs, arrso_t* rhs, dhelpl_t dhl);
 arrso_t arrso_div_oO(sotinum_t* lhs, arrso_t*   rhs, dhelpl_t dhl);
 arrso_t arrso_div_Oo(arrso_t*   lhs, sotinum_t* rhs, dhelpl_t dhl);
 arrso_t arrso_div_rO(coeff_t    lhs, arrso_t*   rhs, dhelpl_t dhl);
 arrso_t arrso_div_Or(arrso_t*   lhs, coeff_t    rhs, dhelpl_t dhl);
 
 void arrso_div_OO_to(arrso_t*   lhs, arrso_t*   rhs, arrso_t* res, dhelpl_t dhl);
-void arrso_div_RO_to(darr_t*    lhs, arrso_t*   rhs, arrso_t* res, dhelpl_t dhl);
-void arrso_div_OR_to(arrso_t*   lhs, darr_t*    rhs, arrso_t* res, dhelpl_t dhl);
+void arrso_div_RO_to(const ndarr_t* lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
+void arrso_div_OR_to(arrso_t* lhs, const ndarr_t* rhs, arrso_t* res, dhelpl_t dhl);
 void arrso_div_oO_to(sotinum_t* lhs, arrso_t*   rhs, arrso_t* res, dhelpl_t dhl);
 void arrso_div_Oo_to(arrso_t*   lhs, sotinum_t* rhs, arrso_t* res, dhelpl_t dhl);
 void arrso_div_rO_to(coeff_t    lhs, arrso_t*   rhs, arrso_t* res, dhelpl_t dhl);

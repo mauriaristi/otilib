@@ -913,9 +913,6 @@ def test_h9_get_all_ims_skips_directions_beyond_nbasis_in_dense_and_semisparse(a
 
 
 # ********************************************************************************************************
-@pytest.mark.xfail(strict=False, reason="contract silent: what array() of 3-D data does in real / "
-                   "sparse before the rank limit goes (C1: nesting depth; the parity suite allows the "
-                   "Gauss build until Phase 9 / U); the interim ValueError of zeros() is asserted")
 @pytest.mark.parametrize("alg", [real, sp], ids=["real", "sparse"])
 @pytest.mark.parametrize("data", ["ndarray", "nested-list"])
 def test_m4_1_array_of_a_three_dimensional_input_does_not_build_a_gauss_type(alg, data):

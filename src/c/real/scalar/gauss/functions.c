@@ -1,216 +1,63 @@
-
-// ****************************************************************************************************
-fednum_t fednum_erf(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-
-    fednum_erf_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-// ****************************************************************************************************
-fednum_t fednum_atanh(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-
-    fednum_atanh_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fednum_t fednum_asinh(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-
-    fednum_asinh_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fednum_t fednum_acosh(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-
-    fednum_acosh_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fednum_t fednum_tanh(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-
-    fednum_tanh_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fednum_t fednum_cosh(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_cosh_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fednum_t fednum_sinh(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_sinh_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-
-
-
-
-
-
-// ****************************************************************************************************
-fednum_t fednum_asin(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_asin_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fednum_t fednum_acos(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_acos_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fednum_t fednum_atan(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_atan_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-
-
-
-// ****************************************************************************************************
-fednum_t fednum_tan(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_tan_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fednum_t fednum_cos(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_cos_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fednum_t fednum_sin(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_sin_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-
-
+// Real Gauss scalar (fednum_t) math functions and integration over ndarr_t.
+
+#define RFNS_DEF_UNARY(name, expr)                                                                  \
+    fednum_t fednum_##name(fednum_t* num){                                                          \
+        fednum_t res = fednum_empty_like(num);                                                      \
+        fednum_##name##_to(num, &res);                                                              \
+        return res;                                                                                 \
+    }                                                                                               \
+    void fednum_##name##_to(fednum_t* num, fednum_t* res){                                          \
+        int64_t        nip, i, xs, rs;                                                              \
+        const coeff_t* xd;                                                                          \
+        coeff_t*       rd;                                                                          \
+        if (!rfns_same_nip(num, res) || !rfns_writable(res)){ return; }                             \
+        nip = (int64_t)fednum_nip(res);                                                             \
+        if (nip == 0){ return; }                                                                    \
+        if (nd_may_share_memory(&num->nd, &res->nd) == ND_SHARE_MAYBE){                             \
+            fednum_t tmp = fednum_createEmpty((uint64_t)nip);                                       \
+            if (fednum_data(&tmp) != NULL){                                                         \
+                fednum_##name##_to(num, &tmp);                                                      \
+                fednum_copy_to(&tmp, res);                                                          \
+            }                                                                                       \
+            fednum_free(&tmp);                                                                      \
+            return;                                                                                 \
+        }                                                                                           \
+        xd = fednum_data(num);                                                                      \
+        rd = fednum_data(res);                                                                      \
+        if (xd == NULL || rd == NULL){ return; }                                                    \
+        xs = num->nd.strides[0];                                                                    \
+        rs = res->nd.strides[0];                                                                    \
+        for (i = 0; i < nip; i++){                                                                  \
+            coeff_t x = xd[i * xs];                                                                 \
+            rd[i * rs] = (expr);                                                                    \
+        }                                                                                           \
+    }
+
+RFNS_DEF_UNARY(erf,   erf(x))
+RFNS_DEF_UNARY(atanh, atanh(x))
+RFNS_DEF_UNARY(asinh, asinh(x))
+RFNS_DEF_UNARY(acosh, acosh(x))
+RFNS_DEF_UNARY(tanh,  tanh(x))
+RFNS_DEF_UNARY(cosh,  cosh(x))
+RFNS_DEF_UNARY(sinh,  sinh(x))
+RFNS_DEF_UNARY(asin,  asin(x))
+RFNS_DEF_UNARY(acos,  acos(x))
+RFNS_DEF_UNARY(atan,  atan(x))
+RFNS_DEF_UNARY(tan,   tan(x))
+RFNS_DEF_UNARY(cos,   cos(x))
+RFNS_DEF_UNARY(sin,   sin(x))
+RFNS_DEF_UNARY(log,   log(x))
+RFNS_DEF_UNARY(exp,   exp(x))
+RFNS_DEF_UNARY(cbrt,  cbrt(x))
+RFNS_DEF_UNARY(sqrt,  sqrt(x))
+
+#undef RFNS_DEF_UNARY
 
 // ****************************************************************************************************
 fednum_t fednum_logb(fednum_t* num, double base){
 
-    fednum_t res = fednum_init();
+    fednum_t res = fednum_empty_like(num);
 
-    res = fednum_createEmpty(num->nip);
-    
     fednum_logb_to(num, base, &res);
 
     return res;
@@ -219,12 +66,55 @@ fednum_t fednum_logb(fednum_t* num, double base){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
+void fednum_logb_to(fednum_t* num, double base, fednum_t* res){
+
+    int64_t        nip, i, xs, rs;
+    const coeff_t* xd;
+    coeff_t*       rd;
+    coeff_t        lbase = log(base);
+
+    if (!rfns_same_nip(num, res) || !rfns_writable(res)){
+        return;
+    }
+
+    nip = (int64_t)fednum_nip(res);
+    if (nip == 0){
+        return;
+    }
+
+    if (nd_may_share_memory(&num->nd, &res->nd) == ND_SHARE_MAYBE){
+        fednum_t tmp = fednum_createEmpty((uint64_t)nip);
+        if (fednum_data(&tmp) != NULL){
+            fednum_logb_to(num, base, &tmp);
+            fednum_copy_to(&tmp, res);
+        }
+        fednum_free(&tmp);
+        return;
+    }
+
+    xd = fednum_data(num);
+    rd = fednum_data(res);
+    if (xd == NULL || rd == NULL){
+        return;
+    }
+
+    xs = num->nd.strides[0];
+    rs = res->nd.strides[0];
+
+    for (i = 0; i < nip; i++){
+
+        rd[i * rs] = log(xd[i * xs]) / lbase;
+
+    }
+
+}
+// ----------------------------------------------------------------------------------------------------
+
+// ****************************************************************************************************
 fednum_t fednum_log10(fednum_t* num){
 
-    fednum_t res = fednum_init();
+    fednum_t res = fednum_empty_like(num);
 
-    res = fednum_createEmpty(num->nip);
-    
     fednum_log10_to(num, &res);
 
     return res;
@@ -233,65 +123,46 @@ fednum_t fednum_log10(fednum_t* num){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-fednum_t fednum_log(fednum_t* num){
+void fednum_log10_to(fednum_t* num, fednum_t* res){
 
-    fednum_t res = fednum_init();
+    int64_t        nip, i, xs, rs;
+    const coeff_t* xd;
+    coeff_t*       rd;
+    coeff_t        lbase = log(10.0);
 
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_log_to(num, &res);
+    if (!rfns_same_nip(num, res) || !rfns_writable(res)){
+        return;
+    }
 
-    return res;
+    nip = (int64_t)fednum_nip(res);
+    if (nip == 0){
+        return;
+    }
 
-}
-// ----------------------------------------------------------------------------------------------------
+    if (nd_may_share_memory(&num->nd, &res->nd) == ND_SHARE_MAYBE){
+        fednum_t tmp = fednum_createEmpty((uint64_t)nip);
+        if (fednum_data(&tmp) != NULL){
+            fednum_log10_to(num, &tmp);
+            fednum_copy_to(&tmp, res);
+        }
+        fednum_free(&tmp);
+        return;
+    }
 
-// ****************************************************************************************************
-fednum_t fednum_exp(fednum_t* num){
+    xd = fednum_data(num);
+    rd = fednum_data(res);
+    if (xd == NULL || rd == NULL){
+        return;
+    }
 
-    fednum_t res = fednum_init();
+    xs = num->nd.strides[0];
+    rs = res->nd.strides[0];
 
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_exp_to(num, &res);
+    for (i = 0; i < nip; i++){
 
-    return res;
+        rd[i * rs] = log(xd[i * xs]) / lbase;
 
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-// ****************************************************************************************************
-fednum_t fednum_cbrt(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-
-    fednum_cbrt_to(num, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fednum_t fednum_sqrt(fednum_t* num){
-
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
-    
-    fednum_sqrt_to(num, &res);
-    
-    return res;
+    }
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -299,378 +170,11 @@ fednum_t fednum_sqrt(fednum_t* num){
 // ****************************************************************************************************
 fednum_t fednum_pow(fednum_t* num, double e){
 
-    fednum_t res = fednum_init();
-
-    res = fednum_createEmpty(num->nip);
+    fednum_t res = fednum_empty_like(num);
 
     fednum_pow_to(num, e, &res);
-    
+
     return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// ****************************************************************************************************
-void fednum_erf_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = erf( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_atanh_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = atanh( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_asinh_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = asinh( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_acosh_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = acosh( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-
-
-
-
-// ****************************************************************************************************
-void fednum_tanh_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = tanh( num->p_data[i] );
-
-    }
-
-
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-// ****************************************************************************************************
-void fednum_cosh_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = cosh( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_sinh_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = sinh( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-
-
-
-
-
-
-// ****************************************************************************************************
-void fednum_asin_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = asin( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_acos_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = acos( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_atan_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = atan( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_tan_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = tan( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_cos_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = cos( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_sin_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = sin( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-// ****************************************************************************************************
-void fednum_logb_to(fednum_t* num, double base, fednum_t* res){
-
-    uint64_t i;
-    coeff_t lbase = log(base);
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = log( num->p_data[i] )/lbase;
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_log10_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-    coeff_t lbase = log(10.0);
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = log( num->p_data[i] )/lbase;
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_log_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = log( num->p_data[i] );
-
-    } 
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_exp_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = exp( num->p_data[i] );
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
-
-
-
-
-// ****************************************************************************************************
-void fednum_cbrt_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-    coeff_t exponent = 1.0/3.0;
-    
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = pow( num->p_data[i], exponent);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fednum_sqrt_to(fednum_t* num, fednum_t* res){
-
-    uint64_t i;
-    coeff_t exponent = 1.0/2.0;
-    
-    fednum_dimCheck(num,res);
-
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = pow( num->p_data[i], exponent);
-
-    }
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -678,48 +182,51 @@ void fednum_sqrt_to(fednum_t* num, fednum_t* res){
 // ****************************************************************************************************
 void fednum_pow_to(fednum_t* num, double e, fednum_t* res){
 
-    uint64_t i;
+    int64_t        nip, i, xs, rs;
+    const coeff_t* xd;
+    coeff_t*       rd;
 
-    fednum_dimCheck(num,res);
+    if (!rfns_same_nip(num, res) || !rfns_writable(res)){
+        return;
+    }
 
-    for( i = 0; i<num->nip; i++){
-        
-        res->p_data[i] = pow( num->p_data[i], e);
+    nip = (int64_t)fednum_nip(res);
+    if (nip == 0){
+        return;
+    }
+
+    if (nd_may_share_memory(&num->nd, &res->nd) == ND_SHARE_MAYBE){
+        fednum_t tmp = fednum_createEmpty((uint64_t)nip);
+        if (fednum_data(&tmp) != NULL){
+            fednum_pow_to(num, e, &tmp);
+            fednum_copy_to(&tmp, res);
+        }
+        fednum_free(&tmp);
+        return;
+    }
+
+    xd = fednum_data(num);
+    rd = fednum_data(res);
+    if (xd == NULL || rd == NULL){
+        return;
+    }
+
+    xs = num->nd.strides[0];
+    rs = res->nd.strides[0];
+
+    for (i = 0; i < nip; i++){
+
+        rd[i * rs] = pow(xd[i * xs], e);
 
     }
 
 }
 // ----------------------------------------------------------------------------------------------------
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // ****************************************************************************************************
 coeff_t fednum_integrate_r(coeff_t num, fednum_t* w){
 
-    coeff_t  res = 0.0;
+    coeff_t res = 0.0;
 
     fednum_integrate_r_to(num, w, &res);
 
@@ -731,27 +238,48 @@ coeff_t fednum_integrate_r(coeff_t num, fednum_t* w){
 // ****************************************************************************************************
 void fednum_integrate_r_to(coeff_t num, fednum_t* w, coeff_t* res){
 
-    uint64_t i = 0;
+    int64_t        nip, i, ws;
+    const coeff_t* wd;
+    coeff_t        tmp = 0.0;
 
-    coeff_t tmp = 0.0;
+    if (res == NULL){
+        return;
+    }
 
-    // The loop for every element in num.
-    for (i = 0; i < w->nip; i++){
-        
-        tmp += w->p_data[i];
+    if (w == NULL){
+        *res = 0.0;
+        return;
+    }
+
+    nip = (int64_t)fednum_nip(w);
+    if (nip == 0){
+        *res = 0.0;
+        return;
+    }
+
+    wd = fednum_data(w);
+    if (wd == NULL){
+        *res = 0.0;
+        return;
+    }
+
+    ws = w->nd.strides[0];
+
+    for (i = 0; i < nip; i++){
+
+        tmp += wd[i * ws];
 
     }
 
-    (*res) = num * tmp;
+    *res = num * tmp;
 
 }
 // ----------------------------------------------------------------------------------------------------
 
-
 // ****************************************************************************************************
 coeff_t fednum_integrate_f(fednum_t* num, fednum_t* w){
 
-    coeff_t  res; 
+    coeff_t res = 0.0;
 
     fednum_integrate_to(num, w, &res);
 
@@ -768,11 +296,10 @@ void fednum_integrate_f_to(fednum_t* num, fednum_t* w, coeff_t* res){
 }
 // ----------------------------------------------------------------------------------------------------
 
-
 // ****************************************************************************************************
 coeff_t fednum_integrate(fednum_t* num, fednum_t* w){
 
-    coeff_t  res;
+    coeff_t res = 0.0;
 
     fednum_integrate_to(num, w, &res);
 
@@ -784,19 +311,43 @@ coeff_t fednum_integrate(fednum_t* num, fednum_t* w){
 // ****************************************************************************************************
 void fednum_integrate_to(fednum_t* num, fednum_t* w, coeff_t* res){
 
-    uint64_t i = 0;
-    coeff_t tmp = 0.0;
+    int64_t        nip, i, ns, ws;
+    const coeff_t* nd;
+    const coeff_t* wd;
+    coeff_t        tmp = 0.0;
 
-    // Check dimensions.
-    fednum_dimCheck( num, w);
+    if (res == NULL){
+        return;
+    }
 
-    // The loop for every element in num.
-    for (i = 0; i < num->nip; i++){
-        
-        tmp += w->p_data[i] * num->p_data[i];
+    if (!rfns_same_nip(num, w)){
+        *res = NAN;
+        return;
+    }
+
+    nip = (int64_t)fednum_nip(num);
+    if (nip == 0){
+        *res = 0.0;
+        return;
+    }
+
+    nd = fednum_data(num);
+    wd = fednum_data(w);
+    if (nd == NULL || wd == NULL){
+        *res = 0.0;
+        return;
+    }
+
+    ns = num->nd.strides[0];
+    ws = w->nd.strides[0];
+
+    for (i = 0; i < nip; i++){
+
+        tmp += wd[i * ws] * nd[i * ns];
 
     }
 
-    (*res) = tmp;
+    *res = tmp;
+
 }
 // ----------------------------------------------------------------------------------------------------

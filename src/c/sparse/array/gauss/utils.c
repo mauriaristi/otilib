@@ -168,9 +168,11 @@ inline void fearrso_dimCheck_OF_samesize(arrso_t* arr1,fearrso_t* arr2, fesoti_t
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void fearrso_dimCheck_RF_samesize(darr_t* arr1, fearrso_t* arr2, fesoti_t* res){
+inline void fearrso_dimCheck_RF_samesize(const ndarr_t* arr1, fearrso_t* arr2, fesoti_t* res){
 
-    if( arr1->size != arr2->size || arr2->nip != res->nip ){
+    arrso_nd_check_real(arr1, "fearrso_dimCheck_RF_samesize");
+
+    if( arrso_nd_size(arr1) != arr2->size || arr2->nip != res->nip ){
         printf("ERROR: Wrong dimensions in elementwise operation between fearrso and real arrays.\n");
         exit(OTI_BadDim);
     }
@@ -244,10 +246,17 @@ inline void fearrso_dimCheck_OF_elementwise(arrso_t* arr1,fearrso_t* arr2, fearr
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void fearrso_dimCheck_RF_elementwise(darr_t* arr1, fearrso_t* arr2, fearrso_t* res){
+inline void fearrso_dimCheck_RF_elementwise(const ndarr_t* arr1, fearrso_t* arr2, fearrso_t* res){
 
-    if( arr1->size != arr2->size || arr1->ncols != arr2->ncols || arr1->nrows != arr2->nrows ||
-        arr1->size !=  res->size || arr1->ncols !=  res->ncols || arr1->nrows !=  res->nrows ||
+    uint64_t nrows, ncols, size;
+
+    arrso_nd_check_real(arr1, "fearrso_dimCheck_RF_elementwise");
+    nrows = arrso_nd_nrows(arr1);
+    ncols = arrso_nd_ncols(arr1);
+    size  = nrows * ncols;
+
+    if( size != arr2->size || ncols != arr2->ncols || nrows != arr2->nrows ||
+        size !=  res->size || ncols !=  res->ncols || nrows !=  res->nrows ||
         arr2->nip != res->nip                         ){
         printf("ERROR: Wrong dimensions in elementwise operation between fearrso and real arrays.\n");
         exit(OTI_BadDim);
@@ -310,13 +319,19 @@ inline void fearrso_dimCheck_OF_matmul( arrso_t* arr1, fearrso_t* arr2, fearrso_
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void fearrso_dimCheck_RF_matmul( darr_t* arr1, fearrso_t* arr2, fearrso_t* res){
+inline void fearrso_dimCheck_RF_matmul(const ndarr_t* arr1, fearrso_t* arr2, fearrso_t* res){
 
-    if( arr1->ncols != arr2->nrows ||
-        arr1->nrows !=  res->nrows || 
+    uint64_t nrows, ncols;
+
+    arrso_nd_check_real(arr1, "fearrso_dimCheck_RF_matmul");
+    nrows = arrso_nd_nrows(arr1);
+    ncols = arrso_nd_ncols(arr1);
+
+    if( ncols != arr2->nrows ||
+        nrows !=  res->nrows || 
         arr2->ncols !=  res->ncols ||
         arr2->nip !=  res->nip      ){
-        printf("ERROR: Wrong dimensions in matmul-like operation between darr and fearrso arrays.\n");
+        printf("ERROR: Wrong dimensions in matmul-like operation between ndarr and fearrso arrays.\n");
         exit(OTI_BadDim);
      }
 
@@ -341,13 +356,19 @@ inline void fearrso_dimCheck_FO_matmul( fearrso_t* arr1, arrso_t* arr2, fearrso_
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void fearrso_dimCheck_FR_matmul( fearrso_t* arr1, darr_t* arr2, fearrso_t* res){
+inline void fearrso_dimCheck_FR_matmul(fearrso_t* arr1, const ndarr_t* arr2, fearrso_t* res){
 
-    if( arr1->ncols != arr2->nrows ||
+    uint64_t nrows, ncols;
+
+    arrso_nd_check_real(arr2, "fearrso_dimCheck_FR_matmul");
+    nrows = arrso_nd_nrows(arr2);
+    ncols = arrso_nd_ncols(arr2);
+
+    if( arr1->ncols != nrows ||
         arr1->nrows !=  res->nrows || 
-        arr2->ncols !=  res->ncols ||
+        ncols !=  res->ncols ||
         arr1->nip !=  res->nip     ){
-        printf("ERROR: Wrong dimensions in matmul-like operation between fearrso and darr arrays.\n");
+        printf("ERROR: Wrong dimensions in matmul-like operation between fearrso and ndarr arrays.\n");
         exit(OTI_BadDim);
      }
 

@@ -205,7 +205,30 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
     `OTI_ERR_LAYOUT`.
   - Rule C2 applied in `pyoti.dense` and `pyoti.semisparse` (`array(x)` alone never constructs a
     Gauss array; 3-D `array(x, nip=K)` takes integration points on axis 0 and raises `ValueError` on
-    mismatch). `pyoti.real` and `pyoti.sparse` Rule C2 remain deferred to Phase 9.
+    mismatch).
+- **Phase 9 — sparse C interop and real Gauss migration onto `ndarr_t`:**
+  - Sparse C real-array interop (`arrso_*_{RO,OR}`, `fearrso_*_{RF,FR}`, `fearrso_set_R`, and
+    `dimCheck_*`) takes `const ndarr_t*` directly with arbitrary element strides (0/1/2-D,
+    C/F/transposed/negative/zero strides) and removes `._sync()` copies from `dmat` operands;
+    implemented `fearrso_set_R` with overlap snapshotting and `NULL`/shape guards.
+  - Added C99-safe static asserts on `sotinum_t` (`sizeof(sotinum_t) % sizeof(coeff_t) == 0`,
+    `offsetof(sotinum_t, re) == 0`), aliased `OTI_LINALG_ERR_*` onto `OTI_ERR_*`, and added
+    `arrso_real_view(const arrso_t*, ndarr_t*)` (read-only temporary strided view).
+  - `matso.real` is now a read-only zero-copy strided NumPy view over `sotinum_t.re`, pinned via
+    `_MatsoExport` (`matso._real_exports` blocks `matso.__init__` re-initialization with
+    `BufferError` while any `.real` view is live).
+  - `matso.__init__`, `pyoti.sparse.array`, and `pyoti.real.array` accept PEP 3118 buffers and
+    DLPack objects via `nd_from_object` (with DLPack `null_shape` and `null_data + byte_offset`
+    guards), and enforce Rule C2 across `pyoti.real` and `pyoti.sparse` (3-D without `nip=` raises
+    `ValueError`, 3-D with `nip=` uses axis 0 as integration points).
+  - Migrated `fednum_t` (`(nip,)`) and `fedarr_t` (`(nip, nrows, ncols)` F-order, points fastest)
+    onto `ndarr_t` with inline accessors, alias-safe and `ND_WRITEABLE`-checked `*_to` kernels,
+    `int64_t` stride arithmetic, per-point `nd_det`/`nd_inv` (all `n >= 0`, incl. `n >= 4`),
+    `elemd_allocate` re-allocation leak fix, and `dnumfe`/`dmatfe` `nd_move`/`nd_view_retain`
+    ownership (`real_numpy` keeps shape `(nrows, ncols, nip)`).
+  - Minimal 2.0.0 NumPy protocol extended to `pyoti.real.dmat` and `dmatfe` (`__array_ufunc__ =
+    None`, `+ - * / @` with real numeric `np.ndarray`); `matsofe` re-enabled `dmat` binary ops on
+    `ndarr_t`.
   - Minimal 2.0.0 NumPy protocol across `pyoti.dense`, `pyoti.semisparse`, and `pyoti.sparse`:
     `__array_ufunc__ = None` and binary `+ - * / @` between real numeric `np.ndarray`
     (`floating`, `integer`, `bool_`) and OTI scalars/arrays/Gauss/CSR objects (returning

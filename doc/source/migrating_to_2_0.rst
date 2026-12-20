@@ -213,11 +213,12 @@ Broadcasting follows NumPy in ``pyoti.dense`` (``omat`` and ``arro``) and ``pyot
 (``oarrss`` and ``arrss``); ``pyoti.sparse`` only broadcasts between equal shapes, scalars and
 single-element arrays, and raises ``ValueError`` for anything else.
 
-``array(x)`` in ``pyoti.dense`` and ``pyoti.semisparse`` never creates a Gauss array unless
-``nip=`` is passed explicitly (Rule C2); a 3-D ``array(x, nip=K)`` takes integration points on axis 0
-``(nip, nrows, ncols)`` and raises ``ValueError`` when ``K != x.shape[0]``. Real numeric NumPy
-arrays (``floating``, ``integer``, ``bool_``) interoperate with ``pyoti.dense``,
-``pyoti.semisparse`` and ``pyoti.sparse`` via ``+ - * / @`` (``__array_ufunc__ = None``).
+``array(x)`` in ``pyoti.dense``, ``pyoti.semisparse``, ``pyoti.real`` and ``pyoti.sparse`` never
+creates a Gauss array unless ``nip=`` is passed explicitly (Rule C2); a 3-D ``array(x, nip=K)``
+takes integration points on axis 0 ``(nip, nrows, ncols)`` and raises ``ValueError`` when
+``K != x.shape[0]``. Real numeric NumPy arrays (``floating``, ``integer``, ``bool_``) interoperate
+with ``pyoti.dense``, ``pyoti.semisparse``, ``pyoti.sparse`` and ``pyoti.real`` (``dmat``,
+``dmatfe``) via ``+ - * / @`` (``__array_ufunc__ = None``).
 
 9. Saved files
 ~~~~~~~~~~~~~~

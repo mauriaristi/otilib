@@ -1,5 +1,47 @@
 #-----------------------------------------------------------------------------------------------------
 # *****************************************************************************************************
+cdef inline bint _is_real_ndarray(object obj):
+  """
+  PURPOSE:      Return True for a real numeric numpy.ndarray (floating, integer or bool).
+  """
+  #***************************************************************************************************
+
+  cdef object dt
+
+  if not isinstance(obj, np.ndarray):
+
+    return False
+
+  # end if
+
+  dt = (<np.ndarray>obj).dtype
+
+  return (np.issubdtype(dt, np.floating)
+          or np.issubdtype(dt, np.integer)
+          or np.issubdtype(dt, np.bool_))
+
+#-----------------------------------------------------------------------------------------------------
+
+# *****************************************************************************************************
+cdef dmat _dmat_from_real_ndarray(object arr):
+  """
+  PURPOSE:      Convert a real numeric numpy.ndarray (ndim <= 2) to a dmat, or raise ValueError.
+  """
+  #***************************************************************************************************
+
+  cdef np.ndarray a = <np.ndarray>arr
+
+  if a.ndim > 2:
+
+    raise ValueError(_ndmsg("rank_limit", "pyoti.real", 2))
+
+  # end if
+
+  return array(a)
+
+#-----------------------------------------------------------------------------------------------------
+
+# *****************************************************************************************************
 cdef int _dmat_range_item(nd_index_t* item, int64_t start, int64_t stop, int64_t step) except -1:
   """
   PURPOSE:      A normalized (slice.indices) start / stop / step triple as a ndarray index item.
@@ -1029,6 +1071,12 @@ cdef class dmat:
     cdef dmat lhs,rhs
     cdef uint8_t kind = 0
 
+    if _is_real_ndarray(self):
+      self = _dmat_from_real_ndarray(self)
+    elif _is_real_ndarray(other):
+      other = _dmat_from_real_ndarray(other)
+    # end if
+
     tlhs = type(self)
     trhs = type(other)
 
@@ -1099,6 +1147,12 @@ cdef class dmat:
     cdef dmat lhs,rhs
     cdef uint8_t kind = 0
 
+    if _is_real_ndarray(self):
+      self = _dmat_from_real_ndarray(self)
+    elif _is_real_ndarray(other):
+      other = _dmat_from_real_ndarray(other)
+    # end if
+
     tlhs = type(self)
     trhs = type(other)
 
@@ -1168,6 +1222,12 @@ cdef class dmat:
     cdef darr_t res
     cdef dmat lhs,rhs
     cdef uint8_t kind = 0
+
+    if _is_real_ndarray(self):
+      self = _dmat_from_real_ndarray(self)
+    elif _is_real_ndarray(other):
+      other = _dmat_from_real_ndarray(other)
+    # end if
 
     tlhs = type(self)
     trhs = type(other)
@@ -1240,6 +1300,12 @@ cdef class dmat:
     cdef dmat lhs,rhs
     cdef uint8_t kind = 0
 
+    if _is_real_ndarray(self):
+      self = _dmat_from_real_ndarray(self)
+    elif _is_real_ndarray(other):
+      other = _dmat_from_real_ndarray(other)
+    # end if
+
     tlhs = type(self)
     trhs = type(other)
 
@@ -1293,6 +1359,12 @@ cdef class dmat:
     PURPOSE: Matrix multiplication overload (self @ other); the shape rules of dot (11.3).
     """
     #*************************************************************************************************
+
+    if _is_real_ndarray(self):
+      self = _dmat_from_real_ndarray(self)
+    elif _is_real_ndarray(other):
+      other = _dmat_from_real_ndarray(other)
+    # end if
 
     if type(self) is dmat and type(other) is dmat:
 

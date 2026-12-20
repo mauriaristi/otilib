@@ -10,8 +10,22 @@ cdef class dmatfe:
   
   #                                --->      Look in dense.pxd    <---
 
+  # Tell NumPy to defer binary ops to dmatfe's reflected methods (matching dmat/matso/matsofe).
+  __array_ufunc__ = None
+
   #---------------------------------------------------------------------------------------------------  
 
+
+  #***************************************************************************************************
+  def __cinit__(self, *args, **kwargs):
+    """
+    PURPOSE:      Allocation hook: the descriptor starts empty.
+    """
+    #*************************************************************************************************
+
+    fedarr_init_empty(&self.arr)
+
+  #---------------------------------------------------------------------------------------------------
 
   #***************************************************************************************************
   
@@ -27,6 +41,8 @@ cdef class dmatfe:
     
     cdef uint64_t i,j
     cdef ord_t ordi
+
+    fedarr_free(&self.arr)
 
     #
     if (isinstance(shape, tuple)):
@@ -86,7 +102,7 @@ cdef class dmatfe:
     """
     #*************************************************************************************************
 
-    return self.arr.nip
+    return fedarr_nip(&self.arr)
 
   #---------------------------------------------------------------------------------------------------
 
@@ -98,7 +114,7 @@ cdef class dmatfe:
     """
     #*************************************************************************************************
 
-    return (self.arr.nrows,self.arr.ncols)
+    return (fedarr_nrows(&self.arr), fedarr_ncols(&self.arr))
 
   #---------------------------------------------------------------------------------------------------
 
@@ -126,13 +142,16 @@ cdef class dmatfe:
 
     cdef np.ndarray[coeff_t, ndim=3] tmp
     cdef uint64_t i, j, k
+    cdef uint64_t nrows = fedarr_nrows(&self.arr)
+    cdef uint64_t ncols = fedarr_ncols(&self.arr)
+    cdef uint64_t nip = fedarr_nip(&self.arr)
     cdef coeff_t soti_tmp
 
-    tmp = np.empty( (self.arr.nrows,self.arr.ncols,self.arr.nip) , dtype = np.float64)
+    tmp = np.empty( (nrows, ncols, nip) , dtype = np.float64)
 
-    for k in range(self.arr.nip):
-      for i in range(self.arr.nrows):
-        for j in range(self.arr.ncols):
+    for k in range(nip):
+      for i in range(nrows):
+        for j in range(ncols):
           
           soti_tmp = fedarr_get_item_ijk(&self.arr, i, j, k);
           tmp[i,j,k] = soti_tmp
@@ -158,8 +177,22 @@ cdef class dmatfe:
     # create new empty object:
     cdef dmatfe res = <dmatfe> dmatfe.__new__(dmatfe)
 
-    res.arr = arr[0]
-    res.FLAGS = FLAGS
+    if FLAGS & 1:
+
+      nd_move(&arr.nd, &res.arr.nd)
+      res.FLAGS = 1
+
+    elif arr.nd.buf != NULL:
+
+      _nd_status("dmatfe", nd_view_retain(&arr.nd, &res.arr.nd), &arr.nd)
+      res.FLAGS = 1
+
+    else:
+
+      fedarr_init_empty(&res.arr)
+      res.FLAGS = 0
+
+    # end if
 
     return res
 
@@ -288,7 +321,7 @@ cdef class dmatfe:
     """
     #*************************************************************************************************
 
-    val = gauss_key(val, self.arr.nrows, self.arr.ncols)
+    val = gauss_key(val, fedarr_nrows(&self.arr), fedarr_ncols(&self.arr))
 
     cdef coeff_t ores
     cdef fednum_t  fres
@@ -302,10 +335,10 @@ cdef class dmatfe:
     if tval == int:
       
       # This is a slice
-      if val < self.arr.nrows:
+      if val < fedarr_nrows(&self.arr):
         
-        starti, stopi, stepi = slice( val, val+1, None).indices( self.arr.nrows )
-        startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
+        starti, stopi, stepi = slice( val, val+1, None).indices( fedarr_nrows(&self.arr) )
+        startj, stopj, stepj = slice(None, None, None).indices( fedarr_ncols(&self.arr) )
 
         Fres = fedarr_get_slice( &self.arr, starti, stopi, stepi, startj, stopj, stepj)
         res  = dmatfe.create(&Fres)
@@ -323,8 +356,8 @@ cdef class dmatfe:
       
       # print(val)
       # This is a slice
-      starti, stopi, stepi = val.indices( self.arr.nrows )
-      startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
+      starti, stopi, stepi = val.indices( fedarr_nrows(&self.arr) )
+      startj, stopj, stepj = slice(None, None, None).indices( fedarr_ncols(&self.arr) )
 
       # print("i: ( {0}, {1}, {2})".format(starti, stopi, stepi) )
       # print("j: ( {0}, {1}, {2})".format(startj, stopj, stepj) )
@@ -342,7 +375,7 @@ cdef class dmatfe:
         if   tval0 == int and tval1 == int:
           
           # print("Case 1")
-          if val[0] < self.arr.nrows and val[1] < self.arr.ncols:
+          if val[0] < fedarr_nrows(&self.arr) and val[1] < fedarr_ncols(&self.arr):
           
             fres = fedarr_get_item_ij( &self.arr, val[0], val[1])
             res  = dnumfe.create( &fres )
@@ -356,10 +389,10 @@ cdef class dmatfe:
         elif tval0 == int and tval1 == slice:
 
           # print("Case 2")
-          if val[0] < self.arr.nrows:
+          if val[0] < fedarr_nrows(&self.arr):
 
-            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( self.arr.nrows )
-            startj, stopj, stepj = val[1].indices( self.arr.ncols )
+            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( fedarr_nrows(&self.arr) )
+            startj, stopj, stepj = val[1].indices( fedarr_ncols(&self.arr) )
 
             Fres = fedarr_get_slice( &self.arr, starti, stopi, stepi, startj, stopj, stepj)
             res  = dmatfe.create(&Fres)  
@@ -373,10 +406,10 @@ cdef class dmatfe:
         elif tval0 == slice and tval1 == int:
 
           # print("Case 3")
-          if val[1] < self.arr.ncols:
+          if val[1] < fedarr_ncols(&self.arr):
 
-            starti, stopi, stepi = val[0].indices( self.arr.nrows )
-            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( self.arr.ncols )
+            starti, stopi, stepi = val[0].indices( fedarr_nrows(&self.arr) )
+            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( fedarr_ncols(&self.arr) )
 
             Fres = fedarr_get_slice( &self.arr, starti, stopi, stepi, startj, stopj, stepj)
             res  = dmatfe.create(&Fres)  
@@ -391,8 +424,8 @@ cdef class dmatfe:
         elif tval0 == slice and tval1 == slice:
 
           # print("Case 3")
-          starti, stopi, stepi = val[0].indices( self.arr.nrows )
-          startj, stopj, stepj = val[1].indices( self.arr.ncols )
+          starti, stopi, stepi = val[0].indices( fedarr_nrows(&self.arr) )
+          startj, stopj, stepj = val[1].indices( fedarr_ncols(&self.arr) )
 
           Fres = fedarr_get_slice( &self.arr, starti, stopi, stepi, startj, stopj, stepj)
           res  = dmatfe.create(&Fres) 
@@ -427,7 +460,7 @@ cdef class dmatfe:
     """
     #*************************************************************************************************
     
-    indices = gauss_key(indices, self.arr.nrows, self.arr.ncols)
+    indices = gauss_key(indices, fedarr_nrows(&self.arr), fedarr_ncols(&self.arr))
 
 
     tvalue = type(value)
@@ -467,10 +500,10 @@ cdef class dmatfe:
     if tval == int:
       
       # This is a slice
-      if val < self.arr.nrows:
+      if val < fedarr_nrows(&self.arr):
         
-        starti, stopi, stepi = slice( val, val+1, None).indices( self.arr.nrows )
-        startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
+        starti, stopi, stepi = slice( val, val+1, None).indices( fedarr_nrows(&self.arr) )
+        startj, stopj, stepj = slice(None, None, None).indices( fedarr_ncols(&self.arr) )
 
         fedarr_set_slice_r( value, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
         
@@ -481,8 +514,8 @@ cdef class dmatfe:
     elif tval == slice: #slice of multiple items
       
       # This is a slice
-      starti, stopi, stepi = val.indices( self.arr.nrows )
-      startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
+      starti, stopi, stepi = val.indices( fedarr_nrows(&self.arr) )
+      startj, stopj, stepj = slice(None, None, None).indices( fedarr_ncols(&self.arr) )
 
       fedarr_set_slice_r( value, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
     
@@ -495,7 +528,7 @@ cdef class dmatfe:
 
         if ( tval0 == int and tval1 == int ):
           
-          if val[0] < self.arr.nrows and val[1] < self.arr.ncols:
+          if val[0] < fedarr_nrows(&self.arr) and val[1] < fedarr_ncols(&self.arr):
           
             fedarr_set_item_ij_r( value, val[0], val[1], &self.arr)
             
@@ -505,10 +538,10 @@ cdef class dmatfe:
 
         elif (tval0 == int and tval1 == slice):
 
-          if val[0] < self.arr.nrows:
+          if val[0] < fedarr_nrows(&self.arr):
 
-            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( self.arr.nrows )
-            startj, stopj, stepj = val[1].indices( self.arr.ncols )
+            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( fedarr_nrows(&self.arr) )
+            startj, stopj, stepj = val[1].indices( fedarr_ncols(&self.arr) )
 
             fedarr_set_slice_r( value, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
@@ -518,10 +551,10 @@ cdef class dmatfe:
 
         elif (tval0 == slice and tval1 == int):
 
-          if val[1] < self.arr.ncols:
+          if val[1] < fedarr_ncols(&self.arr):
 
-            starti, stopi, stepi = val[0].indices( self.arr.nrows )
-            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( self.arr.ncols )
+            starti, stopi, stepi = val[0].indices( fedarr_nrows(&self.arr) )
+            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( fedarr_ncols(&self.arr) )
 
             fedarr_set_slice_r(value, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
@@ -531,8 +564,8 @@ cdef class dmatfe:
 
         elif (tval0 == slice and tval1 == slice):
 
-          starti, stopi, stepi = val[0].indices( self.arr.nrows )
-          startj, stopj, stepj = val[1].indices( self.arr.ncols )
+          starti, stopi, stepi = val[0].indices( fedarr_nrows(&self.arr) )
+          startj, stopj, stepj = val[1].indices( fedarr_ncols(&self.arr) )
 
           fedarr_set_slice_r( value, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
@@ -563,10 +596,10 @@ cdef class dmatfe:
     if tval == int:
       
       # This is a slice
-      if val < self.arr.nrows:
+      if val < fedarr_nrows(&self.arr):
         
-        starti, stopi, stepi = slice( val, val+1, None).indices( self.arr.nrows )
-        startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
+        starti, stopi, stepi = slice( val, val+1, None).indices( fedarr_nrows(&self.arr) )
+        startj, stopj, stepj = slice(None, None, None).indices( fedarr_ncols(&self.arr) )
 
         fedarr_set_slice_f( &value.num, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
         
@@ -577,8 +610,8 @@ cdef class dmatfe:
     elif tval == slice: #slice of multiple items
       
       # This is a slice
-      starti, stopi, stepi = val.indices( self.arr.nrows )
-      startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
+      starti, stopi, stepi = val.indices( fedarr_nrows(&self.arr) )
+      startj, stopj, stepj = slice(None, None, None).indices( fedarr_ncols(&self.arr) )
 
       fedarr_set_slice_f( &value.num, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
     
@@ -591,7 +624,7 @@ cdef class dmatfe:
 
         if ( tval0 == int and tval1 == int ):
           
-          if val[0] < self.arr.nrows and val[1] < self.arr.ncols:
+          if val[0] < fedarr_nrows(&self.arr) and val[1] < fedarr_ncols(&self.arr):
           
             fedarr_set_item_ij_f( &value.num, val[0], val[1], &self.arr)
             
@@ -601,10 +634,10 @@ cdef class dmatfe:
 
         elif (tval0 == int and tval1 == slice):
 
-          if val[0] < self.arr.nrows:
+          if val[0] < fedarr_nrows(&self.arr):
 
-            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( self.arr.nrows )
-            startj, stopj, stepj = val[1].indices( self.arr.ncols )
+            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( fedarr_nrows(&self.arr) )
+            startj, stopj, stepj = val[1].indices( fedarr_ncols(&self.arr) )
 
             fedarr_set_slice_f( &value.num, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
@@ -614,10 +647,10 @@ cdef class dmatfe:
 
         elif (tval0 == slice and tval1 == int):
 
-          if val[1] < self.arr.ncols:
+          if val[1] < fedarr_ncols(&self.arr):
 
-            starti, stopi, stepi = val[0].indices( self.arr.nrows )
-            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( self.arr.ncols )
+            starti, stopi, stepi = val[0].indices( fedarr_nrows(&self.arr) )
+            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( fedarr_ncols(&self.arr) )
 
             fedarr_set_slice_f( &value.num, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
@@ -627,8 +660,8 @@ cdef class dmatfe:
 
         elif (tval0 == slice and tval1 == slice):
 
-          starti, stopi, stepi = val[0].indices( self.arr.nrows )
-          startj, stopj, stepj = val[1].indices( self.arr.ncols )
+          starti, stopi, stepi = val[0].indices( fedarr_nrows(&self.arr) )
+          startj, stopj, stepj = val[1].indices( fedarr_ncols(&self.arr) )
 
           fedarr_set_slice_f( &value.num, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
@@ -660,10 +693,10 @@ cdef class dmatfe:
     if tval == int:
       
       # This is a slice
-      if val < self.arr.nrows:
+      if val < fedarr_nrows(&self.arr):
         
-        starti, stopi, stepi = slice( val, val+1, None).indices( self.arr.nrows )
-        startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
+        starti, stopi, stepi = slice( val, val+1, None).indices( fedarr_nrows(&self.arr) )
+        startj, stopj, stepj = slice(None, None, None).indices( fedarr_ncols(&self.arr) )
 
         fedarr_set_slice_F( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
         
@@ -674,8 +707,8 @@ cdef class dmatfe:
     elif tval == slice: #slice of multiple items
       
       # This is a slice
-      starti, stopi, stepi = val.indices( self.arr.nrows )
-      startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
+      starti, stopi, stepi = val.indices( fedarr_nrows(&self.arr) )
+      startj, stopj, stepj = slice(None, None, None).indices( fedarr_ncols(&self.arr) )
 
       fedarr_set_slice_F( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
     
@@ -688,10 +721,10 @@ cdef class dmatfe:
 
         if (tval0 == int and tval1 == slice):
 
-          if val[0] < self.arr.nrows:
+          if val[0] < fedarr_nrows(&self.arr):
 
-            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( self.arr.nrows )
-            startj, stopj, stepj = val[1].indices( self.arr.ncols )
+            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( fedarr_nrows(&self.arr) )
+            startj, stopj, stepj = val[1].indices( fedarr_ncols(&self.arr) )
 
             fedarr_set_slice_F( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
@@ -701,10 +734,10 @@ cdef class dmatfe:
 
         elif (tval0 == slice and tval1 == int):
 
-          if val[1] < self.arr.ncols:
+          if val[1] < fedarr_ncols(&self.arr):
 
-            starti, stopi, stepi = val[0].indices( self.arr.nrows )
-            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( self.arr.ncols )
+            starti, stopi, stepi = val[0].indices( fedarr_nrows(&self.arr) )
+            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( fedarr_ncols(&self.arr) )
 
             fedarr_set_slice_F( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
@@ -714,8 +747,8 @@ cdef class dmatfe:
 
         elif (tval0 == slice and tval1 == slice):
 
-          starti, stopi, stepi = val[0].indices( self.arr.nrows )
-          startj, stopj, stepj = val[1].indices( self.arr.ncols )
+          starti, stopi, stepi = val[0].indices( fedarr_nrows(&self.arr) )
+          startj, stopj, stepj = val[1].indices( fedarr_ncols(&self.arr) )
 
           fedarr_set_slice_F( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
@@ -740,20 +773,19 @@ cdef class dmatfe:
     """
     #*************************************************************************************************
 
-    # A strided value (A.T, a column slice) is read through its snapshot: refresh it first.
-    value._sync()
+    # end if
 
     tval = type(val)
 
     if tval == int:
 
       # This is a slice
-      if val < self.arr.nrows:
+      if val < fedarr_nrows(&self.arr):
 
-        starti, stopi, stepi = slice( val, val+1, None).indices( self.arr.nrows )
-        startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
+        starti, stopi, stepi = slice( val, val+1, None).indices( fedarr_nrows(&self.arr) )
+        startj, stopj, stepj = slice(None, None, None).indices( fedarr_ncols(&self.arr) )
 
-        fedarr_set_slice_R( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
+        fedarr_set_slice_R( &value.nd, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
         
       else:
         raise IndexError("Index out of bounds.")
@@ -762,10 +794,10 @@ cdef class dmatfe:
     elif tval == slice: #slice of multiple items
       
       # This is a slice
-      starti, stopi, stepi = val.indices( self.arr.nrows )
-      startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
+      starti, stopi, stepi = val.indices( fedarr_nrows(&self.arr) )
+      startj, stopj, stepj = slice(None, None, None).indices( fedarr_ncols(&self.arr) )
 
-      fedarr_set_slice_R( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
+      fedarr_set_slice_R( &value.nd, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
     
     elif tval == tuple:
       
@@ -776,12 +808,12 @@ cdef class dmatfe:
 
         if (tval0 == int and tval1 == slice):
 
-          if val[0] < self.arr.nrows:
+          if val[0] < fedarr_nrows(&self.arr):
 
-            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( self.arr.nrows )
-            startj, stopj, stepj = val[1].indices( self.arr.ncols )
+            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( fedarr_nrows(&self.arr) )
+            startj, stopj, stepj = val[1].indices( fedarr_ncols(&self.arr) )
 
-            fedarr_set_slice_R( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
+            fedarr_set_slice_R( &value.nd, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
           else:
             raise IndexError("Index out of bounds.")
@@ -789,12 +821,12 @@ cdef class dmatfe:
 
         elif (tval0 == slice and tval1 == int):
 
-          if val[1] < self.arr.ncols:
+          if val[1] < fedarr_ncols(&self.arr):
 
-            starti, stopi, stepi = val[0].indices( self.arr.nrows )
-            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( self.arr.ncols )
+            starti, stopi, stepi = val[0].indices( fedarr_nrows(&self.arr) )
+            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( fedarr_ncols(&self.arr) )
 
-            fedarr_set_slice_R( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
+            fedarr_set_slice_R( &value.nd, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
           else:
             raise IndexError("Index out of bounds.")
@@ -802,10 +834,10 @@ cdef class dmatfe:
 
         elif (tval0 == slice and tval1 == slice):
 
-          starti, stopi, stepi = val[0].indices( self.arr.nrows )
-          startj, stopj, stepj = val[1].indices( self.arr.ncols )
+          starti, stopi, stepi = val[0].indices( fedarr_nrows(&self.arr) )
+          startj, stopj, stepj = val[1].indices( fedarr_ncols(&self.arr) )
 
-          fedarr_set_slice_R( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
+          fedarr_set_slice_R( &value.nd, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
 
         else:
           raise IndexError("ERROR: double index ( , ) only integers, slices (`:`) are valid indices")
@@ -863,6 +895,12 @@ cdef class dmatfe:
     cdef dnumfe  flhs,frhs
     cdef dmat    Dlhs,Drhs
     cdef coeff_t rlhs,rrhs
+
+    if _is_real_ndarray(self):
+      self = _dmat_from_real_ndarray(self)
+    elif _is_real_ndarray(other):
+      other = _dmat_from_real_ndarray(other)
+    # end if
     
     tlhs = type(self)
     trhs = type(other)
@@ -891,18 +929,16 @@ cdef class dmatfe:
     elif ( tlhs  == dmat ):
 
       Dlhs = self
-      Dlhs._sync()
       Frhs = other
 
-      res = fedarr_sum_RF(&Dlhs.arr,&Frhs.arr)
+      res = fedarr_sum_RF(&Dlhs.nd,&Frhs.arr)
 
     elif ( trhs  == dmat ):
 
       Flhs = self
       Drhs = other
-      Drhs._sync()
 
-      res = fedarr_sum_RF(&Drhs.arr,&Flhs.arr)
+      res = fedarr_sum_RF(&Drhs.nd,&Flhs.arr)
 
     elif (tlhs in number_types): # rF
       
@@ -950,6 +986,12 @@ cdef class dmatfe:
     cdef dmatfe Flhs,Frhs
     cdef dnumfe  flhs,frhs
     cdef dmat    Dlhs,Drhs
+
+    if _is_real_ndarray(self):
+      self = _dmat_from_real_ndarray(self)
+    elif _is_real_ndarray(other):
+      other = _dmat_from_real_ndarray(other)
+    # end if
     
     tlhs = type(self)
     trhs = type(other)
@@ -978,18 +1020,16 @@ cdef class dmatfe:
     elif ( tlhs  == dmat ):
 
       Dlhs = self
-      Dlhs._sync()
       Frhs = other
 
-      res = fedarr_sub_RF(&Dlhs.arr,&Frhs.arr)
+      res = fedarr_sub_RF(&Dlhs.nd,&Frhs.arr)
 
     elif ( trhs  == dmat ):
 
       Flhs = self
       Drhs = other
-      Drhs._sync()
 
-      res = fedarr_sub_FR(&Flhs.arr,&Drhs.arr)
+      res = fedarr_sub_FR(&Flhs.arr,&Drhs.nd)
     
     elif (tlhs in number_types): # rF
       
@@ -1036,6 +1076,12 @@ cdef class dmatfe:
     cdef dmatfe Flhs,Frhs
     cdef dnumfe  flhs,frhs
     cdef dmat    Dlhs,Drhs
+
+    if _is_real_ndarray(self):
+      self = _dmat_from_real_ndarray(self)
+    elif _is_real_ndarray(other):
+      other = _dmat_from_real_ndarray(other)
+    # end if
     
     tlhs = type(self)
     trhs = type(other)
@@ -1064,18 +1110,16 @@ cdef class dmatfe:
     elif ( tlhs  == dmat ):
 
       Dlhs = self
-      Dlhs._sync()
       Frhs = other
 
-      res = fedarr_mul_RF(&Dlhs.arr,&Frhs.arr)
+      res = fedarr_mul_RF(&Dlhs.nd,&Frhs.arr)
 
     elif ( trhs  == dmat ):
 
       Flhs = self
       Drhs = other
-      Drhs._sync()
 
-      res = fedarr_mul_RF(&Drhs.arr,&Flhs.arr)
+      res = fedarr_mul_RF(&Drhs.nd,&Flhs.arr)
     
     elif (tlhs in number_types): # rF
       
@@ -1123,6 +1167,12 @@ cdef class dmatfe:
     cdef dmatfe Flhs,Frhs
     cdef dnumfe  flhs,frhs
     cdef dmat    Dlhs,Drhs
+
+    if _is_real_ndarray(self):
+      self = _dmat_from_real_ndarray(self)
+    elif _is_real_ndarray(other):
+      other = _dmat_from_real_ndarray(other)
+    # end if
     
     tlhs = type(self)
     trhs = type(other)
@@ -1151,18 +1201,16 @@ cdef class dmatfe:
     elif ( tlhs  == dmat ): # RF
 
       Dlhs = self
-      Dlhs._sync()
       Frhs = other
 
-      res = fedarr_div_RF(&Dlhs.arr,&Frhs.arr)
+      res = fedarr_div_RF(&Dlhs.nd,&Frhs.arr)
 
     elif ( trhs  == dmat ): # FR
 
       Flhs = self
       Drhs = other
-      Drhs._sync()
 
-      res = fedarr_div_FR(&Flhs.arr,&Drhs.arr)
+      res = fedarr_div_FR(&Flhs.arr,&Drhs.nd)
 
     elif (tlhs in number_types): # rF
       
@@ -1183,6 +1231,30 @@ cdef class dmatfe:
     return dmatfe.create(&res)
 
   #-----------------------------------------------------------------------------------------------------
+
+  #***************************************************************************************************
+  def __matmul__(self, other):
+    """
+    PURPOSE: Matrix multiplication overload (self @ other).
+    """
+    #*************************************************************************************************
+
+    if _is_real_ndarray(self):
+      self = _dmat_from_real_ndarray(self)
+    elif _is_real_ndarray(other):
+      other = _dmat_from_real_ndarray(other)
+    # end if
+
+    if ((type(self) is dmatfe or type(self) is dmat)
+        and (type(other) is dmatfe or type(other) is dmat)):
+
+      return dot(self, other)
+
+    # end if
+
+    return NotImplemented
+
+  #---------------------------------------------------------------------------------------------------
 
   #***************************************************************************************************
   def __pow__(self, n,z):
@@ -1240,8 +1312,7 @@ cdef class dmatfe:
     elif trhs is dmat:
 
       Rrhs = rhs
-      Rrhs._sync()
-      fedarr_set_R( &Rrhs.arr, &self.arr)   
+      fedarr_set_R( &Rrhs.nd, &self.arr)   
 
     elif trhs is dmatfe:
 
@@ -1272,13 +1343,21 @@ cdef class dmatfe:
     PURPOSE: Get the corresponding derivative of the system.
     """
     #*************************************************************************************************
-    
 
-    cdef darr_t res = darr_init()
+    cdef ndarr_t ndres
+    cdef int64_t sh[2]
 
-    res = fedarr_integrate( &self.arr, &w.num)
+    sh[0] = <int64_t>fedarr_nrows(&self.arr)
+    sh[1] = <int64_t>fedarr_ncols(&self.arr)
 
-    return dmat.create(&res)
+    nd_init_empty(&ndres)
+    try:
+      _nd_status("gauss_integrate", nd_empty(_nd_ctx, 2, sh, ND_LAYOUT_C, &ndres))
+      fedarr_integrate_to( &self.arr, &w.num, &ndres)
+      return dmat.create_view(&ndres, 0)
+    finally:
+      nd_release(&ndres)
+    # end try
 
   #---------------------------------------------------------------------------------------------------
 
@@ -1289,25 +1368,34 @@ cdef class dmatfe:
 
     """
     #*************************************************************************************************
-    
 
-    cdef darr_t res = darr_init()
+    cdef ndarr_t ndres
+    cdef int64_t sh[2]
+    cdef int64_t n = <int64_t>fedarr_nip(&self.arr)
 
     if (ip < 0):
 
-      ip += self.nip
-
-    # end if  
-
-    if (ip >= self.nip or ip < 0 ):
-
-      raise IndexError("Index out of bounds for ip ({0:d}) and nip ({1:d}).".format(ip,self.nip))
+      ip += n
 
     # end if
 
-    res = fedarr_get_item_k( &self.arr, ip)
-    
-    return dmat.create(&res)
+    if (ip >= n or ip < 0 ):
+
+      raise IndexError("Index out of bounds for ip ({0:d}) and nip ({1:d}).".format(ip,n))
+
+    # end if
+
+    sh[0] = <int64_t>fedarr_nrows(&self.arr)
+    sh[1] = <int64_t>fedarr_ncols(&self.arr)
+
+    nd_init_empty(&ndres)
+    try:
+      _nd_status("get_ip", nd_empty(_nd_ctx, 2, sh, ND_LAYOUT_C, &ndres))
+      fedarr_get_item_k_to( &self.arr, <uint64_t>ip, &ndres)
+      return dmat.create_view(&ndres, 0)
+    finally:
+      nd_release(&ndres)
+    # end try
 
   #---------------------------------------------------------------------------------------------------
 
@@ -1323,7 +1411,7 @@ cdef class dmatfe:
 
     cdef fednum_t res;
 
-    if ( i >= self.arr.nrows or  j >= self.arr.ncols ):
+    if ( i >= fedarr_nrows(&self.arr) or  j >= fedarr_ncols(&self.arr) ):
       raise IndexError("Index out of bounds for ({0:d},{1:d}) and shape {2}.".format(i,j,self.shape))
     # end if
     

@@ -320,12 +320,28 @@ these local documents and are for context only.
   f[i, 0] = ...` keeps its column, and negative indices work in every algebra. `oarrss` basic slices,
   `.T`, and `reshape` are views; `arrss` slices are copies. Assignment broadcasts as NumPy does (a
   column does not fit a 1-D target). `dot` rejects `ndim > 2` (contracts S15).
-- **Rule C2 and minimal NumPy protocol (Phase 8).** In `pyoti.dense` and `pyoti.semisparse`,
-  `array(x)` never builds a Gauss array unless `nip=` is given explicitly; 3-D `array(x, nip=K)` takes
-  integration points on axis 0 `(nip, nrows, ncols)` and raises `ValueError` on mismatch.
-  `pyoti.dense`, `pyoti.semisparse`, and `pyoti.sparse` set `__array_ufunc__ = None` and support
-  `+ - * / @` with real numeric `np.ndarray` (`floating`, `integer`, `bool_`), returning
-  `NotImplemented` for complex/object/str/bytes/void.
+- **Rule C2 and minimal NumPy protocol (Phases 8–9).** Across `pyoti.dense`, `pyoti.semisparse`,
+  `pyoti.real`, and `pyoti.sparse`, `array(x)` never builds a Gauss array unless `nip=` is given
+  explicitly; 3-D `array(x, nip=K)` takes integration points on axis 0 `(nip, nrows, ncols)` and
+  raises `ValueError` on mismatch. `dense`, `semisparse`, `sparse`, and `real` (`dmat`, `dmatfe`)
+  set `__array_ufunc__ = None` and support `+ - * / @` with real numeric `np.ndarray`
+  (`floating`, `integer`, `bool_`), returning `NotImplemented` for complex/object/str/bytes/void.
+- **Sparse C interop and real Gauss on `ndarr_t` (Phase 9).**
+  - Sparse `arrso_*_{RO,OR}`, `fearrso_*_{RF,FR}`, `fearrso_set_R`, and `dimCheck_*` take
+    `const ndarr_t*` (strided 0/1/2-D `OTI_F64`) with byte-span overlap snapshotting and `NULL`/
+    negative-shape guards; `OTI_LINALG_ERR_*` alias `OTI_ERR_*`.
+  - `sotinum_t` carries C99-safe layout asserts (`sizeof(sotinum_t) % sizeof(coeff_t) == 0`,
+    `offsetof(sotinum_t, re) == 0`); `arrso_real_view` and `matso.real` expose read-only zero-copy
+    strided views over `sotinum_t.re`, pinned by `_MatsoExport` (`matso.__init__` raises
+    `BufferError` if `_real_exports > 0`).
+  - `matso.__init__`, `sparse.array`, and `real.array` import PEP 3118 buffers and DLPack objects
+    via `nd_from_object` (`include/pyoti/c_otilib.pxd` includes `real_ndarray.pxi` before
+    `real_gauss.pxi` and `sparse.pxi`; `sparse.pyx` includes `real/ndarray/base.pxi`).
+  - `fednum_t` (`(nip,)`) and `fedarr_t` (`(nip, nrows, ncols)` F-order, points fastest) wrap
+    `ndarr_t` with inline accessors (`fednum_{nip,data,init_empty}`,
+    `fedarr_{nip,nrows,ncols,size,data,init_empty}`), `int64_t` stride arithmetic, aliasing and
+    `ND_WRITEABLE` checks, and per-point `nd_det`/`nd_inv` (`n >= 0`). `dmatfe.create` /
+    `dnumfe.create` use `nd_move` (`FLAGS & 1`) or `nd_view_retain` (`FLAGS == 0`).
 - **`sum`, `abs` and `pow` are module functions** of `pyoti.semisparse` and shadow the builtins inside
   every `.pxi` of `semisparse.pyx`; use `_builtins.sum` / `_builtins.abs` there (`import builtins as
   _builtins` is in `semisparse/utils.pxi`). Cython also rejects generator expressions other than

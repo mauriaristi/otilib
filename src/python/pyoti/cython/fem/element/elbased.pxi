@@ -1030,13 +1030,14 @@ cdef class elbased:
 
 cdef set_dnumfe_from_sotife(r.dnumfe dst, sotife src):
   
-  cdef uint64_t k
+  cdef uint64_t k, n = fednum_nip(&dst.num)
+  cdef coeff_t* p = fednum_data(&dst.num)
   
-  if (dst.num.nip == src.num.nip):
+  if (n == src.num.nip and p != NULL):
     
-    for k in range(src.num.nip):
+    for k in range(n):
 
-      dst.num.p_data[k] = src.num.p_data[k].re
+      p[k * dst.num.nd.strides[0]] = src.num.p_data[k].re
 
     # end for
 
@@ -1044,11 +1045,11 @@ cdef set_dnumfe_from_sotife(r.dnumfe dst, sotife src):
 
 cdef set_dmatfe_from_sotife(r.dmatfe dst, uint64_t i, uint64_t j,  sotife src):
   
-  cdef uint64_t k
+  cdef uint64_t k, n = fedarr_nip(&dst.arr)
   
-  if (dst.arr.nip == src.num.nip):
+  if (n == src.num.nip):
     
-    for k in range(src.num.nip):
+    for k in range(n):
 
       fedarr_set_item_ijk_r(src.num.p_data[k].re,i,j,k,&dst.arr)
 

@@ -11,7 +11,7 @@
 ******************************************************************************************************/ 
 void fearrso_dimCheck_FF_samesize(fearrso_t* arr1, fearrso_t* arr2, fesoti_t* res);
 void fearrso_dimCheck_OF_samesize(  arrso_t* arr1, fearrso_t* arr2, fesoti_t* res);
-void fearrso_dimCheck_RF_samesize(   darr_t* arr1, fearrso_t* arr2, fesoti_t* res);
+void fearrso_dimCheck_RF_samesize(const ndarr_t* arr1, fearrso_t* arr2, fesoti_t* res);
 // ----------------------------------------------------------------------------------------------------
 
 
@@ -24,7 +24,7 @@ void fearrso_dimCheck_RF_samesize(   darr_t* arr1, fearrso_t* arr2, fesoti_t* re
 ******************************************************************************************************/ 
 void fearrso_dimCheck_FF_elementwise(fearrso_t* arr1, fearrso_t* arr2, fearrso_t* res);
 void fearrso_dimCheck_OF_elementwise(  arrso_t* arr1, fearrso_t* arr2, fearrso_t* res);
-void fearrso_dimCheck_RF_elementwise(   darr_t* arr1, fearrso_t* arr2, fearrso_t* res);
+void fearrso_dimCheck_RF_elementwise(const ndarr_t* arr1, fearrso_t* arr2, fearrso_t* res);
 void fearrso_dimCheck_fF_elementwise( fesoti_t* num1, fearrso_t* arr2, fearrso_t* res);
 void fearrso_dimCheck_Ff_elementwise(fearrso_t* arr1,  fesoti_t* num2, fearrso_t* res);
 // ----------------------------------------------------------------------------------------------------
@@ -38,9 +38,9 @@ void fearrso_dimCheck_Ff_elementwise(fearrso_t* arr1,  fesoti_t* num2, fearrso_t
 ******************************************************************************************************/ 
 void fearrso_dimCheck_FF_matmul( fearrso_t* lhs, fearrso_t* rhs, fearrso_t* res);
 void fearrso_dimCheck_OF_matmul(   arrso_t* lhs, fearrso_t* rhs, fearrso_t* res);
-void fearrso_dimCheck_RF_matmul(    darr_t* lhs, fearrso_t* rhs, fearrso_t* res);
+void fearrso_dimCheck_RF_matmul(const ndarr_t* lhs, fearrso_t* rhs, fearrso_t* res);
 void fearrso_dimCheck_FO_matmul( fearrso_t* lhs,   arrso_t* rhs, fearrso_t* res);
-void fearrso_dimCheck_FR_matmul( fearrso_t* lhs,    darr_t* rhs, fearrso_t* res);
+void fearrso_dimCheck_FR_matmul( fearrso_t* lhs, const ndarr_t* rhs, fearrso_t* res);
 // ----------------------------------------------------------------------------------------------------
 
 /**************************************************************************************************//**

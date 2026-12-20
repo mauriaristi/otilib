@@ -569,6 +569,18 @@ cdef int _nd_from_dlpack(object obj, int32_t want, int writeable, int32_t iflags
 
     # end if
 
+    if dl.ndim > 0 and dl.shape == NULL:
+
+        return OTI_ERR_ARGUMENT
+
+    # end if
+
+    if dl.data == NULL and dl.byte_offset != 0:
+
+        return OTI_ERR_ARGUMENT
+
+    # end if
+
     status = nd_dlpack_classify(dl.dtype.code, dl.dtype.bits, dl.dtype.lanes, &imp.src)
 
     if status != OTI_OK:
@@ -621,7 +633,7 @@ cdef int _nd_from_dlpack(object obj, int32_t want, int writeable, int32_t iflags
 
     # end if
 
-    imp.data         = <void*>(<char*>dl.data + dl.byte_offset)
+    imp.data         = <void*>(<char*>dl.data + dl.byte_offset) if dl.data != NULL else NULL
     imp.ndim         = dl.ndim
     imp.readonly     = readonly
     imp.shape        = shape

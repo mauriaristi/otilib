@@ -1,6 +1,8 @@
 #ifndef OTI_SPARSE_ARRAY_ALGEBRA_LU_H
 #define OTI_SPARSE_ARRAY_ALGEBRA_LU_H
 
+#include "oti/core/status.h"
+
 // ----------------------------------------------------------------------------------------------------
 // OTI linear algebra on LAPACK: LU factorization, linear solves, and the dense packing helpers they use.
 //
@@ -25,9 +27,9 @@
 #define _OTI_LINALG_CLOSED_FORM_MAX 3
 #endif
 
-#define OTI_LINALG_ERR_SIZE    (-1) ///< Dimension too large for the LAPACK interface.
-#define OTI_LINALG_ERR_MEMORY  (-2) ///< Work buffer allocation failed.
-#define OTI_LINALG_ERR_PIVOT   (-3) ///< Invalid pivot indices.
+#define OTI_LINALG_ERR_SIZE    OTI_ERR_SIZE   ///< Dimension too large for the LAPACK interface.
+#define OTI_LINALG_ERR_MEMORY  OTI_ERR_MEMORY ///< Work buffer allocation failed.
+#define OTI_LINALG_ERR_PIVOT   OTI_ERR_PIVOT  ///< Invalid pivot indices.
 
 #define OTI_MASK_FULL          0    ///< Every entry.
 #define OTI_MASK_STRICT_LOWER  1    ///< Entries with i > j.

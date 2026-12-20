@@ -1,6 +1,8 @@
 #ifndef OTI_SPARSE_SCALAR_STRUCTURES_H
 #define OTI_SPARSE_SCALAR_STRUCTURES_H
 
+#include <stddef.h>
+
 // ----------------------------------------------------------------------------------------------------
 // --------------------------------------      STRUCTURES        --------------------------------------
 // ----------------------------------------------------------------------------------------------------
@@ -20,6 +22,21 @@ typedef struct {
     ord_t     trc_order; ///< Truncation order of the number.
     flag_t         flag; ///< Memory flag.
 } sotinum_t;             ///< Sparse OTI number type.
+
+#if defined(__cplusplus)
+static_assert(sizeof(sotinum_t) % sizeof(coeff_t) == 0,
+              "sotinum_t size must be a multiple of sizeof(coeff_t)");
+static_assert(offsetof(sotinum_t, re) == 0,
+              "sotinum_t.re must be at offset 0");
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(sotinum_t) % sizeof(coeff_t) == 0,
+               "sotinum_t size must be a multiple of sizeof(coeff_t)");
+_Static_assert(offsetof(sotinum_t, re) == 0,
+               "sotinum_t.re must be at offset 0");
+#else
+typedef char oti_sotinum_stride_check[(sizeof(sotinum_t) % sizeof(coeff_t) == 0) ? 1 : -1];
+typedef char oti_sotinum_re_offset_check[(offsetof(sotinum_t, re) == 0) ? 1 : -1];
+#endif
 
 
 typedef struct {

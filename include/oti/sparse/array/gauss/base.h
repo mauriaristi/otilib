@@ -276,7 +276,7 @@ void fearrso_set_r(    coeff_t src, fearrso_t* res, dhelpl_t dhl );
 void fearrso_set_o( sotinum_t* src, fearrso_t* res, dhelpl_t dhl );
 void fearrso_set_f(  fesoti_t* src, fearrso_t* res, dhelpl_t dhl );
 
-void fearrso_set_R(    darr_t* src, fearrso_t* res, dhelpl_t dhl );
+void fearrso_set_R(const ndarr_t* src, fearrso_t* res, dhelpl_t dhl );
 void fearrso_set_O(   arrso_t* src, fearrso_t* res, dhelpl_t dhl );
 void fearrso_set_F( fearrso_t* src, fearrso_t* res, dhelpl_t dhl );
 

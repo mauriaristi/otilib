@@ -13,6 +13,7 @@ cdef class matso:
   cdef uint8_t FLAGS
   cdef uint8_t _lk      # Logical shape kind (7b): 0 -> (nrows, ncols), 1 -> (nrows,) stored as
                         # nrows x 1, 2 -> () stored as 1 x 1. The 2-D struct never changes.
+  cdef Py_ssize_t _real_exports  # Live zero-copy .real NumPy views pinning this matso.
   #---------------------------------------------------------------------------------------------------  
 
   @staticmethod

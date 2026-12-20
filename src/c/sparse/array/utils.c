@@ -18,14 +18,21 @@ inline void arrso_dimCheck_OO_elementwise(arrso_t* arr1,arrso_t* arr2,arrso_t* r
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void arrso_dimCheck_RO_elementwise(darr_t* arr1,arrso_t* arr2, arrso_t* res){
+inline void arrso_dimCheck_RO_elementwise(const ndarr_t* arr1, arrso_t* arr2, arrso_t* res){
 
-     if( arr1->size  != arr2->size  || 
-         arr1->ncols != arr2->ncols ||
-         arr1->nrows != arr2->nrows ||
-         arr1->size  !=  res->size  || 
-         arr1->ncols !=  res->ncols ||
-         arr1->nrows !=  res->nrows    ){
+     uint64_t nrows, ncols, size;
+
+     arrso_nd_check_real(arr1, "arrso_dimCheck_RO_elementwise");
+     nrows = arrso_nd_nrows(arr1);
+     ncols = arrso_nd_ncols(arr1);
+     size  = nrows * ncols;
+
+     if( size  != arr2->size  || 
+         ncols != arr2->ncols ||
+         nrows != arr2->nrows ||
+         size  !=  res->size  || 
+         ncols !=  res->ncols ||
+         nrows !=  res->nrows    ){
         printf("ERROR: Wrong dimensions in elementwise operation between arrso and real arrays.\n");
         exit(OTI_BadDim);
      }
@@ -52,12 +59,18 @@ inline void arrso_dimCheck_OO_matmul( arrso_t* arr1, arrso_t* arr2, arrso_t* res
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void arrso_dimCheck_RO_matmul( darr_t* arr1, arrso_t* arr2, arrso_t* res){
+inline void arrso_dimCheck_RO_matmul(const ndarr_t* arr1, arrso_t* arr2, arrso_t* res){
 
-     if( arr1->ncols != arr2->nrows ||
-         arr1->nrows !=  res->nrows || 
+     uint64_t nrows, ncols;
+
+     arrso_nd_check_real(arr1, "arrso_dimCheck_RO_matmul");
+     nrows = arrso_nd_nrows(arr1);
+     ncols = arrso_nd_ncols(arr1);
+
+     if( ncols != arr2->nrows ||
+         nrows !=  res->nrows || 
          arr2->ncols !=  res->ncols    ){
-        printf("ERROR: Wrong dimensions in matmul-like operation between darr and arrso arrays.\n");
+        printf("ERROR: Wrong dimensions in matmul-like operation between ndarr and arrso arrays.\n");
         exit(OTI_BadDim);
      }
 
@@ -65,12 +78,18 @@ inline void arrso_dimCheck_RO_matmul( darr_t* arr1, arrso_t* arr2, arrso_t* res)
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void arrso_dimCheck_OR_matmul( arrso_t* arr1, darr_t* arr2, arrso_t* res){
+inline void arrso_dimCheck_OR_matmul(arrso_t* arr1, const ndarr_t* arr2, arrso_t* res){
 
-     if( arr1->ncols != arr2->nrows ||
+     uint64_t nrows, ncols;
+
+     arrso_nd_check_real(arr2, "arrso_dimCheck_OR_matmul");
+     nrows = arrso_nd_nrows(arr2);
+     ncols = arrso_nd_ncols(arr2);
+
+     if( arr1->ncols != nrows ||
          arr1->nrows !=  res->nrows || 
-         arr2->ncols !=  res->ncols    ){
-        printf("ERROR: Wrong dimensions in matmul-like operation between arrso and darr arrays.\n");
+         ncols !=  res->ncols    ){
+        printf("ERROR: Wrong dimensions in matmul-like operation between arrso and ndarr arrays.\n");
         exit(OTI_BadDim);
      }
 
@@ -89,9 +108,11 @@ inline void arrso_dimCheck_OO_samesize( arrso_t* arr1, arrso_t* arr2){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void arrso_dimCheck_RO_samesize( darr_t* arr1, arrso_t* arr2){
+inline void arrso_dimCheck_RO_samesize(const ndarr_t* arr1, arrso_t* arr2){
 
-     if( arr1->size != arr2->size ){
+     arrso_nd_check_real(arr1, "arrso_dimCheck_RO_samesize");
+
+     if( arrso_nd_size(arr1) != arr2->size ){
         printf("ERROR: Arrays don't have the same number of elements.\n");
         exit(OTI_BadDim);
      }

@@ -551,7 +551,7 @@ _case("create/array-empty", lambda ns: ns.array([]))
 _case("create/array-oti-list", lambda ns: ns.array([ns.e(1), ns.e(2)]))
 _case("create/array-oti-column", lambda ns: ns.array([[ns.e(1)], [ns.e(2)]]))
 _case("create/array-numpy-3d", lambda ns: _a(ns, np.ones((2, 2, 2))),
-      xf={k: "array of a 3-D input builds a Gauss type until the rank limit goes (Phase 9 / U)"
+      xf={k: "Rule C2 (Phase 9): array of a 3-D input without nip= raises ValueError (rank limit 2)"
           for k in _RANK})
 _case("create/zeros-negative", lambda ns: ns.zeros((-1,)))
 _case("create/zeros-float-shape", lambda ns: ns.zeros((2.5,)))
@@ -933,12 +933,9 @@ _case("elem/mul-int", lambda ns: _a(ns, _ramp(4)) * 2)
 _case("elem/np-float64-times-array", lambda ns: np.float64(2) * _a(ns, _ramp(4)))
 _case("elem/mul-oti-scalar", lambda ns: _a(ns, _ramp(4)) * ns.e(1))
 _case("elem/pow-2", lambda ns: _a(ns, _ramp(4)) ** 2)
-_case("elem/ndarray-times-array", lambda ns: np.array([2.0]) * _a(ns, _ramp(4)),
-      xf={"real": "real dmat defers ndarray arithmetic in Phase 9"})
-_case("elem/array-times-ndarray", lambda ns: _a(ns, _ramp(4)) * np.array([2.0]),
-      xf={"real": "real dmat defers ndarray arithmetic in Phase 9"})
-_case("elem/array-times-ndarray-full", lambda ns: _a(ns, _ramp(4)) * np.arange(4.0),
-      xf={"real": "real dmat defers ndarray arithmetic in Phase 9"})
+_case("elem/ndarray-times-array", lambda ns: np.array([2.0]) * _a(ns, _ramp(4)))
+_case("elem/array-times-ndarray", lambda ns: _a(ns, _ramp(4)) * np.array([2.0]))
+_case("elem/array-times-ndarray-full", lambda ns: _a(ns, _ramp(4)) * np.arange(4.0))
 _case("elem/sum-function", lambda ns: ns.sum(_a(ns, _ramp(4)), _a(ns, _ramp(4))))
 _case("elem/sub-function", lambda ns: ns.sub(_a(ns, _ramp(4)), _a(ns, _ramp(4) * 2)))
 _case("elem/mul-function", lambda ns: ns.mul(_a(ns, _ramp(4)), _a(ns, _ramp(4))))
@@ -1128,8 +1125,7 @@ _case("lin/matmul-stacked", lambda ns: ns.matmul(_a(ns, _STACK), _a(ns, _STACK))
 _case("lin/matmul-stacked-vector", lambda ns: ns.matmul(_a(ns, _STACK), _X3(ns)), xf=_STACK_XF)
 _case("lin/matmul-broadcast-stack", lambda ns: ns.matmul(_a(ns, _STACK), _A33(ns)), xf=_STACK_XF)
 _case("lin/dot-stacked-rejects", lambda ns: ns.dot(_a(ns, _STACK), _A33(ns)), want_exc=ValueError,
-      xf={k: "array of a 3-D input is a Gauss type here and dot multiplies per point; rank limit until "
-             "Phase 9 / U" for k in _RANK})
+      nocross=True)
 _case("lin/solve-vector", lambda ns: ns.solve(_A33(ns), _X3(ns)))
 _case("lin/solve-column", lambda ns: ns.solve(_A33(ns), _a(ns, _ramp(3).reshape(3, 1))))
 _case("lin/solve-two-columns", lambda ns: ns.solve(_A33(ns), _a(ns, np.arange(6.0).reshape(3, 2))))
@@ -1874,7 +1870,7 @@ def test_real_export_is_read_only(alg):
 @pytest.mark.parametrize("alg", OTI_ALGS)
 def test_real_export_memory_sharing(alg):
     """
-    ``.real`` shares memory with the array in dense and semi-sparse (views), not in sparse (a copy).
+    ``.real`` shares memory with the array in dense, semi-sparse, and sparse (views).
 
     Parameters
     ----------
@@ -1885,7 +1881,7 @@ def test_real_export_memory_sharing(alg):
     A = _a(NSS[alg], M34)
     shares = bool(np.shares_memory(A.real, A.real))
 
-    assert shares == (alg != "sparse")
+    assert shares
 
 # end function
 # --------------------------------------------------------------------------------------------------------

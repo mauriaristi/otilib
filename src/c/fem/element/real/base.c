@@ -164,7 +164,11 @@ int64_t elemd_allocate(elemd_t* elemd, uint64_t intorder){
 
     // Check first if the elemdent is already Initialized.
     if( elemd_is_started(elemd) ) {
-   
+
+        if ( elemd_is_allocated(elemd) ){
+            elemd_end(elemd);
+        }
+
         elemd->order    = intorder;
 
         // Define the Gaussian integration point coordinates and weights.
@@ -172,7 +176,7 @@ int64_t elemd_allocate(elemd_t* elemd, uint64_t intorder){
             &elemd->xi, &elemd->eta, &elemd->zeta, &elemd->w );
         
 
-        elemd->nip = elemd->xi.nip;
+        elemd->nip = fednum_nip(&elemd->xi);
 
         // Evaluate all basis functions at the integration points.
         // Loop through all derivatives

@@ -1088,19 +1088,19 @@ cdef class matsofe:
 
       res = fearrso_sum_OF(&Orhs.arr,&Flhs.arr,dhl)
 
-    # elif ( tlhs  == dmat ):
+    elif ( tlhs == dmat ): # RF
 
-    #   Dlhs = self
-    #   Frhs = other
+      Dlhs = self
+      Frhs = other
 
-    #   res = fearrso_sum_RO(&Dlhs.arr,&Frhs.arr, dhl)
+      res = fearrso_sum_RF(&Dlhs.nd, &Frhs.arr, dhl)
 
-    # elif ( trhs  == dmat ):
+    elif ( trhs == dmat ): # FR
 
-    #   Flhs = self
-    #   Drhs = other
+      Flhs = self
+      Drhs = other
 
-    #   res = fearrso_sum_RO(&Drhs.arr,&Flhs.arr, dhl)
+      res = fearrso_sum_RF(&Drhs.nd, &Flhs.arr, dhl)
 
     elif ( tlhs  == sotinum ): # oF
 
@@ -1217,19 +1217,19 @@ cdef class matsofe:
 
       res = fearrso_sub_FO(&Flhs.arr,&Orhs.arr,dhl)
 
-    # elif ( tlhs  == dmat ):
+    elif ( tlhs == dmat ): # RF
 
-    #   Dlhs = self
-    #   Frhs = other
+      Dlhs = self
+      Frhs = other
 
-    #   res = fearrso_sub_RO(&Dlhs.arr,&Frhs.arr, dhl)
+      res = fearrso_sub_RF(&Dlhs.nd, &Frhs.arr, dhl)
 
-    # elif ( trhs  == dmat ):
+    elif ( trhs == dmat ): # FR
 
-    #   Flhs = self
-    #   Drhs = other
+      Flhs = self
+      Drhs = other
 
-    #   res = fearrso_sub_OR(&Drhs.arr,&Flhs.arr, dhl)
+      res = fearrso_sub_FR(&Flhs.arr, &Drhs.nd, dhl)
 
     elif ( tlhs  == sotinum ): # oF
 
@@ -1345,19 +1345,19 @@ cdef class matsofe:
 
       res = fearrso_mul_OF(&Orhs.arr,&Flhs.arr,dhl)
 
-    # elif ( tlhs  == dmat ):
+    elif ( tlhs == dmat ): # RF
 
-    #   Dlhs = self
-    #   Frhs = other
+      Dlhs = self
+      Frhs = other
 
-    #   res = fearrso_mul_RO(&Dlhs.arr,&Frhs.arr, dhl)
+      res = fearrso_mul_RF(&Dlhs.nd, &Frhs.arr, dhl)
 
-    # elif ( trhs  == dmat ):
+    elif ( trhs == dmat ): # FR
 
-    #   Flhs = self
-    #   Drhs = other
+      Flhs = self
+      Drhs = other
 
-    #   res = fearrso_mul_RO(&Drhs.arr,&Flhs.arr, dhl)
+      res = fearrso_mul_RF(&Drhs.nd, &Flhs.arr, dhl)
 
     elif ( tlhs  == sotinum ): # oF
 
@@ -1474,19 +1474,19 @@ cdef class matsofe:
 
       res = fearrso_div_FO(&Flhs.arr,&Orhs.arr,dhl)
 
-    # elif ( tlhs  == dmat ):
+    elif ( tlhs == dmat ): # RF
 
-    #   Dlhs = self
-    #   Frhs = other
+      Dlhs = self
+      Frhs = other
 
-    #   res = fearrso_div_RO(&Dlhs.arr,&Frhs.arr, dhl)
+      res = fearrso_div_RF(&Dlhs.nd, &Frhs.arr, dhl)
 
-    # elif ( trhs  == dmat ):
+    elif ( trhs == dmat ): # FR
 
-    #   Flhs = self
-    #   Drhs = other
+      Flhs = self
+      Drhs = other
 
-    #   res = fearrso_div_OR(&Drhs.arr,&Flhs.arr, dhl)
+      res = fearrso_div_FR(&Flhs.arr, &Drhs.nd, dhl)
 
     elif ( tlhs  == sotinum ): # oF
 

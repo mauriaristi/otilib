@@ -2301,12 +2301,11 @@ cpdef gauss_integrate(object val, dnumfe w, object out = None ):
 
       Rres = out
       Rres._check_out()
-      fedarr_integrate_to( &F.arr, &w.num, &Rres.arr)
+      fedarr_integrate_to( &F.arr, &w.num, &Rres.nd)
 
     else:
 
-      cRres = fedarr_integrate( &F.arr, &w.num)
-      res   = dmat.create(&cRres)
+      res = F.gauss_integrate(w)
 
     # end if 
   else:

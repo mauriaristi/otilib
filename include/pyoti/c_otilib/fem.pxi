@@ -171,19 +171,6 @@ cdef extern from "oti/oti.h" nogil:
   
 
 
-  # From oti/fem/gauss/array/darr/structures.h
-
-  ctypedef struct fedarr_t: # {
-      arrso_t*      p_data;
-      uint64_t      nrows;
-      uint64_t      ncols;
-      uint64_t    nIntPts;
-      uint64_t    offsetx;
-      uint64_t    offsety;
-      uint64_t       size;
-  # } fedarr_t;
-
-
   # From oti/fem/gauss/scalar/real/structures.h
 
   ctypedef struct fereal_t: # {

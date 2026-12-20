@@ -6,6 +6,27 @@
 
 
 # ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+# :::::::::::::::::::::::::::::     CLASS  _MatsoExport    :::::::::::::::::::::
+# ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+@cython.freelist(32)
+cdef class _MatsoExport:
+  """
+  PURPOSE:      Base object of a matso.real NumPy view: pins the owning matso and counts live
+                views so matso.__init__ cannot free self.arr underneath an active view.
+  """
+
+  cdef matso owner
+
+  def __cinit__(self, matso owner):
+    self.owner = owner
+    owner._real_exports += 1
+
+  def __dealloc__(self):
+    if self.owner is not None:
+      self.owner._real_exports -= 1
+
+
+# ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 # :::::::::::::::::::::::::::::     CLASS  matso    ::::::::::::::::::::::::::::
 # ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 cdef class matso:
@@ -24,23 +45,116 @@ cdef class matso:
 
   #*****************************************************************************
   
+  def __cinit__(self):
+    """
+    PURPOSE:      Allocation hook: initialize descriptors before __init__.
+    """
+    #***************************************************************************
+
+    self.arr          = arrso_init()
+    self.FLAGS        = 0
+    self._lk          = 0
+    self._real_exports = 0
+
+  #-----------------------------------------------------------------------------
+
+  #*****************************************************************************
+  
   def __init__(self, realArray, ord_t order = 0, bases_t nbases = 0, object nnz = None): 
     """
     PURPOSE:      Python level constructor of the matso class.
 
     DESCRIPTION:  Creates a new matrix, reserving memory Assumes coefficient values to be all zeroes.
+                  Accepts any PEP 3118 buffer or DLPack object, or an object-dtype numpy.ndarray.
                  
     """
     #***************************************************************************
     global dhl
     
-    cdef uint64_t nrows, ncols, i,j
+    cdef uint64_t nrows, ncols, i, j
     cdef ord_t ordi
-    cdef coeff_t val 
+    cdef coeff_t val
+    cdef ndarr_t nd
+    cdef double* pdata
+    cdef int64_t s0, s1
+    cdef int status
+    cdef bint is_obj_nd
 
     _chk_order(order)
 
-    if isinstance( realArray, np.ndarray):
+    if self._real_exports > 0:
+
+      raise BufferError("cannot re-initialize a matso with live .real views")
+
+    # end if
+
+    if self.FLAGS != 0:
+
+      arrso_free(&self.arr)
+      self.FLAGS = 0
+
+    # end if
+
+    is_obj_nd = isinstance(realArray, np.ndarray) and (<np.ndarray>realArray).dtype == object
+    nd_init_empty(&nd)
+
+    if (not is_obj_nd
+        and (PyObject_CheckBuffer(realArray)
+             or (hasattr(realArray, "__dlpack__") and hasattr(realArray, "__dlpack_device__")))):
+
+      status = nd_from_object(realArray, OTI_F64, 0, &nd)
+      _nd_status("matso", status)
+
+      try:
+
+        if nd.ndim >= 3:
+
+          raise ValueError(_ndmsg("rank_limit", "pyoti.sparse", 2))
+
+        elif nd.ndim == 0:
+
+          self._lk = 2
+          self.arr = arrso_zeros_bases(1, 1, nbases, order, dhl)
+          self.FLAGS = 1
+          pdata = <double*>nd.data
+          if pdata != NULL:
+            arrso_set_item_ij_r(pdata[0], 0, 0, &self.arr, dhl)
+
+        elif nd.ndim == 1:
+
+          nrows = <uint64_t>nd.shape[0]
+          ncols = 1
+          self._lk = 1
+          self.arr = arrso_zeros_bases(nrows, ncols, nbases, order, dhl)
+          self.FLAGS = 1
+          pdata = <double*>nd.data
+          s0 = nd.strides[0]
+          for i in range(self.arr.nrows):
+            arrso_set_item_i_r(pdata[<int64_t>i * s0], i, &self.arr, dhl)
+
+        else: # nd.ndim == 2
+
+          nrows = <uint64_t>nd.shape[0]
+          ncols = <uint64_t>nd.shape[1]
+          self._lk = 0
+          self.arr = arrso_zeros_bases(nrows, ncols, nbases, order, dhl)
+          self.FLAGS = 1
+          pdata = <double*>nd.data
+          s0 = nd.strides[0]
+          s1 = nd.strides[1]
+          for i in range(self.arr.nrows):
+            for j in range(self.arr.ncols):
+              arrso_set_item_ij_r(pdata[<int64_t>i * s0 + <int64_t>j * s1], i, j, &self.arr, dhl)
+
+        # end if
+
+      finally:
+
+        nd_release(&nd)
+
+      # end try
+
+    elif isinstance( realArray, np.ndarray):
       
       ndim = realArray.ndim
       
@@ -51,6 +165,7 @@ cdef class matso:
       elif ( ndim == 0 ):
 
         self.arr = arrso_zeros_bases( 1, 1, nbases, order, dhl)
+        self.FLAGS = 1
         val = realArray.item()
         arrso_set_item_ij_r( val, 0, 0, &self.arr, dhl)
         self._lk = 2
@@ -63,6 +178,7 @@ cdef class matso:
 
 
         self.arr = arrso_zeros_bases( nrows, ncols, nbases, order, dhl)
+        self.FLAGS = 1
 
         for i in range(self.arr.nrows):
       
@@ -76,6 +192,7 @@ cdef class matso:
         nrows = realArray.shape[0]
         ncols = realArray.shape[1]
         self.arr = arrso_zeros_bases( nrows, ncols, nbases, order, dhl)
+        self.FLAGS = 1
 
         for i in range(self.arr.nrows):      
           for j in range(self.arr.ncols):
@@ -304,28 +421,63 @@ cdef class matso:
   @property
   def real(self):
     """
-    PURPOSE:      Get a numpy array with all coefficients in the real direction: a READ-ONLY COPY of
-                  the array's logical shape (writes would not reach the matso; use get_real or copy()).
+    PURPOSE:      Get a READ-ONLY zero-copy strided NumPy view of the coefficients in the real
+                  direction, with the array's logical shape. The matso stays alive as long as the
+                  view (or any slice derived from it) exists.
 
     """
     #***************************************************************************
 
-    cdef np.ndarray[coeff_t, ndim=2] tmp
-    cdef uint64_t i,j,k
+    cdef np.npy_intp dims[2]
+    cdef np.npy_intp bstrides[2]
+    cdef np.dtype descr
+    cdef np.ndarray arr
+    cdef _MatsoExport holder
+    cdef int nd
 
-    tmp = np.empty( (self.arr.nrows, self.arr.ncols) , dtype = np.float64)
+    if self.arr.size == 0 or self.arr.p_data == NULL:
 
-    for i in range(self.arr.nrows):
-      for j in range(self.arr.ncols):
-        k = j+i*self.arr.ncols
-        tmp[i,j] = self.arr.p_data[k].re
-      # end for
-    # end for
+      arr = np.empty(self.shape, dtype=np.float64)
+      np.PyArray_CLEARFLAGS(arr, np.NPY_ARRAY_WRITEABLE)
 
-    out = tmp.reshape(self.shape)
-    out.flags.writeable = False
+      return arr
 
-    return out
+    # end if
+
+    if self._lk == 0:
+
+      nd = 2
+      dims[0] = <np.npy_intp>self.arr.nrows
+      dims[1] = <np.npy_intp>self.arr.ncols
+      bstrides[0] = <np.npy_intp>(self.arr.ncols * sizeof(sotinum_t))
+      bstrides[1] = <np.npy_intp>sizeof(sotinum_t)
+
+    elif self._lk == 1:
+
+      nd = 1
+      dims[0] = <np.npy_intp>self.arr.nrows
+      bstrides[0] = <np.npy_intp>sizeof(sotinum_t)
+
+    else:
+
+      nd = 0
+
+    # end if
+
+    descr = np.PyArray_DescrFromType(np.NPY_DOUBLE)
+    # PyArray_NewFromDescr steals a reference to descr; Cython keeps its own.
+    _nd_incref(descr)
+    arr = _nd_new_from_descr(<PyTypeObject*>np.ndarray, descr, nd,
+                             dims if nd > 0 else NULL,
+                             bstrides if nd > 0 else NULL,
+                             <void*>&self.arr.p_data[0].re, 0, None)
+    np.PyArray_CLEARFLAGS(arr, np.NPY_ARRAY_WRITEABLE)
+    # Pin self through _MatsoExport so live views are counted and block re-init.
+    holder = _MatsoExport(self)
+    _nd_incref(holder)
+    np.PyArray_SetBaseObject(arr, holder)
+
+    return arr
 
 
   #-----------------------------------------------------------------------------
@@ -829,18 +981,16 @@ cdef class matso:
     elif ( tlhs  == dmat ):
 
       dlhs = self
-      dlhs._sync()
       rhs = other
 
-      res = arrso_sum_RO(&dlhs.arr,&rhs.arr, dhl)
+      res = arrso_sum_RO(&dlhs.nd, &rhs.arr, dhl)
 
     elif ( trhs  == dmat ):
 
       lhs = self
       drhs = other
-      drhs._sync()
 
-      res = arrso_sum_RO(&drhs.arr,&lhs.arr, dhl)
+      res = arrso_sum_RO(&drhs.nd, &lhs.arr, dhl)
 
     else:
 
@@ -934,18 +1084,16 @@ cdef class matso:
     elif ( tlhs  == dmat ):
 
       dlhs = self
-      dlhs._sync()
       rhs = other
 
-      res = arrso_sub_RO(&dlhs.arr,&rhs.arr, dhl)
+      res = arrso_sub_RO(&dlhs.nd, &rhs.arr, dhl)
 
     elif ( trhs  == dmat ):
 
       lhs = self
       drhs = other
-      drhs._sync()
 
-      res = arrso_sub_OR(&lhs.arr, &drhs.arr, dhl)
+      res = arrso_sub_OR(&lhs.arr, &drhs.nd, dhl)
 
     else:
 
@@ -1039,18 +1187,16 @@ cdef class matso:
     elif ( tlhs  == dmat ):
 
       dlhs = self
-      dlhs._sync()
       rhs = other
 
-      res = arrso_mul_RO(&dlhs.arr,&rhs.arr, dhl)
+      res = arrso_mul_RO(&dlhs.nd, &rhs.arr, dhl)
 
     elif ( trhs  == dmat ):
 
       lhs = self
       drhs = other
-      drhs._sync()
 
-      res = arrso_mul_RO(&drhs.arr,&lhs.arr, dhl)
+      res = arrso_mul_RO(&drhs.nd, &lhs.arr, dhl)
 
     else:
 
@@ -1146,18 +1292,16 @@ cdef class matso:
     elif ( tlhs  == dmat ):
 
       dlhs = self
-      dlhs._sync()
       rhs = other
 
-      res = arrso_div_RO(&dlhs.arr,&rhs.arr, dhl)
+      res = arrso_div_RO(&dlhs.nd, &rhs.arr, dhl)
 
     elif ( trhs  == dmat ):
 
       lhs = self
       drhs = other
-      drhs._sync()
 
-      res = arrso_div_OR(&lhs.arr, &drhs.arr, dhl)
+      res = arrso_div_OR(&lhs.arr, &drhs.nd, dhl)
 
     else:
 

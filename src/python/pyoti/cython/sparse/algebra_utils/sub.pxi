@@ -75,12 +75,11 @@ cdef object __sub__FX__(matsofe Flhs, object rhs, object out = None):
     # end if
   elif trhs == dmat:
     Rrhs = rhs
-    Rrhs._sync()
     if res_flag:
       Fres = out
-      fearrso_sub_FR_to( &Flhs.arr, &Rrhs.arr, &Fres.arr, dhl )
+      fearrso_sub_FR_to( &Flhs.arr, &Rrhs.nd, &Fres.arr, dhl )
     else:
-      cFres = fearrso_sub_FR( &Flhs.arr, &Rrhs.arr, dhl )
+      cFres = fearrso_sub_FR( &Flhs.arr, &Rrhs.nd, dhl )
       res = matsofe.create( &cFres )
     # end if
   elif trhs in number_types:
@@ -173,12 +172,11 @@ cdef object __sub__OX__(matso Olhs, object rhs, object out = None):
     # end if
   elif trhs == dmat:
     Rrhs = rhs
-    Rrhs._sync()
     if res_flag:
       Ores = _out_matso(out, Olhs)
-      arrso_sub_OR_to( &Olhs.arr, &Rrhs.arr, &Ores.arr, dhl )
+      arrso_sub_OR_to( &Olhs.arr, &Rrhs.nd, &Ores.arr, dhl )
     else:
-      cOres = arrso_sub_OR( &Olhs.arr, &Rrhs.arr, dhl )
+      cOres = arrso_sub_OR( &Olhs.arr, &Rrhs.nd, dhl )
       res = _sk(matso.create(&cOres), Olhs._lk)
     # end if
   elif trhs in number_types:
@@ -209,7 +207,6 @@ cdef object __sub__RX__(dmat Rlhs, object rhs, object out = None):
   PORPUSE: Subtraction between dmat and object.
 
   """
-  Rlhs._sync()
   #***************************************************************************************************
 
   global dhl
@@ -247,21 +244,22 @@ cdef object __sub__RX__(dmat Rlhs, object rhs, object out = None):
     Frhs = rhs
     if res_flag:
       Fres = out
-      fearrso_sub_RF_to( &Rlhs.arr, &Frhs.arr, &Fres.arr, dhl )
+      fearrso_sub_RF_to( &Rlhs.nd, &Frhs.arr, &Fres.arr, dhl )
     else:
-      cFres = fearrso_sub_RF( &Rlhs.arr, &Frhs.arr, dhl )
+      cFres = fearrso_sub_RF( &Rlhs.nd, &Frhs.arr, dhl )
       res = matsofe.create( &cFres )
     # end if
   elif trhs == matso:
     Orhs = rhs
     if res_flag:
       Ores = _out_matso(out, Orhs)
-      arrso_sub_RO_to( &Rlhs.arr, &Orhs.arr, &Ores.arr, dhl )
+      arrso_sub_RO_to( &Rlhs.nd, &Orhs.arr, &Ores.arr, dhl )
     else:
-      cOres = arrso_sub_RO( &Rlhs.arr, &Orhs.arr, dhl )
+      cOres = arrso_sub_RO( &Rlhs.nd, &Orhs.arr, dhl )
       res = _sk(matso.create(&cOres), Orhs._lk)
     # end if
   elif trhs == dmat:
+    Rlhs._sync()
     Rrhs = rhs
     Rrhs._sync()
     if res_flag:
@@ -273,6 +271,7 @@ cdef object __sub__RX__(dmat Rlhs, object rhs, object out = None):
       res = _dmat_like( dmat.create( &cRres ), Rlhs )
     # end if
   elif trhs in number_types:
+    Rlhs._sync()
     rrhs = rhs
     if res_flag:
       Rres = _dmat_out(out, Rlhs)

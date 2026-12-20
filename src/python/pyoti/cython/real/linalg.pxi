@@ -330,12 +330,11 @@ cpdef dot(object lhs, object rhs, object out = None):
     elif trhs is dmat:    # FR
 
       Rrhs = rhs
-      Rrhs._sync()
       if res_flag:
         Fres = out
-        fedarr_matmul_FR_to( &Flhs.arr, &Rrhs.arr ,&Fres.arr)
+        fedarr_matmul_FR_to( &Flhs.arr, &Rrhs.nd ,&Fres.arr)
       else:
-        cFres = fedarr_matmul_FR( &Flhs.arr, &Rrhs.arr )
+        cFres = fedarr_matmul_FR( &Flhs.arr, &Rrhs.nd )
         res = dmatfe.create(&cFres)
       # end if 
 
@@ -346,14 +345,13 @@ cpdef dot(object lhs, object rhs, object out = None):
   elif tlhs is dmat:
     
     Rlhs = lhs
-    Rlhs._sync()
     if   trhs is dmatfe: # RF
       Frhs = rhs
       if res_flag:
         Fres = out
-        fedarr_matmul_RF_to( &Rlhs.arr, &Frhs.arr ,&Fres.arr)
+        fedarr_matmul_RF_to( &Rlhs.nd, &Frhs.arr ,&Fres.arr)
       else:
-        cFres = fedarr_matmul_RF( &Rlhs.arr, &Frhs.arr )
+        cFres = fedarr_matmul_RF( &Rlhs.nd, &Frhs.arr )
         res = dmatfe.create(&cFres)
       # end if
 
@@ -522,7 +520,7 @@ cpdef det(object arr, object out = None):
   if   tarr is dmatfe:
     
     F = arr
-    _check_square(0, F.arr.nrows, F.arr.ncols)
+    _check_square(0, fedarr_nrows(&F.arr), fedarr_ncols(&F.arr))
     if res_flag:
       fres = out
       fedarr_det_to( &F.arr, &fres.num)
@@ -680,7 +678,7 @@ cpdef inv(object arr, object out = None):
 
   if   tarr is dmatfe:    
     F = arr
-    _check_square(0, F.arr.nrows, F.arr.ncols)
+    _check_square(0, fedarr_nrows(&F.arr), fedarr_ncols(&F.arr))
     if res_flag:
       Fres = out
       fedarr_invert_to( &F.arr, &Fres.arr)

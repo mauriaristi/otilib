@@ -156,3 +156,17 @@ foreach(p8_test soa_nd linalg aos_gauss_csr)
         add_test(NAME c_phase8_${p8_test}_test COMMAND test_c_phase8_${p8_test})
     endif()
 endforeach()
+
+# Phase 9 independent C oracle tests (PLAN-ndarray.md "Phase 9"; PLAN-ndarray-contracts.md 4.2, 11.8):
+#   sparse_interop  sotinum_t/status invariants, arrso_*_RO/_OR & fearrso_*_RF/_FR on ndarr_t,
+#                   arrso_real_view read-only strided view, get_im/get_deriv regression;
+#   real_gauss      fednum_t / fedarr_t on ndarr_t (nip, nrows, ncols) F-order, full API, aliasing,
+#                   ndarr_t operand layouts, elemd_t lifecycle.
+# A test whose source is not written yet is skipped, so the tree always configures.
+foreach(p9_test sparse_interop real_gauss)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_phase9_${p9_test}.c")
+        add_executable(test_c_phase9_${p9_test} test_phase9_${p9_test}.c)
+        target_link_libraries(test_c_phase9_${p9_test} oti oticwrap ${LINK_TARGET_OMP_C})
+        add_test(NAME c_phase9_${p9_test}_test COMMAND test_c_phase9_${p9_test})
+    endif()
+endforeach()

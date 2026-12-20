@@ -49,12 +49,11 @@ cdef object __div__FX__(dmatfe Flhs, object rhs, object out = None):
     # end if
   elif trhs == dmat:
     Rrhs = rhs
-    Rrhs._sync()
     if res_flag:
       Fres = out
-      fedarr_div_FR_to( &Flhs.arr, &Rrhs.arr, &Fres.arr )
+      fedarr_div_FR_to( &Flhs.arr, &Rrhs.nd, &Fres.arr )
     else:
-      cFres = fedarr_div_FR( &Flhs.arr, &Rrhs.arr )
+      cFres = fedarr_div_FR( &Flhs.arr, &Rrhs.nd )
       res = dmatfe.create( &cFres )
     # end if
   elif trhs in number_types:
@@ -115,9 +114,9 @@ cdef object __div__RX__(dmat Rlhs, object rhs, object out = None):
     Frhs = rhs
     if res_flag:
       Fres = out
-      fedarr_div_RF_to( &Rlhs.arr, &Frhs.arr, &Fres.arr )
+      fedarr_div_RF_to( &Rlhs.nd, &Frhs.arr, &Fres.arr )
     else:
-      cFres = fedarr_div_RF( &Rlhs.arr, &Frhs.arr )
+      cFres = fedarr_div_RF( &Rlhs.nd, &Frhs.arr )
       res = dmatfe.create( &cFres )
     # end if
   elif trhs == dmat:

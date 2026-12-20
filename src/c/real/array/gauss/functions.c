@@ -1,209 +1,83 @@
+// Real Gauss array (fedarr_t) math functions over ndarr_t.
 
+#define RFNA_DEF_UNARY(name, expr)                                                                  \
+    void fedarr_##name##_to(fedarr_t* arr, fedarr_t* res){                                          \
+        int64_t        nip, nrows, ncols, i, j, k;                                                  \
+        int64_t        as0, as1, as2, rs0, rs1, rs2;                                                \
+        const coeff_t* ad;                                                                          \
+        coeff_t*       rd;                                                                          \
+        if (!rfna_same_shape(arr, res) || !rfna_writable(res)){ return; }                           \
+        nip = (int64_t)fedarr_nip(res);                                                             \
+        nrows = (int64_t)fedarr_nrows(res);                                                         \
+        ncols = (int64_t)fedarr_ncols(res);                                                         \
+        if (nip == 0 || nrows == 0 || ncols == 0){ return; }                                        \
+        if (nd_may_share_memory(&arr->nd, &res->nd) == ND_SHARE_MAYBE){                             \
+            fedarr_t tmp = fedarr_createEmpty((uint64_t)nrows, (uint64_t)ncols, (uint64_t)nip);     \
+            if (fedarr_data(&tmp) != NULL){                                                         \
+                fedarr_##name##_to(arr, &tmp);                                                      \
+                fedarr_copy_to(&tmp, res);                                                          \
+            }                                                                                       \
+            fedarr_free(&tmp);                                                                      \
+            return;                                                                                 \
+        }                                                                                           \
+        ad = fedarr_data(arr); rd = fedarr_data(res);                                               \
+        if (ad == NULL || rd == NULL){ return; }                                                    \
+        if (rfna_is_f_contig(arr) && rfna_is_f_contig(res)){                                        \
+            int64_t n = nip * nrows * ncols;                                                        \
+            for (k = 0; k < n; k++){ coeff_t x = ad[k]; rd[k] = (expr); }                           \
+            return;                                                                                 \
+        }                                                                                           \
+        as0 = arr->nd.strides[0]; as1 = arr->nd.strides[1]; as2 = arr->nd.strides[2];               \
+        rs0 = res->nd.strides[0]; rs1 = res->nd.strides[1]; rs2 = res->nd.strides[2];               \
+        for (j = 0; j < ncols; j++){                                                                \
+            for (i = 0; i < nrows; i++){                                                            \
+                const coeff_t* ap = ad + i * as1 + j * as2;                                         \
+                coeff_t*       rp = rd + i * rs1 + j * rs2;                                         \
+                for (k = 0; k < nip; k++){ coeff_t x = ap[k * as0]; rp[k * rs0] = (expr); }         \
+            }                                                                                       \
+        }                                                                                           \
+    }                                                                                               \
+    fedarr_t fedarr_##name(fedarr_t* arr){                                                          \
+        fedarr_t res = fedarr_init();                                                               \
+        if (arr == NULL || arr->nd.ndim != 3){ return res; }                                        \
+        res = fedarr_createEmpty(fedarr_nrows(arr), fedarr_ncols(arr), fedarr_nip(arr));            \
+        fedarr_##name##_to(arr, &res);                                                              \
+        return res;                                                                                 \
+    }
 
+RFNA_DEF_UNARY(erf,   erf(x))
+RFNA_DEF_UNARY(atanh, atanh(x))
+RFNA_DEF_UNARY(asinh, asinh(x))
+RFNA_DEF_UNARY(acosh, acosh(x))
+RFNA_DEF_UNARY(tanh,  tanh(x))
+RFNA_DEF_UNARY(cbrt,  cbrt(x))
+RFNA_DEF_UNARY(sqrt,  sqrt(x))
+RFNA_DEF_UNARY(cosh,  cosh(x))
+RFNA_DEF_UNARY(sinh,  sinh(x))
+RFNA_DEF_UNARY(asin,  asin(x))
+RFNA_DEF_UNARY(acos,  acos(x))
+RFNA_DEF_UNARY(atan,  atan(x))
+RFNA_DEF_UNARY(tan,   tan(x))
+RFNA_DEF_UNARY(cos,   cos(x))
+RFNA_DEF_UNARY(sin,   sin(x))
+RFNA_DEF_UNARY(log10, log10(x))
+RFNA_DEF_UNARY(log,   log(x))
+RFNA_DEF_UNARY(exp,   exp(x))
 
-// ****************************************************************************************************
-fedarr_t fedarr_atanh(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-
-    fedarr_atanh_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_asinh(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-
-    fedarr_asinh_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_acosh(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-
-    fedarr_acosh_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_tanh(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-
-    fedarr_tanh_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_cbrt(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-
-    fedarr_cbrt_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_sqrt(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_sqrt_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_cosh(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_cosh_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_sinh(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_sinh_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_asin(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_asin_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_acos(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_acos_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_atan(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_atan_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_tan(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_tan_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_cos(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_cos_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_sin(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_sin_to(arr, &res);
-    
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
+#undef RFNA_DEF_UNARY
 
 // ****************************************************************************************************
 fedarr_t fedarr_logb(fedarr_t* arr, double base){
 
     fedarr_t res = fedarr_init();
 
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
+    if (arr == NULL || arr->nd.ndim != 3){
+
+        return res;
+
+    }
+
+    res = fedarr_createEmpty(fedarr_nrows(arr), fedarr_ncols(arr), fedarr_nip(arr));
     fedarr_logb_to(arr, base, &res);
 
     return res;
@@ -212,419 +86,193 @@ fedarr_t fedarr_logb(fedarr_t* arr, double base){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-fedarr_t fedarr_log10(fedarr_t* arr){
+void fedarr_logb_to(fedarr_t* arr, double base, fedarr_t* res){
 
-    fedarr_t res = fedarr_init();
+    int64_t        nip, nrows, ncols, i, j, k;
+    int64_t        as0, as1, as2, rs0, rs1, rs2;
+    const coeff_t* ad;
+    coeff_t*       rd;
+    coeff_t        lbase = log(base);
 
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_log10_to(arr, &res);
+    if (!rfna_same_shape(arr, res) || !rfna_writable(res)){
 
-    return res;
+        return;
+
+    }
+
+    nip   = (int64_t)fedarr_nip(res);
+    nrows = (int64_t)fedarr_nrows(res);
+    ncols = (int64_t)fedarr_ncols(res);
+
+    if (nip == 0 || nrows == 0 || ncols == 0){
+
+        return;
+
+    }
+
+    if (nd_may_share_memory(&arr->nd, &res->nd) == ND_SHARE_MAYBE){
+
+        fedarr_t tmp = fedarr_createEmpty((uint64_t)nrows, (uint64_t)ncols, (uint64_t)nip);
+
+        if (fedarr_data(&tmp) != NULL){
+
+            fedarr_logb_to(arr, base, &tmp);
+            fedarr_copy_to(&tmp, res);
+
+        }
+
+        fedarr_free(&tmp);
+        return;
+
+    }
+
+    ad = fedarr_data(arr);
+    rd = fedarr_data(res);
+
+    if (ad == NULL || rd == NULL){
+
+        return;
+
+    }
+
+    if (rfna_is_f_contig(arr) && rfna_is_f_contig(res)){
+
+        int64_t n = nip * nrows * ncols;
+
+        for (k = 0; k < n; k++){
+
+            rd[k] = log(ad[k]) / lbase;
+
+        }
+
+        return;
+
+    }
+
+    as0 = arr->nd.strides[0]; as1 = arr->nd.strides[1]; as2 = arr->nd.strides[2];
+    rs0 = res->nd.strides[0]; rs1 = res->nd.strides[1]; rs2 = res->nd.strides[2];
+
+    for (j = 0; j < ncols; j++){
+
+        for (i = 0; i < nrows; i++){
+
+            const coeff_t* ap = ad + i * as1 + j * as2;
+            coeff_t*       rp = rd + i * rs1 + j * rs2;
+
+            for (k = 0; k < nip; k++){
+
+                rp[k * rs0] = log(ap[k * as0]) / lbase;
+
+            }
+
+        }
+
+    }
 
 }
 // ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_log(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_log_to(arr, &res);
-
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-fedarr_t fedarr_exp(fedarr_t* arr){
-
-    fedarr_t res = fedarr_init();
-
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
-    
-    fedarr_exp_to(arr, &res);
-
-    return res;
-
-}
-// ----------------------------------------------------------------------------------------------------
-
 
 // ****************************************************************************************************
 fedarr_t fedarr_pow(fedarr_t* arr, double e){
 
     fedarr_t res = fedarr_init();
 
-    res = fedarr_zeros(arr->nrows, arr->ncols, arr->nip);
+    if (arr == NULL || arr->nd.ndim != 3){
 
+        return res;
+
+    }
+
+    res = fedarr_createEmpty(fedarr_nrows(arr), fedarr_ncols(arr), fedarr_nip(arr));
     fedarr_pow_to(arr, e, &res);
-    
+
     return res;
 
 }
 // ----------------------------------------------------------------------------------------------------
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// ****************************************************************************************************
-void fedarr_atanh_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_atanh_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_asinh_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_asinh_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_acosh_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_acosh_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_tanh_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_tanh_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_cbrt_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_cbrt_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_sqrt_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_sqrt_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_cosh_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_cosh_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_sinh_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_sinh_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_asin_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_asin_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_acos_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_acos_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_atan_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_atan_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_tan_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_tan_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_cos_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_cos_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_sin_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_sin_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_logb_to(fedarr_t* arr, double base, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_logb_to(&arr->p_data[i], base, &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_log10_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_log10_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_log_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_log_to(&arr->p_data[i], &res->p_data[i]);
-
-    } 
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void fedarr_exp_to(fedarr_t* arr, fedarr_t* res){
-
-    uint64_t i;
-
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
-
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_exp_to(&arr->p_data[i], &res->p_data[i]);
-
-    }
-
-}
-// ----------------------------------------------------------------------------------------------------
-
-
 // ****************************************************************************************************
 void fedarr_pow_to(fedarr_t* arr, double e, fedarr_t* res){
 
-    uint64_t i;
+    int64_t        nip, nrows, ncols, i, j, k;
+    int64_t        as0, as1, as2, rs0, rs1, rs2;
+    const coeff_t* ad;
+    coeff_t*       rd;
 
-    fedarr_dimCheck_FF_elementwise(arr, arr, res);
+    if (!rfna_same_shape(arr, res) || !rfna_writable(res)){
 
-    for( i = 0; i<arr->nip; i++){
-        
-        darr_pow_to(&arr->p_data[i], e, &res->p_data[i]);
+        return;
+
+    }
+
+    nip   = (int64_t)fedarr_nip(res);
+    nrows = (int64_t)fedarr_nrows(res);
+    ncols = (int64_t)fedarr_ncols(res);
+
+    if (nip == 0 || nrows == 0 || ncols == 0){
+
+        return;
+
+    }
+
+    if (nd_may_share_memory(&arr->nd, &res->nd) == ND_SHARE_MAYBE){
+
+        fedarr_t tmp = fedarr_createEmpty((uint64_t)nrows, (uint64_t)ncols, (uint64_t)nip);
+
+        if (fedarr_data(&tmp) != NULL){
+
+            fedarr_pow_to(arr, e, &tmp);
+            fedarr_copy_to(&tmp, res);
+
+        }
+
+        fedarr_free(&tmp);
+        return;
+
+    }
+
+    ad = fedarr_data(arr);
+    rd = fedarr_data(res);
+
+    if (ad == NULL || rd == NULL){
+
+        return;
+
+    }
+
+    if (rfna_is_f_contig(arr) && rfna_is_f_contig(res)){
+
+        int64_t n = nip * nrows * ncols;
+
+        for (k = 0; k < n; k++){
+
+            rd[k] = pow(ad[k], e);
+
+        }
+
+        return;
+
+    }
+
+    as0 = arr->nd.strides[0]; as1 = arr->nd.strides[1]; as2 = arr->nd.strides[2];
+    rs0 = res->nd.strides[0]; rs1 = res->nd.strides[1]; rs2 = res->nd.strides[2];
+
+    for (j = 0; j < ncols; j++){
+
+        for (i = 0; i < nrows; i++){
+
+            const coeff_t* ap = ad + i * as1 + j * as2;
+            coeff_t*       rp = rd + i * rs1 + j * rs2;
+
+            for (k = 0; k < nip; k++){
+
+                rp[k * rs0] = pow(ap[k * as0], e);
+
+            }
+
+        }
 
     }
 
 }
 // ----------------------------------------------------------------------------------------------------
-
-
-
-

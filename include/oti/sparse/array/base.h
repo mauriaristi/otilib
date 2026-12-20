@@ -249,6 +249,21 @@ arrso_t arrso_init(void);
 // ----------------------------------------------------------------------------------------------------
 
 /**************************************************************************************************//**
+@brief Build a read-only, temporary 2-D OTI_F64 strided ndarr_t view over the real parts of @p arr.
+
+The returned descriptor does not own memory (`buf == NULL`, `ND_WRITEABLE` clear) and is valid only
+while @p arr remains alive and unmodified.
+
+@param[in]  arr  Source sparse array.
+@param[out] out  Output descriptor (must be empty or a temporary on entry).
+
+@return OTI_OK on success, OTI_ERR_ARGUMENT on NULL pointers, OTI_ERR_SIZE on shape/stride overflow,
+        or a status from nd_wrap_trusted().
+******************************************************************************************************/
+int arrso_real_view(const arrso_t* arr, ndarr_t* out);
+// ----------------------------------------------------------------------------------------------------
+
+/**************************************************************************************************//**
 @brief Initialization of the arrso_t type. In this case, all pointers are initialized to NULL to avoid
        unwanted segmentation faults.
 

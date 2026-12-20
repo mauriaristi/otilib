@@ -55,7 +55,7 @@ arrso_t arrso_sum_OO(arrso_t* arr1, arrso_t* arr2, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-arrso_t arrso_sum_RO(darr_t* arr1, arrso_t* arr2, dhelpl_t dhl){
+arrso_t arrso_sum_RO(const ndarr_t* arr1, arrso_t* arr2, dhelpl_t dhl){
     // Perform R + O.
     arrso_t res;
     res = arrso_empty_like( arr2, dhl);
@@ -118,7 +118,7 @@ arrso_t arrso_sub_OO( arrso_t* arr1, arrso_t* arr2, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-arrso_t arrso_sub_OR( arrso_t* arr1, darr_t* arr2, dhelpl_t dhl){
+arrso_t arrso_sub_OR(arrso_t* arr1, const ndarr_t* arr2, dhelpl_t dhl){
     // Perform O - R
     arrso_t res;
     res = arrso_empty_like( arr1, dhl);
@@ -130,7 +130,7 @@ arrso_t arrso_sub_OR( arrso_t* arr1, darr_t* arr2, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-arrso_t arrso_sub_RO( darr_t* arr1, arrso_t* arr2, dhelpl_t dhl){
+arrso_t arrso_sub_RO(const ndarr_t* arr1, arrso_t* arr2, dhelpl_t dhl){
     // Perform R - O
     arrso_t res;
     res = arrso_empty_like( arr2, dhl);
@@ -217,7 +217,7 @@ arrso_t arrso_mul_OO(arrso_t* arr1, arrso_t* arr2, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-arrso_t arrso_mul_RO(darr_t* arr1, arrso_t* arr2, dhelpl_t dhl){
+arrso_t arrso_mul_RO(const ndarr_t* arr1, arrso_t* arr2, dhelpl_t dhl){
     // Perform R * O
     arrso_t res;
     res = arrso_empty_like( arr2, dhl);
@@ -277,7 +277,7 @@ arrso_t arrso_div_OO(arrso_t* arr1, arrso_t* arr2, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-arrso_t arrso_div_OR(arrso_t* arr1, darr_t* arr2, dhelpl_t dhl){
+arrso_t arrso_div_OR(arrso_t* arr1, const ndarr_t* arr2, dhelpl_t dhl){
     // Perform O/R
     arrso_t res;
     res = arrso_empty_like( arr1, dhl);
@@ -289,7 +289,7 @@ arrso_t arrso_div_OR(arrso_t* arr1, darr_t* arr2, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-arrso_t arrso_div_RO(darr_t* arr1, arrso_t* arr2, dhelpl_t dhl){
+arrso_t arrso_div_RO(const ndarr_t* arr1, arrso_t* arr2, dhelpl_t dhl){
     // Perform R/O
     arrso_t res;
     res = arrso_empty_like( arr2, dhl);

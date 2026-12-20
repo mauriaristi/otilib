@@ -9,6 +9,115 @@
 // } arrso_t;                ///< Array of OTIs type.
 
 
+// ----------------------------------------------------------------------------------------------------
+// Shared strided ndarr_t reader helpers (sparse.c unity-includes base.c before algebra_*.c/gauss.c).
+// ----------------------------------------------------------------------------------------------------
+
+static inline uint64_t arrso_nd_nrows(const ndarr_t* a){
+    if (a == NULL){
+        return 0;
+    }
+    return a->ndim == 0 ? 1 : (uint64_t)a->shape[0];
+}
+
+static inline uint64_t arrso_nd_ncols(const ndarr_t* a){
+    if (a == NULL){
+        return 0;
+    }
+    return a->ndim < 2 ? 1 : (uint64_t)a->shape[1];
+}
+
+static inline uint64_t arrso_nd_size(const ndarr_t* a){
+    return arrso_nd_nrows(a) * arrso_nd_ncols(a);
+}
+
+static inline void arrso_nd_check_real(const ndarr_t* a, const char* where){
+    int32_t d;
+    uint64_t nr, nc;
+
+    if (a == NULL || a->dtype != OTI_F64 || a->ndim < 0 || a->ndim > 2){
+        printf("ERROR: Invalid real ndarr_t in %s.\n", where);
+        exit(OTI_BadDim);
+    }
+    for (d = 0; d < a->ndim; d++){
+        if (a->shape[d] < 0){
+            printf("ERROR: Negative shape in real ndarr_t in %s.\n", where);
+            exit(OTI_BadDim);
+        }
+    }
+    nr = arrso_nd_nrows(a);
+    nc = arrso_nd_ncols(a);
+    if (nr > 0 && nc > 0 && a->data == NULL){
+        printf("ERROR: NULL data in non-empty real ndarr_t in %s.\n", where);
+        exit(OTI_BadDim);
+    }
+}
+
+static inline coeff_t arrso_nd_get(const ndarr_t* a, uint64_t i, uint64_t j){
+    const coeff_t* p;
+    int64_t off = 0;
+
+    if (a == NULL || a->data == NULL){
+        return 0.0;
+    }
+    p = (const coeff_t*)a->data;
+    if (a->ndim >= 1){
+        off += (int64_t)i * a->strides[0];
+    }
+    if (a->ndim >= 2){
+        off += (int64_t)j * a->strides[1];
+    }
+    return p[off];
+}
+
+static inline coeff_t arrso_nd_get_i(const ndarr_t* a, uint64_t k){
+    uint64_t nc = arrso_nd_ncols(a);
+    if (nc == 0 || a == NULL || a->data == NULL){
+        return 0.0;
+    }
+    return arrso_nd_get(a, k / nc, k % nc);
+}
+
+static inline int arrso_nd_overlaps_arrso(const ndarr_t* a, const arrso_t* b){
+    int64_t lo_el = 0, hi_el = 0;
+    int64_t lo_b, hi_b;
+    uintptr_t a_lo, a_hi, b_lo, b_hi;
+
+    if (a == NULL || b == NULL || a->data == NULL || b->p_data == NULL || b->size == 0){
+        return 0;
+    }
+    if (nd_extent(a, &lo_el, &hi_el) != OTI_OK){
+        return 0;
+    }
+
+    lo_b = lo_el * (int64_t)sizeof(coeff_t);
+    hi_b = (hi_el + 1) * (int64_t)sizeof(coeff_t);
+
+    a_lo = (uintptr_t)a->data + (uintptr_t)lo_b;
+    a_hi = (uintptr_t)a->data + (uintptr_t)hi_b;
+    b_lo = (uintptr_t)b->p_data;
+    b_hi = (uintptr_t)b->p_data + (uintptr_t)(b->size * sizeof(sotinum_t));
+
+    return (a_lo < b_hi) && (b_lo < a_hi);
+}
+
+static inline coeff_t* arrso_nd_snapshot(const ndarr_t* a, uint64_t n){
+    coeff_t* buf;
+    uint64_t i;
+
+    buf = (coeff_t*)malloc(n * sizeof(coeff_t));
+    if (buf == NULL){
+        printf("ERROR: Out of memory snapshotting aliased real ndarr_t.\n");
+        exit(OTI_OutOfMemory);
+    }
+    for (i = 0; i < n; i++){
+        buf[i] = arrso_nd_get_i(a, i);
+    }
+    return buf;
+}
+// ----------------------------------------------------------------------------------------------------
+
+
 // ****************************************************************************************************
 void arrso_taylor_integrate_to( coeff_t* deltas, arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     
@@ -1316,6 +1425,46 @@ inline arrso_t arrso_init(void){
     res.flag  = 0;
 
     return res;
+
+}
+// ----------------------------------------------------------------------------------------------------
+
+// ****************************************************************************************************
+int arrso_real_view(const arrso_t* arr, ndarr_t* out){
+
+    int64_t shape[2];
+    int64_t strides[2];
+    int64_t step;
+    int64_t nr, nc;
+    void* data;
+
+    if (arr == NULL || out == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+    if (arr->nrows > (uint64_t)INT64_MAX || arr->ncols > (uint64_t)INT64_MAX){
+        return OTI_ERR_SIZE;
+    }
+
+    step = (int64_t)(sizeof(sotinum_t) / sizeof(coeff_t));
+    nr   = (int64_t)arr->nrows;
+    nc   = (int64_t)arr->ncols;
+
+    if (nc > INT64_MAX / step){
+        return OTI_ERR_SIZE;
+    }
+
+    shape[0]   = nr;
+    shape[1]   = nc;
+    strides[0] = nc * step;
+    strides[1] = step;
+
+    if (arr->size == 0 || arr->p_data == NULL){
+        data = NULL;
+    } else {
+        data = (void*)&arr->p_data[0].re;
+    }
+
+    return nd_wrap_trusted(data, OTI_F64, 2, shape, strides, 0, out);
 
 }
 // ----------------------------------------------------------------------------------------------------

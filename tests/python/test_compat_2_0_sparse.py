@@ -727,8 +727,8 @@ def test_chained_assignment_writes_into_a_discarded_copy():
 # ********************************************************************************************************
 def test_real_is_a_read_only_copy():
     """
-    Row 5: ``matso.real`` is a read-only copy: writing raises ``ValueError``, and the copy does not
-    share memory with the array.
+    Row 5 (Phase 9): ``matso.real`` is a read-only zero-copy strided view: writing raises
+    ``ValueError``, and the view shares memory with the array.
     """
 
     array, real = _make((3, 4))
@@ -743,7 +743,7 @@ def test_real_is_a_read_only_copy():
     # end with
 
     np.testing.assert_array_equal(view, real)
-    assert not np.shares_memory(view, array.real)
+    assert np.shares_memory(view, array.real)
 
 # end function
 # --------------------------------------------------------------------------------------------------------

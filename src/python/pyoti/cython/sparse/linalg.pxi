@@ -283,7 +283,7 @@ cdef object _row_view(object obj):
   cdef matso O
   cdef dmat  R
   cdef arrso_t hdr
-  cdef darr_t  rdr
+  cdef ndarr_t tmp, kept
   cdef uint64_t t
 
   if type(obj) is matso:
@@ -299,13 +299,20 @@ cdef object _row_view(object obj):
   # end if
 
   R = obj
-  R._sync()
-  rdr = R.arr
-  t = rdr.nrows
-  rdr.nrows = 1
-  rdr.ncols = t
+  nd_init_empty(&tmp)
+  nd_init_empty(&kept)
+  _nd_status("dot", nd_view_transpose(&R.nd, 0, NULL, &tmp), &R.nd)
+  _nd_status("dot", nd_view_retain(&tmp, &kept), &R.nd)
 
-  return dmat.create(&rdr, 0)
+  try:
+
+    return dmat.create_view(&kept, 0)
+
+  finally:
+
+    nd_release(&kept)
+
+  # end try
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -575,12 +582,11 @@ cdef object _dot2d(object lhs, object rhs, object out):
     elif trhs is dmat:    # FR
 
       Rrhs = rhs
-      Rrhs._sync()
       if res_flag:
         Fres = out
-        fearrso_matmul_FR_to( &Flhs.arr, &Rrhs.arr ,&Fres.arr, dhl)
+        fearrso_matmul_FR_to( &Flhs.arr, &Rrhs.nd, &Fres.arr, dhl)
       else:
-        cFres = fearrso_matmul_FR( &Flhs.arr, &Rrhs.arr , dhl)
+        cFres = fearrso_matmul_FR( &Flhs.arr, &Rrhs.nd, dhl)
         res = matsofe.create(&cFres)
       # end if 
 
@@ -615,12 +621,11 @@ cdef object _dot2d(object lhs, object rhs, object out):
     elif trhs is dmat:    # OR
     
       Rrhs = rhs
-      Rrhs._sync()
       if res_flag:
         Ores = out
-        arrso_matmul_OR_to( &Olhs.arr, &Rrhs.arr ,&Ores.arr, dhl)
+        arrso_matmul_OR_to( &Olhs.arr, &Rrhs.nd, &Ores.arr, dhl)
       else:
-        cOres = arrso_matmul_OR( &Olhs.arr, &Rrhs.arr , dhl)
+        cOres = arrso_matmul_OR( &Olhs.arr, &Rrhs.nd, dhl)
         res = matso.create(&cOres)
       # end if 
 
@@ -647,14 +652,13 @@ cdef object _dot2d(object lhs, object rhs, object out):
   elif tlhs is dmat:
     
     Rlhs = lhs
-    Rlhs._sync()
     if   trhs is matsofe: # RF
       Frhs = rhs
       if res_flag:
         Fres = out
-        fearrso_matmul_RF_to( &Rlhs.arr, &Frhs.arr ,&Fres.arr, dhl)
+        fearrso_matmul_RF_to( &Rlhs.nd, &Frhs.arr, &Fres.arr, dhl)
       else:
-        cFres = fearrso_matmul_RF( &Rlhs.arr, &Frhs.arr , dhl)
+        cFres = fearrso_matmul_RF( &Rlhs.nd, &Frhs.arr, dhl)
         res = matsofe.create(&cFres)
       # end if 
 
@@ -662,13 +666,14 @@ cdef object _dot2d(object lhs, object rhs, object out):
       Orhs = rhs
       if res_flag:
         Ores = out
-        arrso_matmul_RO_to( &Rlhs.arr, &Orhs.arr ,&Ores.arr, dhl)
+        arrso_matmul_RO_to( &Rlhs.nd, &Orhs.arr, &Ores.arr, dhl)
       else:
-        cOres = arrso_matmul_RO( &Rlhs.arr, &Orhs.arr , dhl)
+        cOres = arrso_matmul_RO( &Rlhs.nd, &Orhs.arr, dhl)
         res = matso.create(&cOres)
       # end if 
 
     elif trhs is dmat:    # RR
+      Rlhs._sync()
       Rrhs = rhs
       Rrhs._sync()
       if res_flag:

@@ -512,7 +512,7 @@ static void ndbl_scratch_free(ndbl_scratch_t* s){
 
     if (s->slot != NULL){
         for (w = 0; w < s->nslots; w++){
-            free(s->slot[w]);
+            ndb_aligned_free(s->slot[w]);
         }
         free(s->slot);
     }
@@ -548,7 +548,7 @@ static int ndbl_gemm_once(oti_ctx* ctx, const ndbl_plan_t* pl, double alpha, con
         ndbl_exec_gemm(pl, alpha, pa, pb, beta, pc, s);
     }
 
-    free(s);
+    ndb_aligned_free(s);
 
     return st;
 
@@ -1333,8 +1333,8 @@ static int ndbl_dot_run(oti_ctx* ctx, const ndbl_v_t* x, const ndbl_v_t* y, doub
         *res = oti_ddot((int)x->n, px, ix, py, iy);
     }
 
-    free(tx);
-    free(ty);
+    ndb_aligned_free(tx);
+    ndb_aligned_free(ty);
 
     return st;
 
@@ -1429,9 +1429,9 @@ static int ndbl_gemv_run(oti_ctx* ctx, double alpha, ndbl_m2_t a, const ndbl_v_t
 
     }
 
-    free(ta);
-    free(tx);
-    free(ty);
+    ndb_aligned_free(ta);
+    ndb_aligned_free(tx);
+    ndb_aligned_free(ty);
 
     return st;
 
@@ -1835,9 +1835,9 @@ int nd_ger(oti_ctx* ctx, double alpha, const ndarr_t* x, const ndarr_t* y, ndarr
             }
         }
 
-        free(ta);
-        free(tx);
-        free(ty);
+        ndb_aligned_free(ta);
+        ndb_aligned_free(tx);
+        ndb_aligned_free(ty);
 
     }
 
@@ -1937,7 +1937,7 @@ int nd_axpy(oti_ctx* ctx, double alpha, const ndarr_t* x, ndarr_t* y){
             oti_daxpy((int)vx.n, alpha, px, ix, py, iy);
         }
 
-        free(tx);
+        ndb_aligned_free(tx);
 
     }
 
@@ -2045,7 +2045,7 @@ static int ndbl_l1_reduce(oti_ctx* ctx, const ndarr_t* x, int which, double* dre
         }
     }
 
-    free(t);
+    ndb_aligned_free(t);
 
     return st;
 

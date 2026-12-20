@@ -13,7 +13,7 @@
  *   9. Pool init-failure -> serial fallback (oti_exec_test_fail_pool_init)
  *  10. pthread_atfork() child re-creation (pthreads build, non-TSan)
  */
-#if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+#if !defined(__APPLE__) && !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 
@@ -24,8 +24,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include <oti/core.h>
 #include <oti/core/exec.h>
@@ -718,7 +720,7 @@ static void test_shutdown_and_fail_fallback(void){
  * 10. pthread_atfork() child pool re-creation (pthreads build, non-TSan)
  * ============================================================================ */
 
-#if PT_BUILD_PTHREADS && !PT_UNDER_TSAN
+#if PT_BUILD_PTHREADS && !PT_UNDER_TSAN && !defined(_WIN32)
 static void test_atfork(void){
     oti_ctx ctx;
     int workers[32];
@@ -769,10 +771,10 @@ int main(void){
     test_cas_retain_grow();
     test_blas_scopes_pthreads();
     test_shutdown_and_fail_fallback();
-#if PT_BUILD_PTHREADS && !PT_UNDER_TSAN
+#if PT_BUILD_PTHREADS && !PT_UNDER_TSAN && !defined(_WIN32)
     test_atfork();
 #else
-    printf("skipped: atfork test (not pthreads build or under TSan)\n");
+    printf("skipped: atfork test (not pthreads build, Windows, or under TSan)\n");
 #endif
 
     dhelp_free(&dhl);

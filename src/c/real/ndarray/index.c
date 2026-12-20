@@ -817,7 +817,7 @@ static int ndx_get(oti_ctx* ctx, const ndarr_t* src, int32_t nidx, const nd_inde
         }
     }
 
-    free(pl.off);
+    ndb_aligned_free(pl.off);
     if (st != OTI_OK){
         nd_release(res);
     }
@@ -929,7 +929,7 @@ static int ndx_set(oti_ctx* ctx, ndarr_t* dst, int32_t nidx, const nd_index_t* i
     }
 
     nd_release(&tmp);
-    free(pl.off);
+    ndb_aligned_free(pl.off);
 
     return st;
 

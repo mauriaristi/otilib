@@ -8,7 +8,9 @@
 //   argument order, NONE none.
 // - The probe: vendor and convention equal the build-time values (lapack_config.h); name and caps are
 //   printed. oti_lapack_lwork(), the int-limit hook, the provider rejections and the BLAS scopes.
+#if !defined(_WIN32)
 #include <dlfcn.h>
+#endif
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -1373,6 +1375,7 @@ static void fk_exe_dgemm(void){
 // -------------------------------------------------------------------------------------------------------
 
 
+#if !defined(_WIN32)
 // *******************************************************************************************************
 // Probes a provider loaded with dlopen(RTLD_LOCAL) (independently of the linked one) and checks that
 // only its own image's capability symbols count (checker W2 finding 5). Skipped when absent.
@@ -1421,6 +1424,7 @@ static void probe_loaded(const char* path, int accelerate){
 
 }
 // -------------------------------------------------------------------------------------------------------
+#endif
 
 
 // *******************************************************************************************************
@@ -1445,6 +1449,11 @@ static void test_probe_provenance(void){
     check_int("hidden-symbol provider name", strcmp(t.name, "exe provider"), 0);
 
     // Two independently loaded providers (whichever exist on this machine).
+#if defined(_WIN32)
+    (void)conda;
+    (void)path;
+    printf("  provenance: dlopen(RTLD_LOCAL) provider check skipped on Windows\n");
+#else
 #if defined(__APPLE__)
     probe_loaded("/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/"
                  "vecLib.framework/Versions/A/libBLAS.dylib", 1);
@@ -1460,6 +1469,7 @@ static void test_probe_provenance(void){
     } else {
         probe_loaded(NULL, 0);
     }
+#endif
 
 }
 // -------------------------------------------------------------------------------------------------------

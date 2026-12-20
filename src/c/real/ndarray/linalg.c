@@ -460,7 +460,7 @@ static int ndl_solve_into(oti_ctx* ctx, const ndl_rhs_t* r, const ndarr_t* b, nd
             st = nd_assign(ctx, b, &snap);
         }
         if (st != OTI_OK){
-            free(snap_mem);
+            ndb_aligned_free(snap_mem);
             return st;
         }
 
@@ -484,7 +484,7 @@ static int ndl_solve_into(oti_ctx* ctx, const ndl_rhs_t* r, const ndarr_t* b, nd
         ndbl_scratch_free(&scr);
     }
 
-    free(snap_mem);
+    ndb_aligned_free(snap_mem);
 
     return st;
 
@@ -1443,7 +1443,7 @@ static int ndl_tri_common(oti_ctx* ctx, int32_t kind, const ndarr_t* t, const nd
         st = ndl_solve_into(ctx, &r, b, out, kind == 0 ? ndl_cho_fn : ndl_trs_fn, &f, held);
     }
 
-    free(tmp);
+    ndb_aligned_free(tmp);
 
     return st;
 

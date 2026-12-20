@@ -30,8 +30,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 #include <oti/oti.h>
 #include <oti/dense.h>
 #include <oti/real/ndarray.h>
@@ -45,6 +47,16 @@ static int n_failed = 0;
 /// Runs fn in a forked child and reports pass / fail; a signal or a nonzero exit code is a failure.
 static void run_case(const char* name, int (*fn)(void)){
 
+#if defined(_WIN32)
+    int bad = fn();
+
+    if (!bad){
+        printf("passed: %s\n", name);
+    } else {
+        printf("FAILED: %s (returned %d)\n", name, bad);
+        n_failed++;
+    }
+#else
     pid_t pid;
     int w = 0;
 
@@ -67,6 +79,7 @@ static void run_case(const char* name, int (*fn)(void)){
         printf("FAILED: %s (exit code %d)\n", name, WIFEXITED(w) ? WEXITSTATUS(w) : -1);
         n_failed++;
     }
+#endif
 
 }
 // -------------------------------------------------------------------------------------------------------

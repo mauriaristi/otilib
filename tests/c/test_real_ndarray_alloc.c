@@ -15,7 +15,7 @@
  * path (same descriptor, flags, state, sizes, zone; budgets honoured when set; the same statuses for
  * declined requests; failure injection still fires), and the last-reference release (views and
  * exports released in either order; concurrent last releases destroy a buffer exactly once). */
-#if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+#if !defined(__APPLE__) && !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L   // contracts S23
 #endif
 #include <stdio.h>
@@ -23,9 +23,11 @@
 #include <string.h>
 #include <stdint.h>
 #include <pthread.h>
+#if !defined(_WIN32)
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/wait.h>
+#endif
 #include <oti/core/exec.h>
 #include <oti/real/ndarray/structures.h>
 #include <oti/real/ndarray/buffer.h>
@@ -827,7 +829,7 @@ static void test_threads(void){
 // -------------------------------------------------------------------------------------------------------
 
 
-#ifdef TA_ASAN
+#if defined(TA_ASAN) && !defined(_WIN32)
 // *******************************************************************************************************
 // Forks a child that reads a released scratch block (mode 0: the top one; 1: one in the middle); ASan
 // must abort it. Returns 1 when the child failed (the expected outcome).
@@ -1339,7 +1341,7 @@ int main(void){
     test_fast_statuses();
     test_fast_budgets_fail();
     test_release_last();
-#ifdef TA_ASAN
+#if defined(TA_ASAN) && !defined(_WIN32)
     test_asan_stale();
 #endif
     check(nd_scratch_release() == OTI_OK, "end: the main thread's arena is freed");

@@ -18,6 +18,9 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
 
 // AddressSanitizer: released scratch blocks are poisoned so stale uses are reported.
 #ifdef __has_feature
@@ -163,22 +166,42 @@ static void* ndb_malloc(size_t nbytes){
 
 
 // *******************************************************************************************************
-// 64-byte aligned allocation without the failure injection. Free with free().
+// 64-byte aligned allocation without the failure injection. Free ONLY with ndb_aligned_free().
 static void* ndb_raw_aligned(size_t nbytes){
 
+    size_t sz = nbytes > 0 ? nbytes : 1;
+
+#if defined(_WIN32)
+    return _aligned_malloc(sz, NDB_ALIGN);
+#else
     void* p = NULL;
 
-    if (posix_memalign(&p, NDB_ALIGN, nbytes > 0 ? nbytes : 1) != 0){
+    if (posix_memalign(&p, NDB_ALIGN, sz) != 0){
         return NULL;
     }
 
     return p;
+#endif
 
 }
 // -------------------------------------------------------------------------------------------------------
 
 
-// Alignment malloc() gives on the supported platforms (64-bit Linux and macOS).
+// *******************************************************************************************************
+// Frees memory returned by ndb_raw_aligned() or ndb_aligned_alloc().
+static inline void ndb_aligned_free(void* p){
+
+#if defined(_WIN32)
+    _aligned_free(p);
+#else
+    free(p);
+#endif
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// Alignment malloc() gives on the supported platforms (64-bit Linux, macOS, and Windows UCRT).
 #define NDB_MALLOC_ALIGN 16
 
 
@@ -196,13 +219,12 @@ static nd_buffer_t* ndb_heap_block(size_t nbytes){
     if (p == NULL){
         return NULL;
     }
-    if (((uintptr_t)p & (uintptr_t)(NDB_MALLOC_ALIGN - 1)) != 0){    // not on the supported platforms
+    if (((uintptr_t)p & (uintptr_t)(NDB_MALLOC_ALIGN - 1)) != 0){    // fallback if malloc < 16-aligned
         free(p);
-        b = (nd_buffer_t*)ndb_raw_aligned(nbytes);
-        if (b != NULL){
-            b->ar_prev = 0;
+        p = (char*)malloc(nbytes + (size_t)NDB_ALIGN);
+        if (p == NULL){
+            return NULL;
         }
-        return b;
     }
     a = ((uintptr_t)p + (uintptr_t)(NDB_ALIGN - 1)) & ~(uintptr_t)(NDB_ALIGN - 1);
     b = (nd_buffer_t*)a;
@@ -227,9 +249,9 @@ static inline void ndb_heap_block_free(nd_buffer_t* b){
 // *******************************************************************************************************
 // The data of a library buffer stored apart from its control block (above NDB_INLINE_MAX bytes, or after
 // growth), NDB_ALIGN-aligned, through the failure injection. Taken from malloc() with NDB_ALIGN bytes of
-// slack and aligned by hand, as the control blocks are (ndb_heap_block()); the shift (16 to 64 bytes)
+// slack and aligned by hand, as the control blocks are (ndb_heap_block()); the shift (1 to 64 bytes)
 // is kept in the byte just before the data, because a scratch block's fields are all in use. Free only
-// with ndb_data_free(). Temporaries keep ndb_aligned_alloc().
+// with ndb_data_free(). Temporaries keep ndb_aligned_alloc() / ndb_aligned_free().
 static char* ndb_data_alloc(size_t nbytes){
 
     char* p;
@@ -242,15 +264,8 @@ static char* ndb_data_alloc(size_t nbytes){
     if (p == NULL){
         return NULL;
     }
-    if (((uintptr_t)p & (uintptr_t)(NDB_MALLOC_ALIGN - 1)) != 0){    // not on the supported platforms
-        free(p);
-        p = (char*)ndb_raw_aligned(nbytes + (size_t)NDB_ALIGN);
-        if (p == NULL){
-            return NULL;
-        }
-    }
     a = (char*)(((uintptr_t)p + (uintptr_t)NDB_ALIGN) & ~(uintptr_t)(NDB_ALIGN - 1));
-    a[-1] = (char)(a - p);    // 16 .. 64: p is at least NDB_MALLOC_ALIGN-aligned
+    a[-1] = (char)(a - p);    // 1 .. 64: safe for any alignment of p
 
     return a;
 
@@ -271,7 +286,8 @@ static inline void ndb_data_free(void* data){
 
 
 // *******************************************************************************************************
-// 64-byte aligned allocation through the failure injection (array data, temporaries). Free with free().
+// 64-byte aligned allocation through the failure injection (array data, temporaries). Free ONLY with
+// ndb_aligned_free().
 static void* ndb_aligned_alloc(size_t nbytes){
 
     if (ndb_inject_fail()){
@@ -296,7 +312,7 @@ static void ndb_arena_destroy(void* p){
     }
     if (ar->live == 0){
         NDB_UNPOISON(ar->mem, ar->cap);
-        free(ar->mem);
+        ndb_aligned_free(ar->mem);
         free(ar);
     }
 
@@ -363,7 +379,7 @@ static nd_buffer_t* ndb_arena_take(ndb_arena_t* ar, int64_t size){
                 cap *= 2;
             }
             NDB_UNPOISON(ar->mem, ar->cap);
-            free(ar->mem);
+            ndb_aligned_free(ar->mem);
             ar->mem = (char*)ndb_raw_aligned((size_t)cap);
             ar->cap = (ar->mem != NULL) ? cap : 0;
             NDB_POISON(ar->mem, ar->cap);
@@ -1682,7 +1698,7 @@ int nd_scratch_release(void){
         return OTI_ERR_BUSY;
     }
     NDB_UNPOISON(ar->mem, ar->cap);
-    free(ar->mem);
+    ndb_aligned_free(ar->mem);
     ar->mem = NULL;
     ar->cap = 0;
     ar->top = 0;

@@ -1,6 +1,6 @@
 // dladdr() / Dl_info under the Release build's -std=c99 on glibc (contracts S23): _GNU_SOURCE, not
-// _POSIX_C_SOURCE, before any system header. Not defined on Apple.
-#if !defined(__APPLE__) && !defined(_GNU_SOURCE)
+// _POSIX_C_SOURCE, before any system header. Not defined on Apple or Windows.
+#if !defined(__APPLE__) && !defined(_WIN32) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif
 
@@ -24,7 +24,20 @@
 // store and read with an acquire load (S9); oti_blas_caps() is one acquire load of the once-probed
 // table, never a probe per loop (critic W1 finding 9.2).
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef NOGDI
+#define NOGDI
+#endif
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 #include <limits.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -113,6 +126,177 @@ static inline oti_lapack_fn olp_ptr_to_fn(void* p){
 // -------------------------------------------------------------------------------------------------------
 
 
+// *******************************************************************************************************
+// Accelerate's per-thread BLASSetThreading / BLASGetThreading: kept only if a test call
+// BLASSetThreading(BLASGetThreading()) returns 0 ([cL9]).
+static int32_t olp_probe_accel_threading(oti_lapack_provider_t* t){
+
+    olp_set_threading_t set;
+    olp_get_threading_t get;
+
+    if (t->blas_set_threading == NULL || t->blas_get_threading == NULL){
+        t->blas_set_threading = NULL;
+        t->blas_get_threading = NULL;
+        return 0;
+    }
+
+    set = (olp_set_threading_t)t->blas_set_threading;
+    get = (olp_get_threading_t)t->blas_get_threading;
+
+    if (set(get()) != 0){
+        t->blas_set_threading = NULL;
+        t->blas_get_threading = NULL;
+        return 0;
+    }
+
+    return OTI_BLAS_CAP_ACCEL_THREADING;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+#if defined(_WIN32)
+// *******************************************************************************************************
+// Module handle containing `addr` (without incrementing its reference count), or NULL.
+static HMODULE olp_module_of(void* addr){
+
+    HMODULE hmod = NULL;
+
+    if (addr == NULL){
+        return NULL;
+    }
+
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                                | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCSTR)addr, &hmod)){
+        return NULL;
+    }
+
+    return hmod;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// GetProcAddress() from the provider's own module only (never globally across unrelated DLLs).
+static oti_lapack_fn olp_lookup_mod(HMODULE hmod, const char* name){
+
+    FARPROC p;
+    oti_lapack_fn fn = NULL;
+
+    if (hmod == NULL){
+        return NULL;
+    }
+
+    p = GetProcAddress(hmod, name);
+
+    if (p != NULL && sizeof(p) == sizeof(fn)){
+        memcpy(&fn, &p, sizeof(fn));
+    }
+
+    return fn;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// The run-time probe on Windows (8.3, 8.4): checks capability symbols strictly in the provider's own
+// DLL (never across unrelated DLLs). For the default linked table whose dgemm_ points at a MinGW
+// import thunk inside liboti.dll itself, find the already-loaded BLAS DLL exporting dgemm_.
+static void olp_probe_win32(oti_lapack_provider_t* t){
+
+    HMODULE       hmod     = olp_module_of(olp_fn_to_ptr(t->dgemm));
+    HMODULE       self_mod = NULL;
+    oti_lapack_fn f;
+    int32_t       caps     = 0;
+
+    t->set_threads_local  = NULL;
+    t->blas_set_threading = NULL;
+    t->blas_get_threading = NULL;
+
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                           | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       (LPCSTR)&olp_probe_win32, &self_mod);
+
+    if (hmod != NULL && hmod == self_mod && t->dgemm == olp_default.dgemm){
+        static const char* const k_blas_dlls[] = {
+            "libopenblas.dll", "mkl_rt.2.dll", "mkl_rt.dll", "libblas.dll", "liblapack.dll"
+        };
+        size_t i;
+
+        hmod = NULL;
+        for (i = 0; i < sizeof(k_blas_dlls) / sizeof(k_blas_dlls[0]); i++){
+            HMODULE m = GetModuleHandleA(k_blas_dlls[i]);
+            if (m != NULL && GetProcAddress(m, "dgemm_") != NULL){
+                hmod = m;
+                break;
+            }
+        }
+    }
+
+    if (hmod == NULL){
+        t->caps = 0;
+        return;
+    }
+
+    f = olp_lookup_mod(hmod, "openblas_get_parallel");
+
+    if (f != NULL){
+
+        int par = ((olp_int_void_t)f)();
+
+        if (t->vendor == OTI_LAPACK_VENDOR_GENERIC || t->vendor == OTI_LAPACK_VENDOR_UNKNOWN){
+            t->vendor = OTI_LAPACK_VENDOR_OPENBLAS;
+        }
+        if (par == 0){
+            caps |= OTI_BLAS_CAP_SERIAL_BUILD;
+        } else if (par == 2){
+#if defined(OTI_PARALLEL_OPENMP)
+            oti_lapack_fn theirs = olp_lookup_mod(hmod, "omp_in_parallel");
+            int (*mine)(void) = &omp_in_parallel;
+            HMODULE hm_theirs = theirs != NULL ? olp_module_of(olp_fn_to_ptr(theirs)) : NULL;
+            HMODULE hm_ours   = olp_module_of(olp_fn_to_ptr((oti_lapack_fn)mine));
+
+            if (hm_theirs != NULL && hm_theirs == hm_ours){
+                caps |= OTI_BLAS_CAP_OMP_NESTED;
+            }
+#endif
+        }
+
+    }
+
+    f = olp_lookup_mod(hmod, "openblas_get_config");
+
+    if (f != NULL){
+        const char* cfg = ((olp_config_t)f)();
+        if (cfg != NULL){
+            t->name = cfg;
+        }
+    }
+
+    f = olp_lookup_mod(hmod, "openblas_set_num_threads_local");
+
+    if (f == NULL){
+        f = olp_lookup_mod(hmod, "mkl_set_num_threads_local");
+    }
+    if (f != NULL){
+        t->set_threads_local = f;
+        caps |= OTI_BLAS_CAP_LOCAL_THREADS;
+    }
+
+    f = olp_lookup_mod(hmod, "bli_info_get_enable_threading");
+
+    if (f != NULL && ((olp_int_void_t)f)() == 0){
+        caps |= OTI_BLAS_CAP_SERIAL_BUILD;
+    }
+
+    t->caps = caps;
+
+}
+// -------------------------------------------------------------------------------------------------------
+#else
 // *******************************************************************************************************
 // dlsym() in the provider's image first, then in the global scope.
 static oti_lapack_fn olp_lookup(void* handle, const char* name){
@@ -213,35 +397,6 @@ static oti_lapack_fn olp_lookup_own(void* handle, const char* prov, const char* 
 
 
 // *******************************************************************************************************
-// Accelerate's per-thread BLASSetThreading / BLASGetThreading: kept only if a test call
-// BLASSetThreading(BLASGetThreading()) returns 0 ([cL9]).
-static int32_t olp_probe_accel_threading(oti_lapack_provider_t* t){
-
-    olp_set_threading_t set;
-    olp_get_threading_t get;
-
-    if (t->blas_set_threading == NULL || t->blas_get_threading == NULL){
-        t->blas_set_threading = NULL;
-        t->blas_get_threading = NULL;
-        return 0;
-    }
-
-    set = (olp_set_threading_t)t->blas_set_threading;
-    get = (olp_get_threading_t)t->blas_get_threading;
-
-    if (set(get()) != 0){
-        t->blas_set_threading = NULL;
-        t->blas_get_threading = NULL;
-        return 0;
-    }
-
-    return OTI_BLAS_CAP_ACCEL_THREADING;
-
-}
-// -------------------------------------------------------------------------------------------------------
-
-
-// *******************************************************************************************************
 // OMP_NESTED (S18): an OpenMP-built OpenBLAS (openblas_get_parallel() == 2) whose omp_in_parallel
 // resolves to the same image as liboti's own, in an OTI_PARALLEL_OPENMP build.
 static int32_t olp_probe_omp_nested(void* handle){
@@ -280,7 +435,7 @@ static int32_t olp_probe_omp_nested(void* handle){
 // *******************************************************************************************************
 // The run-time probe of a table (8.3, 8.4): vendor and convention of an Accelerate image, then the
 // optional capabilities and the name, each from the provider's own image only.
-static void olp_probe(oti_lapack_provider_t* t){
+static void olp_probe_posix(oti_lapack_provider_t* t){
 
     const char*    p0     = olp_image_of(olp_fn_to_ptr(t->dgemm));
     const char*    prov   = NULL;
@@ -366,6 +521,16 @@ static void olp_probe(oti_lapack_provider_t* t){
 
 }
 // -------------------------------------------------------------------------------------------------------
+#endif
+
+
+static void olp_probe(oti_lapack_provider_t* t){
+#if defined(_WIN32)
+    olp_probe_win32(t);
+#else
+    olp_probe_posix(t);
+#endif
+}
 
 
 // *******************************************************************************************************

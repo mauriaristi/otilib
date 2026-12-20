@@ -12,7 +12,7 @@
  * only reads it. Tests that need OpenMP (regions, omp_get_max_threads) are compiled only when this
  * translation unit is built with OpenMP (_OPENMP) against an OpenMP liboti (OTI_PARALLEL_OPENMP).
  * BLAS scopes with mocked providers (contracts 5.5) belong to Phase 3 and are not tested here. */
-#if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+#if !defined(__APPLE__) && !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L   // setenv, pthreads under -std=c99 on Linux (contracts S23)
 #endif
 #include <stdio.h>
@@ -1820,7 +1820,11 @@ int main(void){
     if (getenv("OTI_DENSE_MAX_MB") != NULL){
         printf("note: OTI_DENSE_MAX_MB was already set; the budget assertions assume 7\n");
     }
+#if defined(_WIN32)
+    _putenv_s("OTI_DENSE_MAX_MB", "7");
+#else
     setenv("OTI_DENSE_MAX_MB", "7", 1);
+#endif
 
     printf("OpenMP build: %d, Pthreads build: %d, OpenMP in the test: %d\n",
            BUILD_HAS_OPENMP, BUILD_HAS_PTHREADS, TEST_HAVE_OMP);

@@ -920,6 +920,7 @@ static void* oe_pool_worker_main(void* unused){
 // -------------------------------------------------------------------------------------------------------
 
 
+#if !defined(_WIN32)
 // *******************************************************************************************************
 static void oe_atfork_prepare(void){
 
@@ -965,12 +966,15 @@ static void oe_atfork_child(void){
 
 }
 // -------------------------------------------------------------------------------------------------------
+#endif
 
 
 // *******************************************************************************************************
 static void oe_pool_register_hooks(void){
 
+#if !defined(_WIN32)
     (void)pthread_atfork(oe_atfork_prepare, oe_atfork_parent, oe_atfork_child);
+#endif
     (void)atexit(oti_exec_shutdown);
 
 }
@@ -1387,6 +1391,16 @@ static int oe_probe_noop(void* arg, int64_t chunk, int32_t worker){
 // Monotonic time in nanoseconds, or a negative value when the clock is unavailable.
 static double oe_now_ns(void){
 
+#if defined(_WIN32)
+    LARGE_INTEGER freq, cnt;
+
+    if (!QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0
+        || !QueryPerformanceCounter(&cnt)){
+        return -1.0;
+    }
+
+    return (double)cnt.QuadPart * 1e9 / (double)freq.QuadPart;
+#else
     struct timespec ts;
 
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0){
@@ -1394,6 +1408,7 @@ static double oe_now_ns(void){
     }
 
     return (double)ts.tv_sec * 1e9 + (double)ts.tv_nsec;
+#endif
 
 }
 // -------------------------------------------------------------------------------------------------------

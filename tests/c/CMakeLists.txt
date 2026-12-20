@@ -190,3 +190,12 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_static_cwrap.c")
     target_link_libraries(test_c_static_cwrap oti oticwrap ${LINK_TARGET_OMP_C})
     add_test(NAME c_static_cwrap_test COMMAND test_c_static_cwrap)
 endif()
+
+# Ensure native C test binaries locate shared liboti.dll on Windows when run via ctest.
+if(WIN32 AND OTI_SHARED_LIB)
+    get_directory_property(_oti_c_tests TESTS)
+    if(_oti_c_tests)
+        set_tests_properties(${_oti_c_tests} PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:oti>")
+    endif()
+endif()

@@ -84,9 +84,20 @@ cpdef eye(uint64_t size, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0, 
   Create identity matrix of shape (size, size).
   """
   cdef feoarrm2n4_t Fres
+  cdef omatm2n4 ores
   cdef omat d
+  cdef coeff_t* p
+  cdef uint64_t i
 
   if nip == 0:
+    if layout == "F":
+      ores = omatm2n4.__new__(omatm2n4)
+      if oarr_zeros_to(2, size, size, 4, &ores.arr) == 0:
+        p = oarr_data(&ores.arr)
+        for i in range(size):
+          p[i + i * size] = 1.0
+        oarr_set_act_order(&ores.arr, 4)
+        return ores
     d = _dense.eye(size, nbases=2, order=4, layout=layout)
     return _pin_and_adopt(d)
 
@@ -110,10 +121,36 @@ cpdef zeros(object shape_in, bases_t nbases = 0, ord_t order = 0, uint64_t nip =
   Create a zero-filled static array of shape shape_in (NumPy shapes for nip == 0).
   """
   cdef uint64_t ncols, nrows
+  cdef int64_t s0
+  cdef tuple dims
   cdef feoarrm2n4_t Fres
+  cdef omatm2n4 ores
   cdef omat d
 
   if nip == 0:
+    if layout == "F":
+      if type(shape_in) is tuple:
+        dims = <tuple>shape_in
+        if len(dims) == 2 and type(dims[0]) is int and type(dims[1]) is int:
+          if dims[0] >= 0 and dims[1] >= 0:
+            nrows = <uint64_t>dims[0]
+            ncols = <uint64_t>dims[1]
+            ores = omatm2n4.__new__(omatm2n4)
+            if oarr_zeros_to(2, nrows, ncols, 4, &ores.arr) == 0:
+              oarr_set_act_order(&ores.arr, 4)
+              return ores
+        elif len(dims) == 1 and type(dims[0]) is int and dims[0] >= 0:
+          s0 = <int64_t>dims[0]
+          ores = omatm2n4.__new__(omatm2n4)
+          if oarr_zeros_nd_to(2, 1, &s0, ND_LAYOUT_F, 4, &ores.arr) == 0:
+            oarr_set_act_order(&ores.arr, 4)
+            return ores
+      elif type(shape_in) is int and shape_in >= 0:
+        s0 = <int64_t>shape_in
+        ores = omatm2n4.__new__(omatm2n4)
+        if oarr_zeros_nd_to(2, 1, &s0, ND_LAYOUT_F, 4, &ores.arr) == 0:
+          oarr_set_act_order(&ores.arr, 4)
+          return ores
     d = _dense.zeros(shape_in, nbases=2, order=4, layout=layout)
     return _pin_and_adopt(d)
 
@@ -128,11 +165,50 @@ cpdef ones(object shape_in, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 
   """
   Create a one-filled static array of shape shape_in (NumPy shapes for nip == 0).
   """
-  cdef uint64_t ncols, nrows
+  cdef uint64_t ncols, nrows, sz, i
+  cdef int64_t s0
+  cdef tuple dims
+  cdef coeff_t* p
   cdef feoarrm2n4_t Fres
+  cdef omatm2n4 ores
   cdef omat d
 
   if nip == 0:
+    if layout == "F":
+      if type(shape_in) is tuple:
+        dims = <tuple>shape_in
+        if len(dims) == 2 and type(dims[0]) is int and type(dims[1]) is int:
+          if dims[0] >= 0 and dims[1] >= 0:
+            nrows = <uint64_t>dims[0]
+            ncols = <uint64_t>dims[1]
+            ores = omatm2n4.__new__(omatm2n4)
+            if oarr_zeros_to(2, nrows, ncols, 4, &ores.arr) == 0:
+              p = oarr_data(&ores.arr)
+              sz = oarr_size(&ores.arr)
+              for i in range(sz):
+                p[i] = 1.0
+              oarr_set_act_order(&ores.arr, 4)
+              return ores
+        elif len(dims) == 1 and type(dims[0]) is int and dims[0] >= 0:
+          s0 = <int64_t>dims[0]
+          ores = omatm2n4.__new__(omatm2n4)
+          if oarr_zeros_nd_to(2, 1, &s0, ND_LAYOUT_F, 4, &ores.arr) == 0:
+            p = oarr_data(&ores.arr)
+            sz = oarr_size(&ores.arr)
+            for i in range(sz):
+              p[i] = 1.0
+            oarr_set_act_order(&ores.arr, 4)
+            return ores
+      elif type(shape_in) is int and shape_in >= 0:
+        s0 = <int64_t>shape_in
+        ores = omatm2n4.__new__(omatm2n4)
+        if oarr_zeros_nd_to(2, 1, &s0, ND_LAYOUT_F, 4, &ores.arr) == 0:
+          p = oarr_data(&ores.arr)
+          sz = oarr_size(&ores.arr)
+          for i in range(sz):
+            p[i] = 1.0
+          oarr_set_act_order(&ores.arr, 4)
+          return ores
     d = _dense.ones(shape_in, nbases=2, order=4, layout=layout)
     return _pin_and_adopt(d)
 

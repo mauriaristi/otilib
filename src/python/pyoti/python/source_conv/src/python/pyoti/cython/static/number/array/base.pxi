@@ -197,43 +197,179 @@ cdef object _as_dense_operand(object obj):
 cdef object _static_binary(object op_name, object lhs, object rhs, object out=None):
   cdef {arr_pytype} larr, rarr, oarr
   cdef {num_pytype} lnum, rnum
+  cdef int status
   cdef object dl, dr, res, fn
 
-  # Fast path for canonical 2-D equal-shape static products using generated block kernels.
-  if op_name == "mul" and out is None:
-    if (type(lhs) is {arr_pytype} and type(rhs) is {arr_pytype}):
-      larr = <{arr_pytype}>lhs
-      rarr = <{arr_pytype}>rhs
-      if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
-          and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
-          and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
-          and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
-        oarr = {arr_pytype}.__new__({arr_pytype})
-        if oarr_zeros_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
-                         {oti_order}, &oarr.arr) != 0:
-          raise MemoryError("Failed to allocate {arr_pytype}.")
-        {arr_func}_mul_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
-        return oarr
-    elif (type(lhs) is {num_pytype} and type(rhs) is {arr_pytype}):
-      lnum = <{num_pytype}>lhs
-      rarr = <{arr_pytype}>rhs
-      if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
-        oarr = {arr_pytype}.__new__({arr_pytype})
-        if oarr_zeros_to({nbases}, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
-                         {oti_order}, &oarr.arr) != 0:
-          raise MemoryError("Failed to allocate {arr_pytype}.")
-        {arr_func}_mul_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
-        return oarr
-    elif (type(lhs) is {arr_pytype} and type(rhs) is {num_pytype}):
-      larr = <{arr_pytype}>lhs
-      rnum = <{num_pytype}>rhs
-      if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
-        oarr = {arr_pytype}.__new__({arr_pytype})
-        if oarr_zeros_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
-                         {oti_order}, &oarr.arr) != 0:
-          raise MemoryError("Failed to allocate {arr_pytype}.")
-        {arr_func}_mul_oO_to(&rnum.num, &larr.arr, &oarr.arr)
-        return oarr
+  # Fast paths for canonical 2-D static operations without zero-fill overhead.
+  if out is None:
+    if op_name == "mul":
+      if type(lhs) is {arr_pytype} and type(rhs) is {arr_pytype}:
+        larr = <{arr_pytype}>lhs
+        rarr = <{arr_pytype}>rhs
+        if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
+            and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
+            and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_mul_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is {num_pytype} and type(rhs) is {arr_pytype}:
+        lnum = <{num_pytype}>lhs
+        rarr = <{arr_pytype}>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_mul_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is {arr_pytype} and type(rhs) is {num_pytype}:
+        larr = <{arr_pytype}>lhs
+        rnum = <{num_pytype}>rhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_mul_oO_to(&rnum.num, &larr.arr, &oarr.arr)
+          return oarr
+      elif (type(lhs) is float or type(lhs) is int) and type(rhs) is {arr_pytype}:
+        rarr = <{arr_pytype}>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_mul_rO_to(<coeff_t>lhs, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is {arr_pytype} and (type(rhs) is float or type(rhs) is int):
+        larr = <{arr_pytype}>lhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_mul_rO_to(<coeff_t>rhs, &larr.arr, &oarr.arr)
+          return oarr
+    elif op_name == "sum":
+      if type(lhs) is {arr_pytype} and type(rhs) is {arr_pytype}:
+        larr = <{arr_pytype}>lhs
+        rarr = <{arr_pytype}>rhs
+        if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
+            and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
+            and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_sum_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is {num_pytype} and type(rhs) is {arr_pytype}:
+        lnum = <{num_pytype}>lhs
+        rarr = <{arr_pytype}>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_sum_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is {arr_pytype} and type(rhs) is {num_pytype}:
+        larr = <{arr_pytype}>lhs
+        rnum = <{num_pytype}>rhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_sum_oO_to(&rnum.num, &larr.arr, &oarr.arr)
+          return oarr
+      elif (type(lhs) is float or type(lhs) is int) and type(rhs) is {arr_pytype}:
+        rarr = <{arr_pytype}>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_sum_rO_to(<coeff_t>lhs, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is {arr_pytype} and (type(rhs) is float or type(rhs) is int):
+        larr = <{arr_pytype}>lhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_sum_rO_to(<coeff_t>rhs, &larr.arr, &oarr.arr)
+          return oarr
+    elif op_name == "sub":
+      if type(lhs) is {arr_pytype} and type(rhs) is {arr_pytype}:
+        larr = <{arr_pytype}>lhs
+        rarr = <{arr_pytype}>rhs
+        if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
+            and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
+            and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_sub_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is {num_pytype} and type(rhs) is {arr_pytype}:
+        lnum = <{num_pytype}>lhs
+        rarr = <{arr_pytype}>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_sub_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is {arr_pytype} and type(rhs) is {num_pytype}:
+        larr = <{arr_pytype}>lhs
+        rnum = <{num_pytype}>rhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_sub_Oo_to(&larr.arr, &rnum.num, &oarr.arr)
+          return oarr
+      elif (type(lhs) is float or type(lhs) is int) and type(rhs) is {arr_pytype}:
+        rarr = <{arr_pytype}>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_sub_rO_to(<coeff_t>lhs, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is {arr_pytype} and (type(rhs) is float or type(rhs) is int):
+        larr = <{arr_pytype}>lhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          if oarr_empty_to({nbases}, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           {oti_order}, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate {arr_pytype}.")
+          {arr_func}_sub_Or_to(&larr.arr, <coeff_t>rhs, &oarr.arr)
+          return oarr
+    elif op_name == "dot" or op_name == "matmul":
+      if type(lhs) is {arr_pytype} and type(rhs) is {arr_pytype}:
+        larr = <{arr_pytype}>lhs
+        rarr = <{arr_pytype}>rhs
+        if (oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_ncols(&larr.arr) == oarr_nrows(&rarr.arr)):
+          oarr = {arr_pytype}.__new__({arr_pytype})
+          with nogil:
+            status = oarr_matmul_OO_to(&larr.arr, &rarr.arr, &oarr.arr, dhl)
+          if status == 0:
+            oarr_set_act_order(&oarr.arr, {oti_order})
+            return oarr
 
   dl = _as_dense_operand(lhs)
   dr = _as_dense_operand(rhs)

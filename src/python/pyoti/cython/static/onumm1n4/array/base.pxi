@@ -197,43 +197,179 @@ cdef object _as_dense_operand(object obj):
 cdef object _static_binary(object op_name, object lhs, object rhs, object out=None):
   cdef omatm1n4 larr, rarr, oarr
   cdef onumm1n4 lnum, rnum
+  cdef int status
   cdef object dl, dr, res, fn
 
-  # Fast path for canonical 2-D equal-shape static products using generated block kernels.
-  if op_name == "mul" and out is None:
-    if (type(lhs) is omatm1n4 and type(rhs) is omatm1n4):
-      larr = <omatm1n4>lhs
-      rarr = <omatm1n4>rhs
-      if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
-          and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
-          and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
-          and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
-        oarr = omatm1n4.__new__(omatm1n4)
-        if oarr_zeros_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
-                         4, &oarr.arr) != 0:
-          raise MemoryError("Failed to allocate omatm1n4.")
-        oarrm1n4_mul_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
-        return oarr
-    elif (type(lhs) is onumm1n4 and type(rhs) is omatm1n4):
-      lnum = <onumm1n4>lhs
-      rarr = <omatm1n4>rhs
-      if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
-        oarr = omatm1n4.__new__(omatm1n4)
-        if oarr_zeros_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
-                         4, &oarr.arr) != 0:
-          raise MemoryError("Failed to allocate omatm1n4.")
-        oarrm1n4_mul_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
-        return oarr
-    elif (type(lhs) is omatm1n4 and type(rhs) is onumm1n4):
-      larr = <omatm1n4>lhs
-      rnum = <onumm1n4>rhs
-      if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
-        oarr = omatm1n4.__new__(omatm1n4)
-        if oarr_zeros_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
-                         4, &oarr.arr) != 0:
-          raise MemoryError("Failed to allocate omatm1n4.")
-        oarrm1n4_mul_oO_to(&rnum.num, &larr.arr, &oarr.arr)
-        return oarr
+  # Fast paths for canonical 2-D static operations without zero-fill overhead.
+  if out is None:
+    if op_name == "mul":
+      if type(lhs) is omatm1n4 and type(rhs) is omatm1n4:
+        larr = <omatm1n4>lhs
+        rarr = <omatm1n4>rhs
+        if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
+            and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
+            and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_mul_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is onumm1n4 and type(rhs) is omatm1n4:
+        lnum = <onumm1n4>lhs
+        rarr = <omatm1n4>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_mul_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n4 and type(rhs) is onumm1n4:
+        larr = <omatm1n4>lhs
+        rnum = <onumm1n4>rhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_mul_oO_to(&rnum.num, &larr.arr, &oarr.arr)
+          return oarr
+      elif (type(lhs) is float or type(lhs) is int) and type(rhs) is omatm1n4:
+        rarr = <omatm1n4>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_mul_rO_to(<coeff_t>lhs, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n4 and (type(rhs) is float or type(rhs) is int):
+        larr = <omatm1n4>lhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_mul_rO_to(<coeff_t>rhs, &larr.arr, &oarr.arr)
+          return oarr
+    elif op_name == "sum":
+      if type(lhs) is omatm1n4 and type(rhs) is omatm1n4:
+        larr = <omatm1n4>lhs
+        rarr = <omatm1n4>rhs
+        if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
+            and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
+            and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_sum_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is onumm1n4 and type(rhs) is omatm1n4:
+        lnum = <onumm1n4>lhs
+        rarr = <omatm1n4>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_sum_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n4 and type(rhs) is onumm1n4:
+        larr = <omatm1n4>lhs
+        rnum = <onumm1n4>rhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_sum_oO_to(&rnum.num, &larr.arr, &oarr.arr)
+          return oarr
+      elif (type(lhs) is float or type(lhs) is int) and type(rhs) is omatm1n4:
+        rarr = <omatm1n4>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_sum_rO_to(<coeff_t>lhs, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n4 and (type(rhs) is float or type(rhs) is int):
+        larr = <omatm1n4>lhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_sum_rO_to(<coeff_t>rhs, &larr.arr, &oarr.arr)
+          return oarr
+    elif op_name == "sub":
+      if type(lhs) is omatm1n4 and type(rhs) is omatm1n4:
+        larr = <omatm1n4>lhs
+        rarr = <omatm1n4>rhs
+        if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
+            and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
+            and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_sub_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is onumm1n4 and type(rhs) is omatm1n4:
+        lnum = <onumm1n4>lhs
+        rarr = <omatm1n4>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_sub_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n4 and type(rhs) is onumm1n4:
+        larr = <omatm1n4>lhs
+        rnum = <onumm1n4>rhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_sub_Oo_to(&larr.arr, &rnum.num, &oarr.arr)
+          return oarr
+      elif (type(lhs) is float or type(lhs) is int) and type(rhs) is omatm1n4:
+        rarr = <omatm1n4>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_sub_rO_to(<coeff_t>lhs, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n4 and (type(rhs) is float or type(rhs) is int):
+        larr = <omatm1n4>lhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n4.__new__(omatm1n4)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           4, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n4.")
+          oarrm1n4_sub_Or_to(&larr.arr, <coeff_t>rhs, &oarr.arr)
+          return oarr
+    elif op_name == "dot" or op_name == "matmul":
+      if type(lhs) is omatm1n4 and type(rhs) is omatm1n4:
+        larr = <omatm1n4>lhs
+        rarr = <omatm1n4>rhs
+        if (oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_ncols(&larr.arr) == oarr_nrows(&rarr.arr)):
+          oarr = omatm1n4.__new__(omatm1n4)
+          with nogil:
+            status = oarr_matmul_OO_to(&larr.arr, &rarr.arr, &oarr.arr, dhl)
+          if status == 0:
+            oarr_set_act_order(&oarr.arr, 4)
+            return oarr
 
   dl = _as_dense_operand(lhs)
   dr = _as_dense_operand(rhs)

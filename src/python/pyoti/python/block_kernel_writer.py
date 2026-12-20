@@ -4,8 +4,10 @@ Generate fixed-(k, p) block kernels for the static library's SoA arrays (PLAN-nd
 A static array over k bases at truncation order p is a dense SoA array (``oarr_t``) with fixed
 ``nact = k`` and ``trc_order = p``: ``1 + sum_q N_q(k)`` blocks, block 0 the real part and direction
 i of order q the block ``C(k + q - 1, q - 1) + i`` (dense colex order). For every product triple
-(i, j, r) of the truncation's product table, the generated kernels run ``R_r[e] += A_i[e] * B_j[e]``
-over all elements, one loop per triple. Five kernels per (k, p):
+(i, j, r) of the truncation's product table, the generated kernels accumulate ``R_r[e] += A_i[e] * B_j[e]``
+fused in balanced output-block groups (up to ``MAX_R_PER_LOOP`` blocks per loop, hoisting inputs
+used more than once in the group), with ``TILE_ELEMS``-element tiling and a per-block fallback for
+power-of-2 strides when multiple groups are needed. Five kernels per (k, p):
 
 - ``oarrm{k}n{p}_kernel_mul``: ``R = A * B``;
 - ``oarrm{k}n{p}_kernel_trunc_mul``: ``R = A_im * B_im``, the product of the imaginary parts (orders
@@ -17,9 +19,9 @@ over all elements, one loop per triple. Five kernels per (k, p):
 Each takes block pointers, one block stride per operand (in elements, ``strides[0]`` of the 7a
 ``(nblocks, *S)`` descriptor) and the element count of a contiguous run: block d of A holds elements
 ``A[d * sa + e]`` for ``0 <= e < n``. The parallel unit is a range of elements with all of their blocks
-(offset the three pointers by the first element). The terms are emitted in the order of the dense
-kernel ``dnok_mul_acc`` (``src/c/dense/soa/kernels.c``: order of A, order of B, direction of A,
-direction of B), one statement per term, so each result element sees the same sequence of
+(offset the three pointers by the first element). Within each output block ``r``, terms are accumulated
+in the exact order of the dense kernel ``dnok_mul_acc`` (``src/c/dense/soa/kernels.c``: order of A,
+order of B, direction of A, direction of B), so each result element sees the same sequence of
 floating-point operations as the dense product: under the same FMA contraction setting the results
 are bit-identical.
 
@@ -55,6 +57,10 @@ KINDS = ('mul', 'trunc_mul', 'mul_acc', 'mul_o', 'mul_acc_o')
 LIBRARY_KINDS = ('mul', 'mul_acc', 'mul_o', 'mul_acc_o')
 # Scalar-operand kernels and the array kernel whose terms they share.
 SCALAR_KINDS = {'mul_o': 'mul', 'mul_acc_o': 'mul_acc'}
+# Element tile length (128 doubles = 1 KiB per block) for L1-resident block reuse.
+TILE_ELEMS = 128
+# Maximum output blocks fused into one element loop before splitting into balanced groups.
+MAX_R_PER_LOOP = 15
 
 
 # ********************************************************************************************************
@@ -413,6 +419,112 @@ def kernel_terms(nbases, trc, kind):
 
 
 # ********************************************************************************************************
+def _emit_group_loop(grp, by_r, scalar, assign, e_start, e_end, indent):
+    """
+    Emit one element loop over ``[e_start, e_end)`` computing all output blocks in ``grp``.
+
+    Hoists input block loads referenced more than once in the group into local variables and
+    preserves exact dense per-block term ordering (including ``0.0 +`` for assigning kernels).
+    """
+    cnt_a = {}
+    cnt_b = {}
+
+    for r in grp:
+
+        for a, b in by_r[r]:
+
+            if not scalar:
+
+                cnt_a[a] = cnt_a.get(a, 0) + 1
+
+            # end if
+
+            cnt_b[b] = cnt_b.get(b, 0) + 1
+
+        # end for
+
+    # end for
+
+    hoist_a = sorted(a for a, c in cnt_a.items() if c > 1)
+    hoist_b = sorted(b for b, c in cnt_b.items() if c > 1)
+    need_acc = any(len(by_r[r]) > 1 for r in grp)
+
+    out = f'{indent}for (e = {e_start}; e < {e_end}; e++) {{\n'
+    inner = indent + '    '
+
+    if need_acc:
+
+        out += f'{inner}coeff_t acc;\n'
+
+    # end if
+
+    for a in hoist_a:
+
+        out += f'{inner}const coeff_t va{a} = a{a}[e];\n'
+
+    # end for
+
+    for b in hoist_b:
+
+        out += f'{inner}const coeff_t vb{b} = b{b}[e];\n'
+
+    # end for
+
+    for r in grp:
+
+        pairs = by_r[r]
+        a0, b0 = pairs[0]
+        la0 = f'a{a0}' if scalar else (f'va{a0}' if cnt_a[a0] > 1 else f'a{a0}[e]')
+        lb0 = f'vb{b0}' if cnt_b[b0] > 1 else f'b{b0}[e]'
+
+        if assign and len(pairs) == 1:
+
+            out += f'{inner}r{r}[e] = 0.0 + {la0} * {lb0};\n'
+
+        elif assign:
+
+            out += f'{inner}acc = 0.0 + {la0} * {lb0};\n'
+
+            for a, b in pairs[1:]:
+
+                la = f'a{a}' if scalar else (f'va{a}' if cnt_a[a] > 1 else f'a{a}[e]')
+                lb = f'vb{b}' if cnt_b[b] > 1 else f'b{b}[e]'
+                out += f'{inner}acc += {la} * {lb};\n'
+
+            # end for
+
+            out += f'{inner}r{r}[e] = acc;\n'
+
+        elif len(pairs) == 1:
+
+            out += f'{inner}r{r}[e] += {la0} * {lb0};\n'
+
+        else:
+
+            out += f'{inner}acc = r{r}[e];\n'
+
+            for a, b in pairs:
+
+                la = f'a{a}' if scalar else (f'va{a}' if cnt_a[a] > 1 else f'a{a}[e]')
+                lb = f'vb{b}' if cnt_b[b] > 1 else f'b{b}[e]'
+                out += f'{inner}acc += {la} * {lb};\n'
+
+            # end for
+
+            out += f'{inner}r{r}[e] = acc;\n'
+
+        # end if
+
+    # end for
+
+    out += f'{indent}}}\n'
+    return out
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
 def write_kernel(nbases, trc, kind, storage=''):
     """
     C source of one kernel.
@@ -440,8 +552,41 @@ def write_kernel(nbases, trc, kind, storage=''):
     used_a = sorted({term[0] for term in terms})
     used_b = sorted({term[1] for term in terms})
     used_r = sorted({term[2] for term in terms} | set(zeroed))
+    by_r = {}
+
+    for a, b, r, _p, _q in terms:
+
+        by_r.setdefault(r, []).append((a, b))
+
+    # end for
+
+    rs = sorted(by_r)
+
+    if rs:
+
+        ngroups = (len(rs) + MAX_R_PER_LOOP - 1) // MAX_R_PER_LOOP
+        base_sz = len(rs) // ngroups
+        rem = len(rs) % ngroups
+        groups = []
+        pos = 0
+
+        for gi in range(ngroups):
+
+            sz = base_sz + (1 if gi < rem else 0)
+            groups.append(rs[pos:pos + sz])
+            pos += sz
+
+        # end for
+
+    else:
+
+        ngroups = 0
+        groups = []
+
+    # end if
+
     out = TOP + prototype(nbases, trc, kind, storage) + '{\n\n'
-    out += '    int64_t e;\n'
+    out += '    int64_t eb, e;\n' if ngroups > 1 else '    int64_t e;\n'
 
     if scalar:
 
@@ -480,45 +625,87 @@ def write_kernel(nbases, trc, kind, storage=''):
 
     # end if
 
-    if zeroed:
+    out += '\n    if (n <= 0) { return; }\n'
 
-        out += '\n    // Result blocks no term reaches.\n'
+    if ngroups <= 1:
 
-        for block in zeroed:
+        if zeroed:
 
-            out += f'    for (e = 0; e < n; e++) {{ r{block}[e] = 0.0; }}\n'
+            out += '\n    // Result blocks no term reaches.\n'
 
-        # end for
+            for block in zeroed:
 
-    # end if
+                out += f'    for (e = 0; e < n; e++) {{ r{block}[e] = 0.0; }}\n'
 
-    seen = set(zeroed)
-    group = None
-
-    for a, b, r, p, q in terms:
-
-        if (p, q) != group:
-
-            group = (p, q)
-            out += f'\n    // Order {p} x order {q} -> order {p + q}.\n'
+            # end for
 
         # end if
 
-        lhs = f'a{a}' if scalar else f'a{a}[e]'
+        if groups:
 
-        if assign and r not in seen:
+            out += '\n    // All output blocks fused in exact dense accumulation order.\n'
+            out += _emit_group_loop(groups[0], by_r, scalar, assign, '0', 'n', '    ')
 
-            out += f'    for (e = 0; e < n; e++) {{ r{r}[e] = 0.0 + {lhs} * b{b}[e]; }}\n'
+        # end if
+
+    else:
+
+        if scalar:
+
+            cond = 'n >= 512 && (((sb & 511) == 0) || ((sr & 511) == 0))'
 
         else:
 
-            out += f'    for (e = 0; e < n; e++) {{ r{r}[e] += {lhs} * b{b}[e]; }}\n'
+            cond = 'n >= 512 && (((sa & 511) == 0) || ((sb & 511) == 0) || ((sr & 511) == 0))'
 
         # end if
 
-        seen.add(r)
+        out += f'\n    // Avoid L1D set-associativity conflicts on large power-of-2 block strides.\n'
+        out += f'    if ({cond}) {{\n'
+        out += f'        for (eb = 0; eb < n; eb += {TILE_ELEMS}) {{\n'
+        out += f'            int64_t end = (n - eb < {TILE_ELEMS}) ? n : eb + {TILE_ELEMS};\n'
 
-    # end for
+        for block in zeroed:
+
+            out += f'            for (e = eb; e < end; e++) {{ r{block}[e] = 0.0; }}\n'
+
+        # end for
+
+        for r in rs:
+
+            out += _emit_group_loop([r], by_r, scalar, assign, 'eb', 'end', '            ')
+
+        # end for
+
+        out += '        }\n'
+        out += '        return;\n'
+        out += '    }\n'
+
+        out += f'\n    // Balanced multi-output groups inside {TILE_ELEMS}-element tiles.\n'
+        out += f'    for (eb = 0; eb < n; eb += {TILE_ELEMS}) {{\n'
+        out += f'        int64_t end = (n - eb < {TILE_ELEMS}) ? n : eb + {TILE_ELEMS};\n'
+
+        if zeroed:
+
+            out += '\n        // Result blocks no term reaches.\n'
+
+            for block in zeroed:
+
+                out += f'        for (e = eb; e < end; e++) {{ r{block}[e] = 0.0; }}\n'
+
+            # end for
+
+        # end if
+
+        for grp in groups:
+
+            out += _emit_group_loop(grp, by_r, scalar, assign, 'eb', 'end', '        ')
+
+        # end for
+
+        out += '    }\n'
+
+    # end if
 
     out += '\n}\n' + BOTTOM
     return out
@@ -559,9 +746,10 @@ def write_doc(nbases, trc, kind):
     out += f' * @brief Static block kernel, k = {nbases}, p = {trc}: {brief}\n'
     out += ' *\n' + detail
     out += f' * Operands hold {nblocks} blocks (dense colex order, block 0 the real part); block d of A\n'
-    out += f' * holds elements A[d * sa + e], 0 <= e < n. Runs {terms} block products, one loop each,\n'
-    out += ' * in the term order of the dense kernel (bit-identical to it under the same FMA\n'
-    out += ' * contraction).\n'
+    out += f' * holds elements A[d * sa + e], 0 <= e < n. Runs {terms} block products, fused in balanced\n'
+    out += f' * groups of up to {MAX_R_PER_LOOP} output blocks (hoisting reused inputs; {TILE_ELEMS}-element\n'
+    out += ' * tiling and a per-block fallback on large power-of-2 strides when split), in the per-block\n'
+    out += ' * term order of the dense kernel (bit-identical to it under the same FMA contraction).\n'
     out += ' *\n'
     if kind in SCALAR_KINDS:
 

@@ -166,6 +166,7 @@ cdef extern from "oti/dense.h" nogil:
     oarr_t oarr_init()
     void oarr_init_empty(oarr_t* arr)
     int oarr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order, oarr_t* res)
+    int oarr_empty_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order, oarr_t* res)
     int oarr_from_real_to(const coeff_t* data, uint64_t nrows, uint64_t ncols, ord_t trc_order,
                           oarr_t* res)
     int oarr_eye_to(uint64_t n, ord_t trc_order, oarr_t* res)

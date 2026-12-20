@@ -1610,6 +1610,29 @@ int oarr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order,
 
 
 // *******************************************************************************************************
+int oarr_empty_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order, oarr_t* res){
+    DN_ASSERT_NN(res);
+
+    size_t n;
+    int status;
+
+    DNOB_IN1(NULL, res, oarr_empty_to(nact, nrows, ncols, trc_order, c_.res));
+
+    status = dnob_result_shape(res, nact, nrows, ncols, trc_order, &n);
+
+    if (status != DN_OK){
+        return status;
+    }
+
+    oarr_set_act_order(res, 0);
+
+    return DN_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 int oarr_from_real_to(const coeff_t* data, uint64_t nrows, uint64_t ncols, ord_t trc_order,
                       oarr_t* res){
     DN_ASSERT_NN(res);

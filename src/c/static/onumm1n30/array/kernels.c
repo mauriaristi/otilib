@@ -128,7 +128,7 @@ static inline int oarrm1n30_alias(const oarrm1n30_t* a, const oarrm1n30_t* b){
 static void oarrm1n30_kernel_mul(const coeff_t* restrict A, int64_t sa, const coeff_t* restrict B,
                                  int64_t sb, coeff_t* restrict R, int64_t sr, int64_t n){
 
-    int64_t e;
+    int64_t eb, e;
     const coeff_t* a0 = A + 0 * sa;
     const coeff_t* a1 = A + 1 * sa;
     const coeff_t* a2 = A + 2 * sa;
@@ -223,1493 +223,1293 @@ static void oarrm1n30_kernel_mul(const coeff_t* restrict A, int64_t sa, const co
     coeff_t* r29 = R + 29 * sr;
     coeff_t* r30 = R + 30 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] = 0.0 + a0[e] * b0[e]; }
-
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] = 0.0 + a0[e] * b1[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] = 0.0 + a0[e] * b2[e]; }
-
-    // Order 0 x order 3 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] = 0.0 + a0[e] * b3[e]; }
-
-    // Order 0 x order 4 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] = 0.0 + a0[e] * b4[e]; }
-
-    // Order 0 x order 5 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] = 0.0 + a0[e] * b5[e]; }
-
-    // Order 0 x order 6 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] = 0.0 + a0[e] * b6[e]; }
-
-    // Order 0 x order 7 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] = 0.0 + a0[e] * b7[e]; }
-
-    // Order 0 x order 8 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] = 0.0 + a0[e] * b8[e]; }
-
-    // Order 0 x order 9 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] = 0.0 + a0[e] * b9[e]; }
-
-    // Order 0 x order 10 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] = 0.0 + a0[e] * b10[e]; }
-
-    // Order 0 x order 11 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] = 0.0 + a0[e] * b11[e]; }
-
-    // Order 0 x order 12 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] = 0.0 + a0[e] * b12[e]; }
-
-    // Order 0 x order 13 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] = 0.0 + a0[e] * b13[e]; }
-
-    // Order 0 x order 14 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] = 0.0 + a0[e] * b14[e]; }
-
-    // Order 0 x order 15 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] = 0.0 + a0[e] * b15[e]; }
-
-    // Order 0 x order 16 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] = 0.0 + a0[e] * b16[e]; }
-
-    // Order 0 x order 17 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] = 0.0 + a0[e] * b17[e]; }
-
-    // Order 0 x order 18 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] = 0.0 + a0[e] * b18[e]; }
-
-    // Order 0 x order 19 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] = 0.0 + a0[e] * b19[e]; }
-
-    // Order 0 x order 20 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] = 0.0 + a0[e] * b20[e]; }
-
-    // Order 0 x order 21 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] = 0.0 + a0[e] * b21[e]; }
-
-    // Order 0 x order 22 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] = 0.0 + a0[e] * b22[e]; }
-
-    // Order 0 x order 23 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] = 0.0 + a0[e] * b23[e]; }
-
-    // Order 0 x order 24 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] = 0.0 + a0[e] * b24[e]; }
-
-    // Order 0 x order 25 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] = 0.0 + a0[e] * b25[e]; }
-
-    // Order 0 x order 26 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] = 0.0 + a0[e] * b26[e]; }
-
-    // Order 0 x order 27 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] = 0.0 + a0[e] * b27[e]; }
-
-    // Order 0 x order 28 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] = 0.0 + a0[e] * b28[e]; }
-
-    // Order 0 x order 29 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] = 0.0 + a0[e] * b29[e]; }
-
-    // Order 0 x order 30 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] = 0.0 + a0[e] * b30[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1[e] * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a1[e] * b1[e]; }
-
-    // Order 1 x order 2 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a1[e] * b2[e]; }
-
-    // Order 1 x order 3 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a1[e] * b3[e]; }
-
-    // Order 1 x order 4 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a1[e] * b4[e]; }
-
-    // Order 1 x order 5 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a1[e] * b5[e]; }
-
-    // Order 1 x order 6 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a1[e] * b6[e]; }
-
-    // Order 1 x order 7 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a1[e] * b7[e]; }
-
-    // Order 1 x order 8 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a1[e] * b8[e]; }
-
-    // Order 1 x order 9 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a1[e] * b9[e]; }
-
-    // Order 1 x order 10 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a1[e] * b10[e]; }
-
-    // Order 1 x order 11 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a1[e] * b11[e]; }
-
-    // Order 1 x order 12 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a1[e] * b12[e]; }
-
-    // Order 1 x order 13 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a1[e] * b13[e]; }
-
-    // Order 1 x order 14 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a1[e] * b14[e]; }
-
-    // Order 1 x order 15 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a1[e] * b15[e]; }
-
-    // Order 1 x order 16 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a1[e] * b16[e]; }
-
-    // Order 1 x order 17 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a1[e] * b17[e]; }
-
-    // Order 1 x order 18 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a1[e] * b18[e]; }
-
-    // Order 1 x order 19 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a1[e] * b19[e]; }
-
-    // Order 1 x order 20 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a1[e] * b20[e]; }
-
-    // Order 1 x order 21 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a1[e] * b21[e]; }
-
-    // Order 1 x order 22 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a1[e] * b22[e]; }
-
-    // Order 1 x order 23 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a1[e] * b23[e]; }
-
-    // Order 1 x order 24 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a1[e] * b24[e]; }
-
-    // Order 1 x order 25 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a1[e] * b25[e]; }
-
-    // Order 1 x order 26 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a1[e] * b26[e]; }
-
-    // Order 1 x order 27 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a1[e] * b27[e]; }
-
-    // Order 1 x order 28 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a1[e] * b28[e]; }
-
-    // Order 1 x order 29 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a1[e] * b29[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a2[e] * b0[e]; }
-
-    // Order 2 x order 1 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a2[e] * b1[e]; }
-
-    // Order 2 x order 2 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a2[e] * b2[e]; }
-
-    // Order 2 x order 3 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a2[e] * b3[e]; }
-
-    // Order 2 x order 4 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a2[e] * b4[e]; }
-
-    // Order 2 x order 5 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a2[e] * b5[e]; }
-
-    // Order 2 x order 6 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a2[e] * b6[e]; }
-
-    // Order 2 x order 7 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a2[e] * b7[e]; }
-
-    // Order 2 x order 8 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a2[e] * b8[e]; }
-
-    // Order 2 x order 9 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a2[e] * b9[e]; }
-
-    // Order 2 x order 10 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a2[e] * b10[e]; }
-
-    // Order 2 x order 11 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a2[e] * b11[e]; }
-
-    // Order 2 x order 12 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a2[e] * b12[e]; }
-
-    // Order 2 x order 13 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a2[e] * b13[e]; }
-
-    // Order 2 x order 14 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a2[e] * b14[e]; }
-
-    // Order 2 x order 15 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a2[e] * b15[e]; }
-
-    // Order 2 x order 16 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a2[e] * b16[e]; }
-
-    // Order 2 x order 17 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a2[e] * b17[e]; }
-
-    // Order 2 x order 18 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a2[e] * b18[e]; }
-
-    // Order 2 x order 19 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a2[e] * b19[e]; }
-
-    // Order 2 x order 20 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a2[e] * b20[e]; }
-
-    // Order 2 x order 21 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a2[e] * b21[e]; }
-
-    // Order 2 x order 22 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a2[e] * b22[e]; }
-
-    // Order 2 x order 23 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a2[e] * b23[e]; }
-
-    // Order 2 x order 24 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a2[e] * b24[e]; }
-
-    // Order 2 x order 25 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a2[e] * b25[e]; }
-
-    // Order 2 x order 26 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a2[e] * b26[e]; }
-
-    // Order 2 x order 27 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a2[e] * b27[e]; }
-
-    // Order 2 x order 28 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a2[e] * b28[e]; }
-
-    // Order 3 x order 0 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a3[e] * b0[e]; }
-
-    // Order 3 x order 1 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a3[e] * b1[e]; }
-
-    // Order 3 x order 2 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a3[e] * b2[e]; }
-
-    // Order 3 x order 3 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a3[e] * b3[e]; }
-
-    // Order 3 x order 4 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a3[e] * b4[e]; }
-
-    // Order 3 x order 5 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a3[e] * b5[e]; }
-
-    // Order 3 x order 6 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a3[e] * b6[e]; }
-
-    // Order 3 x order 7 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a3[e] * b7[e]; }
-
-    // Order 3 x order 8 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a3[e] * b8[e]; }
-
-    // Order 3 x order 9 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a3[e] * b9[e]; }
-
-    // Order 3 x order 10 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a3[e] * b10[e]; }
-
-    // Order 3 x order 11 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a3[e] * b11[e]; }
-
-    // Order 3 x order 12 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a3[e] * b12[e]; }
-
-    // Order 3 x order 13 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a3[e] * b13[e]; }
-
-    // Order 3 x order 14 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a3[e] * b14[e]; }
-
-    // Order 3 x order 15 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a3[e] * b15[e]; }
-
-    // Order 3 x order 16 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a3[e] * b16[e]; }
-
-    // Order 3 x order 17 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a3[e] * b17[e]; }
-
-    // Order 3 x order 18 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a3[e] * b18[e]; }
-
-    // Order 3 x order 19 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a3[e] * b19[e]; }
-
-    // Order 3 x order 20 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a3[e] * b20[e]; }
-
-    // Order 3 x order 21 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a3[e] * b21[e]; }
-
-    // Order 3 x order 22 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a3[e] * b22[e]; }
-
-    // Order 3 x order 23 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a3[e] * b23[e]; }
-
-    // Order 3 x order 24 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a3[e] * b24[e]; }
-
-    // Order 3 x order 25 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a3[e] * b25[e]; }
-
-    // Order 3 x order 26 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a3[e] * b26[e]; }
-
-    // Order 3 x order 27 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a3[e] * b27[e]; }
-
-    // Order 4 x order 0 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a4[e] * b0[e]; }
-
-    // Order 4 x order 1 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a4[e] * b1[e]; }
-
-    // Order 4 x order 2 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a4[e] * b2[e]; }
-
-    // Order 4 x order 3 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a4[e] * b3[e]; }
-
-    // Order 4 x order 4 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a4[e] * b4[e]; }
-
-    // Order 4 x order 5 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a4[e] * b5[e]; }
-
-    // Order 4 x order 6 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a4[e] * b6[e]; }
-
-    // Order 4 x order 7 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a4[e] * b7[e]; }
-
-    // Order 4 x order 8 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a4[e] * b8[e]; }
-
-    // Order 4 x order 9 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a4[e] * b9[e]; }
-
-    // Order 4 x order 10 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a4[e] * b10[e]; }
-
-    // Order 4 x order 11 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a4[e] * b11[e]; }
-
-    // Order 4 x order 12 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a4[e] * b12[e]; }
-
-    // Order 4 x order 13 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a4[e] * b13[e]; }
-
-    // Order 4 x order 14 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a4[e] * b14[e]; }
-
-    // Order 4 x order 15 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a4[e] * b15[e]; }
-
-    // Order 4 x order 16 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a4[e] * b16[e]; }
-
-    // Order 4 x order 17 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a4[e] * b17[e]; }
-
-    // Order 4 x order 18 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a4[e] * b18[e]; }
-
-    // Order 4 x order 19 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a4[e] * b19[e]; }
-
-    // Order 4 x order 20 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a4[e] * b20[e]; }
-
-    // Order 4 x order 21 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a4[e] * b21[e]; }
-
-    // Order 4 x order 22 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a4[e] * b22[e]; }
-
-    // Order 4 x order 23 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a4[e] * b23[e]; }
-
-    // Order 4 x order 24 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a4[e] * b24[e]; }
-
-    // Order 4 x order 25 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a4[e] * b25[e]; }
-
-    // Order 4 x order 26 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a4[e] * b26[e]; }
-
-    // Order 5 x order 0 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a5[e] * b0[e]; }
-
-    // Order 5 x order 1 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a5[e] * b1[e]; }
-
-    // Order 5 x order 2 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a5[e] * b2[e]; }
-
-    // Order 5 x order 3 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a5[e] * b3[e]; }
-
-    // Order 5 x order 4 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a5[e] * b4[e]; }
-
-    // Order 5 x order 5 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a5[e] * b5[e]; }
-
-    // Order 5 x order 6 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a5[e] * b6[e]; }
-
-    // Order 5 x order 7 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a5[e] * b7[e]; }
-
-    // Order 5 x order 8 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a5[e] * b8[e]; }
-
-    // Order 5 x order 9 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a5[e] * b9[e]; }
-
-    // Order 5 x order 10 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a5[e] * b10[e]; }
-
-    // Order 5 x order 11 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a5[e] * b11[e]; }
-
-    // Order 5 x order 12 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a5[e] * b12[e]; }
-
-    // Order 5 x order 13 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a5[e] * b13[e]; }
-
-    // Order 5 x order 14 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a5[e] * b14[e]; }
-
-    // Order 5 x order 15 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a5[e] * b15[e]; }
-
-    // Order 5 x order 16 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a5[e] * b16[e]; }
-
-    // Order 5 x order 17 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a5[e] * b17[e]; }
-
-    // Order 5 x order 18 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a5[e] * b18[e]; }
-
-    // Order 5 x order 19 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a5[e] * b19[e]; }
-
-    // Order 5 x order 20 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a5[e] * b20[e]; }
-
-    // Order 5 x order 21 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a5[e] * b21[e]; }
-
-    // Order 5 x order 22 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a5[e] * b22[e]; }
-
-    // Order 5 x order 23 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a5[e] * b23[e]; }
-
-    // Order 5 x order 24 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a5[e] * b24[e]; }
-
-    // Order 5 x order 25 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a5[e] * b25[e]; }
-
-    // Order 6 x order 0 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a6[e] * b0[e]; }
-
-    // Order 6 x order 1 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a6[e] * b1[e]; }
-
-    // Order 6 x order 2 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a6[e] * b2[e]; }
-
-    // Order 6 x order 3 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a6[e] * b3[e]; }
-
-    // Order 6 x order 4 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a6[e] * b4[e]; }
-
-    // Order 6 x order 5 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a6[e] * b5[e]; }
-
-    // Order 6 x order 6 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a6[e] * b6[e]; }
-
-    // Order 6 x order 7 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a6[e] * b7[e]; }
-
-    // Order 6 x order 8 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a6[e] * b8[e]; }
-
-    // Order 6 x order 9 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a6[e] * b9[e]; }
-
-    // Order 6 x order 10 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a6[e] * b10[e]; }
-
-    // Order 6 x order 11 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a6[e] * b11[e]; }
-
-    // Order 6 x order 12 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a6[e] * b12[e]; }
-
-    // Order 6 x order 13 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a6[e] * b13[e]; }
-
-    // Order 6 x order 14 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a6[e] * b14[e]; }
-
-    // Order 6 x order 15 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a6[e] * b15[e]; }
-
-    // Order 6 x order 16 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a6[e] * b16[e]; }
-
-    // Order 6 x order 17 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a6[e] * b17[e]; }
-
-    // Order 6 x order 18 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a6[e] * b18[e]; }
-
-    // Order 6 x order 19 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a6[e] * b19[e]; }
-
-    // Order 6 x order 20 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a6[e] * b20[e]; }
-
-    // Order 6 x order 21 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a6[e] * b21[e]; }
-
-    // Order 6 x order 22 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a6[e] * b22[e]; }
-
-    // Order 6 x order 23 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a6[e] * b23[e]; }
-
-    // Order 6 x order 24 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a6[e] * b24[e]; }
-
-    // Order 7 x order 0 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a7[e] * b0[e]; }
-
-    // Order 7 x order 1 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a7[e] * b1[e]; }
-
-    // Order 7 x order 2 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a7[e] * b2[e]; }
-
-    // Order 7 x order 3 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a7[e] * b3[e]; }
-
-    // Order 7 x order 4 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a7[e] * b4[e]; }
-
-    // Order 7 x order 5 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a7[e] * b5[e]; }
-
-    // Order 7 x order 6 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a7[e] * b6[e]; }
-
-    // Order 7 x order 7 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a7[e] * b7[e]; }
-
-    // Order 7 x order 8 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a7[e] * b8[e]; }
-
-    // Order 7 x order 9 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a7[e] * b9[e]; }
-
-    // Order 7 x order 10 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a7[e] * b10[e]; }
-
-    // Order 7 x order 11 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a7[e] * b11[e]; }
-
-    // Order 7 x order 12 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a7[e] * b12[e]; }
-
-    // Order 7 x order 13 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a7[e] * b13[e]; }
-
-    // Order 7 x order 14 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a7[e] * b14[e]; }
-
-    // Order 7 x order 15 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a7[e] * b15[e]; }
-
-    // Order 7 x order 16 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a7[e] * b16[e]; }
-
-    // Order 7 x order 17 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a7[e] * b17[e]; }
-
-    // Order 7 x order 18 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a7[e] * b18[e]; }
-
-    // Order 7 x order 19 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a7[e] * b19[e]; }
-
-    // Order 7 x order 20 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a7[e] * b20[e]; }
-
-    // Order 7 x order 21 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a7[e] * b21[e]; }
-
-    // Order 7 x order 22 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a7[e] * b22[e]; }
-
-    // Order 7 x order 23 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a7[e] * b23[e]; }
-
-    // Order 8 x order 0 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a8[e] * b0[e]; }
-
-    // Order 8 x order 1 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a8[e] * b1[e]; }
-
-    // Order 8 x order 2 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a8[e] * b2[e]; }
-
-    // Order 8 x order 3 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a8[e] * b3[e]; }
-
-    // Order 8 x order 4 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a8[e] * b4[e]; }
-
-    // Order 8 x order 5 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a8[e] * b5[e]; }
-
-    // Order 8 x order 6 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a8[e] * b6[e]; }
-
-    // Order 8 x order 7 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a8[e] * b7[e]; }
-
-    // Order 8 x order 8 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a8[e] * b8[e]; }
-
-    // Order 8 x order 9 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a8[e] * b9[e]; }
-
-    // Order 8 x order 10 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a8[e] * b10[e]; }
-
-    // Order 8 x order 11 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a8[e] * b11[e]; }
-
-    // Order 8 x order 12 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a8[e] * b12[e]; }
-
-    // Order 8 x order 13 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a8[e] * b13[e]; }
-
-    // Order 8 x order 14 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a8[e] * b14[e]; }
-
-    // Order 8 x order 15 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a8[e] * b15[e]; }
-
-    // Order 8 x order 16 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a8[e] * b16[e]; }
-
-    // Order 8 x order 17 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a8[e] * b17[e]; }
-
-    // Order 8 x order 18 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a8[e] * b18[e]; }
-
-    // Order 8 x order 19 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a8[e] * b19[e]; }
-
-    // Order 8 x order 20 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a8[e] * b20[e]; }
-
-    // Order 8 x order 21 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a8[e] * b21[e]; }
-
-    // Order 8 x order 22 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a8[e] * b22[e]; }
-
-    // Order 9 x order 0 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a9[e] * b0[e]; }
-
-    // Order 9 x order 1 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a9[e] * b1[e]; }
-
-    // Order 9 x order 2 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a9[e] * b2[e]; }
-
-    // Order 9 x order 3 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a9[e] * b3[e]; }
-
-    // Order 9 x order 4 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a9[e] * b4[e]; }
-
-    // Order 9 x order 5 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a9[e] * b5[e]; }
-
-    // Order 9 x order 6 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a9[e] * b6[e]; }
-
-    // Order 9 x order 7 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a9[e] * b7[e]; }
-
-    // Order 9 x order 8 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a9[e] * b8[e]; }
-
-    // Order 9 x order 9 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a9[e] * b9[e]; }
-
-    // Order 9 x order 10 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a9[e] * b10[e]; }
-
-    // Order 9 x order 11 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a9[e] * b11[e]; }
-
-    // Order 9 x order 12 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a9[e] * b12[e]; }
-
-    // Order 9 x order 13 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a9[e] * b13[e]; }
-
-    // Order 9 x order 14 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a9[e] * b14[e]; }
-
-    // Order 9 x order 15 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a9[e] * b15[e]; }
-
-    // Order 9 x order 16 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a9[e] * b16[e]; }
-
-    // Order 9 x order 17 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a9[e] * b17[e]; }
-
-    // Order 9 x order 18 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a9[e] * b18[e]; }
-
-    // Order 9 x order 19 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a9[e] * b19[e]; }
-
-    // Order 9 x order 20 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a9[e] * b20[e]; }
-
-    // Order 9 x order 21 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a9[e] * b21[e]; }
-
-    // Order 10 x order 0 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a10[e] * b0[e]; }
-
-    // Order 10 x order 1 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a10[e] * b1[e]; }
-
-    // Order 10 x order 2 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a10[e] * b2[e]; }
-
-    // Order 10 x order 3 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a10[e] * b3[e]; }
-
-    // Order 10 x order 4 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a10[e] * b4[e]; }
-
-    // Order 10 x order 5 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a10[e] * b5[e]; }
-
-    // Order 10 x order 6 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a10[e] * b6[e]; }
-
-    // Order 10 x order 7 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a10[e] * b7[e]; }
-
-    // Order 10 x order 8 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a10[e] * b8[e]; }
-
-    // Order 10 x order 9 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a10[e] * b9[e]; }
-
-    // Order 10 x order 10 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a10[e] * b10[e]; }
-
-    // Order 10 x order 11 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a10[e] * b11[e]; }
-
-    // Order 10 x order 12 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a10[e] * b12[e]; }
-
-    // Order 10 x order 13 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a10[e] * b13[e]; }
-
-    // Order 10 x order 14 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a10[e] * b14[e]; }
-
-    // Order 10 x order 15 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a10[e] * b15[e]; }
-
-    // Order 10 x order 16 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a10[e] * b16[e]; }
-
-    // Order 10 x order 17 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a10[e] * b17[e]; }
-
-    // Order 10 x order 18 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a10[e] * b18[e]; }
-
-    // Order 10 x order 19 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a10[e] * b19[e]; }
-
-    // Order 10 x order 20 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a10[e] * b20[e]; }
-
-    // Order 11 x order 0 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a11[e] * b0[e]; }
-
-    // Order 11 x order 1 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a11[e] * b1[e]; }
-
-    // Order 11 x order 2 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a11[e] * b2[e]; }
-
-    // Order 11 x order 3 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a11[e] * b3[e]; }
-
-    // Order 11 x order 4 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a11[e] * b4[e]; }
-
-    // Order 11 x order 5 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a11[e] * b5[e]; }
-
-    // Order 11 x order 6 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a11[e] * b6[e]; }
-
-    // Order 11 x order 7 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a11[e] * b7[e]; }
-
-    // Order 11 x order 8 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a11[e] * b8[e]; }
-
-    // Order 11 x order 9 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a11[e] * b9[e]; }
-
-    // Order 11 x order 10 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a11[e] * b10[e]; }
-
-    // Order 11 x order 11 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a11[e] * b11[e]; }
-
-    // Order 11 x order 12 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a11[e] * b12[e]; }
-
-    // Order 11 x order 13 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a11[e] * b13[e]; }
-
-    // Order 11 x order 14 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a11[e] * b14[e]; }
-
-    // Order 11 x order 15 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a11[e] * b15[e]; }
-
-    // Order 11 x order 16 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a11[e] * b16[e]; }
-
-    // Order 11 x order 17 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a11[e] * b17[e]; }
-
-    // Order 11 x order 18 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a11[e] * b18[e]; }
-
-    // Order 11 x order 19 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a11[e] * b19[e]; }
-
-    // Order 12 x order 0 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a12[e] * b0[e]; }
-
-    // Order 12 x order 1 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a12[e] * b1[e]; }
-
-    // Order 12 x order 2 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a12[e] * b2[e]; }
-
-    // Order 12 x order 3 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a12[e] * b3[e]; }
-
-    // Order 12 x order 4 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a12[e] * b4[e]; }
-
-    // Order 12 x order 5 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a12[e] * b5[e]; }
-
-    // Order 12 x order 6 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a12[e] * b6[e]; }
-
-    // Order 12 x order 7 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a12[e] * b7[e]; }
-
-    // Order 12 x order 8 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a12[e] * b8[e]; }
-
-    // Order 12 x order 9 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a12[e] * b9[e]; }
-
-    // Order 12 x order 10 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a12[e] * b10[e]; }
-
-    // Order 12 x order 11 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a12[e] * b11[e]; }
-
-    // Order 12 x order 12 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a12[e] * b12[e]; }
-
-    // Order 12 x order 13 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a12[e] * b13[e]; }
-
-    // Order 12 x order 14 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a12[e] * b14[e]; }
-
-    // Order 12 x order 15 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a12[e] * b15[e]; }
-
-    // Order 12 x order 16 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a12[e] * b16[e]; }
-
-    // Order 12 x order 17 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a12[e] * b17[e]; }
-
-    // Order 12 x order 18 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a12[e] * b18[e]; }
-
-    // Order 13 x order 0 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a13[e] * b0[e]; }
-
-    // Order 13 x order 1 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a13[e] * b1[e]; }
-
-    // Order 13 x order 2 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a13[e] * b2[e]; }
-
-    // Order 13 x order 3 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a13[e] * b3[e]; }
-
-    // Order 13 x order 4 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a13[e] * b4[e]; }
-
-    // Order 13 x order 5 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a13[e] * b5[e]; }
-
-    // Order 13 x order 6 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a13[e] * b6[e]; }
-
-    // Order 13 x order 7 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a13[e] * b7[e]; }
-
-    // Order 13 x order 8 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a13[e] * b8[e]; }
-
-    // Order 13 x order 9 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a13[e] * b9[e]; }
-
-    // Order 13 x order 10 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a13[e] * b10[e]; }
-
-    // Order 13 x order 11 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a13[e] * b11[e]; }
-
-    // Order 13 x order 12 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a13[e] * b12[e]; }
-
-    // Order 13 x order 13 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a13[e] * b13[e]; }
-
-    // Order 13 x order 14 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a13[e] * b14[e]; }
-
-    // Order 13 x order 15 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a13[e] * b15[e]; }
-
-    // Order 13 x order 16 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a13[e] * b16[e]; }
-
-    // Order 13 x order 17 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a13[e] * b17[e]; }
-
-    // Order 14 x order 0 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a14[e] * b0[e]; }
-
-    // Order 14 x order 1 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a14[e] * b1[e]; }
-
-    // Order 14 x order 2 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a14[e] * b2[e]; }
-
-    // Order 14 x order 3 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a14[e] * b3[e]; }
-
-    // Order 14 x order 4 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a14[e] * b4[e]; }
-
-    // Order 14 x order 5 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a14[e] * b5[e]; }
-
-    // Order 14 x order 6 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a14[e] * b6[e]; }
-
-    // Order 14 x order 7 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a14[e] * b7[e]; }
-
-    // Order 14 x order 8 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a14[e] * b8[e]; }
-
-    // Order 14 x order 9 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a14[e] * b9[e]; }
-
-    // Order 14 x order 10 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a14[e] * b10[e]; }
-
-    // Order 14 x order 11 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a14[e] * b11[e]; }
-
-    // Order 14 x order 12 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a14[e] * b12[e]; }
-
-    // Order 14 x order 13 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a14[e] * b13[e]; }
-
-    // Order 14 x order 14 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a14[e] * b14[e]; }
-
-    // Order 14 x order 15 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a14[e] * b15[e]; }
-
-    // Order 14 x order 16 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a14[e] * b16[e]; }
-
-    // Order 15 x order 0 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a15[e] * b0[e]; }
-
-    // Order 15 x order 1 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a15[e] * b1[e]; }
-
-    // Order 15 x order 2 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a15[e] * b2[e]; }
-
-    // Order 15 x order 3 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a15[e] * b3[e]; }
-
-    // Order 15 x order 4 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a15[e] * b4[e]; }
-
-    // Order 15 x order 5 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a15[e] * b5[e]; }
-
-    // Order 15 x order 6 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a15[e] * b6[e]; }
-
-    // Order 15 x order 7 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a15[e] * b7[e]; }
-
-    // Order 15 x order 8 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a15[e] * b8[e]; }
-
-    // Order 15 x order 9 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a15[e] * b9[e]; }
-
-    // Order 15 x order 10 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a15[e] * b10[e]; }
-
-    // Order 15 x order 11 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a15[e] * b11[e]; }
-
-    // Order 15 x order 12 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a15[e] * b12[e]; }
-
-    // Order 15 x order 13 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a15[e] * b13[e]; }
-
-    // Order 15 x order 14 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a15[e] * b14[e]; }
-
-    // Order 15 x order 15 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a15[e] * b15[e]; }
-
-    // Order 16 x order 0 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a16[e] * b0[e]; }
-
-    // Order 16 x order 1 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a16[e] * b1[e]; }
-
-    // Order 16 x order 2 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a16[e] * b2[e]; }
-
-    // Order 16 x order 3 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a16[e] * b3[e]; }
-
-    // Order 16 x order 4 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a16[e] * b4[e]; }
-
-    // Order 16 x order 5 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a16[e] * b5[e]; }
-
-    // Order 16 x order 6 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a16[e] * b6[e]; }
-
-    // Order 16 x order 7 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a16[e] * b7[e]; }
-
-    // Order 16 x order 8 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a16[e] * b8[e]; }
-
-    // Order 16 x order 9 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a16[e] * b9[e]; }
-
-    // Order 16 x order 10 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a16[e] * b10[e]; }
-
-    // Order 16 x order 11 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a16[e] * b11[e]; }
-
-    // Order 16 x order 12 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a16[e] * b12[e]; }
-
-    // Order 16 x order 13 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a16[e] * b13[e]; }
-
-    // Order 16 x order 14 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a16[e] * b14[e]; }
-
-    // Order 17 x order 0 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a17[e] * b0[e]; }
-
-    // Order 17 x order 1 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a17[e] * b1[e]; }
-
-    // Order 17 x order 2 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a17[e] * b2[e]; }
-
-    // Order 17 x order 3 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a17[e] * b3[e]; }
-
-    // Order 17 x order 4 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a17[e] * b4[e]; }
-
-    // Order 17 x order 5 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a17[e] * b5[e]; }
-
-    // Order 17 x order 6 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a17[e] * b6[e]; }
-
-    // Order 17 x order 7 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a17[e] * b7[e]; }
-
-    // Order 17 x order 8 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a17[e] * b8[e]; }
-
-    // Order 17 x order 9 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a17[e] * b9[e]; }
-
-    // Order 17 x order 10 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a17[e] * b10[e]; }
-
-    // Order 17 x order 11 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a17[e] * b11[e]; }
-
-    // Order 17 x order 12 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a17[e] * b12[e]; }
-
-    // Order 17 x order 13 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a17[e] * b13[e]; }
-
-    // Order 18 x order 0 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a18[e] * b0[e]; }
-
-    // Order 18 x order 1 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a18[e] * b1[e]; }
-
-    // Order 18 x order 2 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a18[e] * b2[e]; }
-
-    // Order 18 x order 3 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a18[e] * b3[e]; }
-
-    // Order 18 x order 4 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a18[e] * b4[e]; }
-
-    // Order 18 x order 5 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a18[e] * b5[e]; }
-
-    // Order 18 x order 6 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a18[e] * b6[e]; }
-
-    // Order 18 x order 7 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a18[e] * b7[e]; }
-
-    // Order 18 x order 8 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a18[e] * b8[e]; }
-
-    // Order 18 x order 9 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a18[e] * b9[e]; }
-
-    // Order 18 x order 10 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a18[e] * b10[e]; }
-
-    // Order 18 x order 11 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a18[e] * b11[e]; }
-
-    // Order 18 x order 12 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a18[e] * b12[e]; }
-
-    // Order 19 x order 0 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a19[e] * b0[e]; }
-
-    // Order 19 x order 1 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a19[e] * b1[e]; }
-
-    // Order 19 x order 2 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a19[e] * b2[e]; }
-
-    // Order 19 x order 3 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a19[e] * b3[e]; }
-
-    // Order 19 x order 4 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a19[e] * b4[e]; }
-
-    // Order 19 x order 5 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a19[e] * b5[e]; }
-
-    // Order 19 x order 6 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a19[e] * b6[e]; }
-
-    // Order 19 x order 7 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a19[e] * b7[e]; }
-
-    // Order 19 x order 8 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a19[e] * b8[e]; }
-
-    // Order 19 x order 9 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a19[e] * b9[e]; }
-
-    // Order 19 x order 10 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a19[e] * b10[e]; }
-
-    // Order 19 x order 11 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a19[e] * b11[e]; }
-
-    // Order 20 x order 0 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a20[e] * b0[e]; }
-
-    // Order 20 x order 1 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a20[e] * b1[e]; }
-
-    // Order 20 x order 2 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a20[e] * b2[e]; }
-
-    // Order 20 x order 3 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a20[e] * b3[e]; }
-
-    // Order 20 x order 4 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a20[e] * b4[e]; }
-
-    // Order 20 x order 5 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a20[e] * b5[e]; }
-
-    // Order 20 x order 6 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a20[e] * b6[e]; }
-
-    // Order 20 x order 7 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a20[e] * b7[e]; }
-
-    // Order 20 x order 8 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a20[e] * b8[e]; }
-
-    // Order 20 x order 9 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a20[e] * b9[e]; }
-
-    // Order 20 x order 10 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a20[e] * b10[e]; }
-
-    // Order 21 x order 0 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a21[e] * b0[e]; }
-
-    // Order 21 x order 1 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a21[e] * b1[e]; }
-
-    // Order 21 x order 2 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a21[e] * b2[e]; }
-
-    // Order 21 x order 3 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a21[e] * b3[e]; }
-
-    // Order 21 x order 4 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a21[e] * b4[e]; }
-
-    // Order 21 x order 5 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a21[e] * b5[e]; }
-
-    // Order 21 x order 6 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a21[e] * b6[e]; }
-
-    // Order 21 x order 7 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a21[e] * b7[e]; }
-
-    // Order 21 x order 8 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a21[e] * b8[e]; }
-
-    // Order 21 x order 9 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a21[e] * b9[e]; }
-
-    // Order 22 x order 0 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a22[e] * b0[e]; }
-
-    // Order 22 x order 1 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a22[e] * b1[e]; }
-
-    // Order 22 x order 2 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a22[e] * b2[e]; }
-
-    // Order 22 x order 3 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a22[e] * b3[e]; }
-
-    // Order 22 x order 4 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a22[e] * b4[e]; }
-
-    // Order 22 x order 5 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a22[e] * b5[e]; }
-
-    // Order 22 x order 6 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a22[e] * b6[e]; }
-
-    // Order 22 x order 7 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a22[e] * b7[e]; }
-
-    // Order 22 x order 8 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a22[e] * b8[e]; }
-
-    // Order 23 x order 0 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a23[e] * b0[e]; }
-
-    // Order 23 x order 1 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a23[e] * b1[e]; }
-
-    // Order 23 x order 2 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a23[e] * b2[e]; }
-
-    // Order 23 x order 3 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a23[e] * b3[e]; }
-
-    // Order 23 x order 4 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a23[e] * b4[e]; }
-
-    // Order 23 x order 5 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a23[e] * b5[e]; }
-
-    // Order 23 x order 6 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a23[e] * b6[e]; }
-
-    // Order 23 x order 7 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a23[e] * b7[e]; }
-
-    // Order 24 x order 0 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a24[e] * b0[e]; }
-
-    // Order 24 x order 1 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a24[e] * b1[e]; }
-
-    // Order 24 x order 2 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a24[e] * b2[e]; }
-
-    // Order 24 x order 3 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a24[e] * b3[e]; }
-
-    // Order 24 x order 4 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a24[e] * b4[e]; }
-
-    // Order 24 x order 5 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a24[e] * b5[e]; }
-
-    // Order 24 x order 6 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a24[e] * b6[e]; }
-
-    // Order 25 x order 0 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a25[e] * b0[e]; }
-
-    // Order 25 x order 1 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a25[e] * b1[e]; }
-
-    // Order 25 x order 2 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a25[e] * b2[e]; }
-
-    // Order 25 x order 3 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a25[e] * b3[e]; }
-
-    // Order 25 x order 4 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a25[e] * b4[e]; }
-
-    // Order 25 x order 5 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a25[e] * b5[e]; }
-
-    // Order 26 x order 0 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a26[e] * b0[e]; }
-
-    // Order 26 x order 1 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a26[e] * b1[e]; }
-
-    // Order 26 x order 2 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a26[e] * b2[e]; }
-
-    // Order 26 x order 3 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a26[e] * b3[e]; }
-
-    // Order 26 x order 4 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a26[e] * b4[e]; }
-
-    // Order 27 x order 0 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a27[e] * b0[e]; }
-
-    // Order 27 x order 1 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a27[e] * b1[e]; }
-
-    // Order 27 x order 2 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a27[e] * b2[e]; }
-
-    // Order 27 x order 3 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a27[e] * b3[e]; }
-
-    // Order 28 x order 0 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a28[e] * b0[e]; }
-
-    // Order 28 x order 1 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a28[e] * b1[e]; }
-
-    // Order 28 x order 2 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a28[e] * b2[e]; }
-
-    // Order 29 x order 0 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a29[e] * b0[e]; }
-
-    // Order 29 x order 1 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a29[e] * b1[e]; }
-
-    // Order 30 x order 0 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a30[e] * b0[e]; }
+    if (n <= 0) { return; }
+
+    // Avoid L1D set-associativity conflicts on large power-of-2 block strides.
+    if (n >= 512 && (((sa & 511) == 0) || ((sb & 511) == 0) || ((sr & 511) == 0))) {
+        for (eb = 0; eb < n; eb += 128) {
+            int64_t end = (n - eb < 128) ? n : eb + 128;
+            for (e = eb; e < end; e++) {
+                r0[e] = 0.0 + a0[e] * b0[e];
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b1[e];
+                acc += a1[e] * b0[e];
+                r1[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b2[e];
+                acc += a1[e] * b1[e];
+                acc += a2[e] * b0[e];
+                r2[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b3[e];
+                acc += a1[e] * b2[e];
+                acc += a2[e] * b1[e];
+                acc += a3[e] * b0[e];
+                r3[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b4[e];
+                acc += a1[e] * b3[e];
+                acc += a2[e] * b2[e];
+                acc += a3[e] * b1[e];
+                acc += a4[e] * b0[e];
+                r4[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b5[e];
+                acc += a1[e] * b4[e];
+                acc += a2[e] * b3[e];
+                acc += a3[e] * b2[e];
+                acc += a4[e] * b1[e];
+                acc += a5[e] * b0[e];
+                r5[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b6[e];
+                acc += a1[e] * b5[e];
+                acc += a2[e] * b4[e];
+                acc += a3[e] * b3[e];
+                acc += a4[e] * b2[e];
+                acc += a5[e] * b1[e];
+                acc += a6[e] * b0[e];
+                r6[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b7[e];
+                acc += a1[e] * b6[e];
+                acc += a2[e] * b5[e];
+                acc += a3[e] * b4[e];
+                acc += a4[e] * b3[e];
+                acc += a5[e] * b2[e];
+                acc += a6[e] * b1[e];
+                acc += a7[e] * b0[e];
+                r7[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b8[e];
+                acc += a1[e] * b7[e];
+                acc += a2[e] * b6[e];
+                acc += a3[e] * b5[e];
+                acc += a4[e] * b4[e];
+                acc += a5[e] * b3[e];
+                acc += a6[e] * b2[e];
+                acc += a7[e] * b1[e];
+                acc += a8[e] * b0[e];
+                r8[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b9[e];
+                acc += a1[e] * b8[e];
+                acc += a2[e] * b7[e];
+                acc += a3[e] * b6[e];
+                acc += a4[e] * b5[e];
+                acc += a5[e] * b4[e];
+                acc += a6[e] * b3[e];
+                acc += a7[e] * b2[e];
+                acc += a8[e] * b1[e];
+                acc += a9[e] * b0[e];
+                r9[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b10[e];
+                acc += a1[e] * b9[e];
+                acc += a2[e] * b8[e];
+                acc += a3[e] * b7[e];
+                acc += a4[e] * b6[e];
+                acc += a5[e] * b5[e];
+                acc += a6[e] * b4[e];
+                acc += a7[e] * b3[e];
+                acc += a8[e] * b2[e];
+                acc += a9[e] * b1[e];
+                acc += a10[e] * b0[e];
+                r10[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b11[e];
+                acc += a1[e] * b10[e];
+                acc += a2[e] * b9[e];
+                acc += a3[e] * b8[e];
+                acc += a4[e] * b7[e];
+                acc += a5[e] * b6[e];
+                acc += a6[e] * b5[e];
+                acc += a7[e] * b4[e];
+                acc += a8[e] * b3[e];
+                acc += a9[e] * b2[e];
+                acc += a10[e] * b1[e];
+                acc += a11[e] * b0[e];
+                r11[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b12[e];
+                acc += a1[e] * b11[e];
+                acc += a2[e] * b10[e];
+                acc += a3[e] * b9[e];
+                acc += a4[e] * b8[e];
+                acc += a5[e] * b7[e];
+                acc += a6[e] * b6[e];
+                acc += a7[e] * b5[e];
+                acc += a8[e] * b4[e];
+                acc += a9[e] * b3[e];
+                acc += a10[e] * b2[e];
+                acc += a11[e] * b1[e];
+                acc += a12[e] * b0[e];
+                r12[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b13[e];
+                acc += a1[e] * b12[e];
+                acc += a2[e] * b11[e];
+                acc += a3[e] * b10[e];
+                acc += a4[e] * b9[e];
+                acc += a5[e] * b8[e];
+                acc += a6[e] * b7[e];
+                acc += a7[e] * b6[e];
+                acc += a8[e] * b5[e];
+                acc += a9[e] * b4[e];
+                acc += a10[e] * b3[e];
+                acc += a11[e] * b2[e];
+                acc += a12[e] * b1[e];
+                acc += a13[e] * b0[e];
+                r13[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b14[e];
+                acc += a1[e] * b13[e];
+                acc += a2[e] * b12[e];
+                acc += a3[e] * b11[e];
+                acc += a4[e] * b10[e];
+                acc += a5[e] * b9[e];
+                acc += a6[e] * b8[e];
+                acc += a7[e] * b7[e];
+                acc += a8[e] * b6[e];
+                acc += a9[e] * b5[e];
+                acc += a10[e] * b4[e];
+                acc += a11[e] * b3[e];
+                acc += a12[e] * b2[e];
+                acc += a13[e] * b1[e];
+                acc += a14[e] * b0[e];
+                r14[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b15[e];
+                acc += a1[e] * b14[e];
+                acc += a2[e] * b13[e];
+                acc += a3[e] * b12[e];
+                acc += a4[e] * b11[e];
+                acc += a5[e] * b10[e];
+                acc += a6[e] * b9[e];
+                acc += a7[e] * b8[e];
+                acc += a8[e] * b7[e];
+                acc += a9[e] * b6[e];
+                acc += a10[e] * b5[e];
+                acc += a11[e] * b4[e];
+                acc += a12[e] * b3[e];
+                acc += a13[e] * b2[e];
+                acc += a14[e] * b1[e];
+                acc += a15[e] * b0[e];
+                r15[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b16[e];
+                acc += a1[e] * b15[e];
+                acc += a2[e] * b14[e];
+                acc += a3[e] * b13[e];
+                acc += a4[e] * b12[e];
+                acc += a5[e] * b11[e];
+                acc += a6[e] * b10[e];
+                acc += a7[e] * b9[e];
+                acc += a8[e] * b8[e];
+                acc += a9[e] * b7[e];
+                acc += a10[e] * b6[e];
+                acc += a11[e] * b5[e];
+                acc += a12[e] * b4[e];
+                acc += a13[e] * b3[e];
+                acc += a14[e] * b2[e];
+                acc += a15[e] * b1[e];
+                acc += a16[e] * b0[e];
+                r16[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b17[e];
+                acc += a1[e] * b16[e];
+                acc += a2[e] * b15[e];
+                acc += a3[e] * b14[e];
+                acc += a4[e] * b13[e];
+                acc += a5[e] * b12[e];
+                acc += a6[e] * b11[e];
+                acc += a7[e] * b10[e];
+                acc += a8[e] * b9[e];
+                acc += a9[e] * b8[e];
+                acc += a10[e] * b7[e];
+                acc += a11[e] * b6[e];
+                acc += a12[e] * b5[e];
+                acc += a13[e] * b4[e];
+                acc += a14[e] * b3[e];
+                acc += a15[e] * b2[e];
+                acc += a16[e] * b1[e];
+                acc += a17[e] * b0[e];
+                r17[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b18[e];
+                acc += a1[e] * b17[e];
+                acc += a2[e] * b16[e];
+                acc += a3[e] * b15[e];
+                acc += a4[e] * b14[e];
+                acc += a5[e] * b13[e];
+                acc += a6[e] * b12[e];
+                acc += a7[e] * b11[e];
+                acc += a8[e] * b10[e];
+                acc += a9[e] * b9[e];
+                acc += a10[e] * b8[e];
+                acc += a11[e] * b7[e];
+                acc += a12[e] * b6[e];
+                acc += a13[e] * b5[e];
+                acc += a14[e] * b4[e];
+                acc += a15[e] * b3[e];
+                acc += a16[e] * b2[e];
+                acc += a17[e] * b1[e];
+                acc += a18[e] * b0[e];
+                r18[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b19[e];
+                acc += a1[e] * b18[e];
+                acc += a2[e] * b17[e];
+                acc += a3[e] * b16[e];
+                acc += a4[e] * b15[e];
+                acc += a5[e] * b14[e];
+                acc += a6[e] * b13[e];
+                acc += a7[e] * b12[e];
+                acc += a8[e] * b11[e];
+                acc += a9[e] * b10[e];
+                acc += a10[e] * b9[e];
+                acc += a11[e] * b8[e];
+                acc += a12[e] * b7[e];
+                acc += a13[e] * b6[e];
+                acc += a14[e] * b5[e];
+                acc += a15[e] * b4[e];
+                acc += a16[e] * b3[e];
+                acc += a17[e] * b2[e];
+                acc += a18[e] * b1[e];
+                acc += a19[e] * b0[e];
+                r19[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b20[e];
+                acc += a1[e] * b19[e];
+                acc += a2[e] * b18[e];
+                acc += a3[e] * b17[e];
+                acc += a4[e] * b16[e];
+                acc += a5[e] * b15[e];
+                acc += a6[e] * b14[e];
+                acc += a7[e] * b13[e];
+                acc += a8[e] * b12[e];
+                acc += a9[e] * b11[e];
+                acc += a10[e] * b10[e];
+                acc += a11[e] * b9[e];
+                acc += a12[e] * b8[e];
+                acc += a13[e] * b7[e];
+                acc += a14[e] * b6[e];
+                acc += a15[e] * b5[e];
+                acc += a16[e] * b4[e];
+                acc += a17[e] * b3[e];
+                acc += a18[e] * b2[e];
+                acc += a19[e] * b1[e];
+                acc += a20[e] * b0[e];
+                r20[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b21[e];
+                acc += a1[e] * b20[e];
+                acc += a2[e] * b19[e];
+                acc += a3[e] * b18[e];
+                acc += a4[e] * b17[e];
+                acc += a5[e] * b16[e];
+                acc += a6[e] * b15[e];
+                acc += a7[e] * b14[e];
+                acc += a8[e] * b13[e];
+                acc += a9[e] * b12[e];
+                acc += a10[e] * b11[e];
+                acc += a11[e] * b10[e];
+                acc += a12[e] * b9[e];
+                acc += a13[e] * b8[e];
+                acc += a14[e] * b7[e];
+                acc += a15[e] * b6[e];
+                acc += a16[e] * b5[e];
+                acc += a17[e] * b4[e];
+                acc += a18[e] * b3[e];
+                acc += a19[e] * b2[e];
+                acc += a20[e] * b1[e];
+                acc += a21[e] * b0[e];
+                r21[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b22[e];
+                acc += a1[e] * b21[e];
+                acc += a2[e] * b20[e];
+                acc += a3[e] * b19[e];
+                acc += a4[e] * b18[e];
+                acc += a5[e] * b17[e];
+                acc += a6[e] * b16[e];
+                acc += a7[e] * b15[e];
+                acc += a8[e] * b14[e];
+                acc += a9[e] * b13[e];
+                acc += a10[e] * b12[e];
+                acc += a11[e] * b11[e];
+                acc += a12[e] * b10[e];
+                acc += a13[e] * b9[e];
+                acc += a14[e] * b8[e];
+                acc += a15[e] * b7[e];
+                acc += a16[e] * b6[e];
+                acc += a17[e] * b5[e];
+                acc += a18[e] * b4[e];
+                acc += a19[e] * b3[e];
+                acc += a20[e] * b2[e];
+                acc += a21[e] * b1[e];
+                acc += a22[e] * b0[e];
+                r22[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b23[e];
+                acc += a1[e] * b22[e];
+                acc += a2[e] * b21[e];
+                acc += a3[e] * b20[e];
+                acc += a4[e] * b19[e];
+                acc += a5[e] * b18[e];
+                acc += a6[e] * b17[e];
+                acc += a7[e] * b16[e];
+                acc += a8[e] * b15[e];
+                acc += a9[e] * b14[e];
+                acc += a10[e] * b13[e];
+                acc += a11[e] * b12[e];
+                acc += a12[e] * b11[e];
+                acc += a13[e] * b10[e];
+                acc += a14[e] * b9[e];
+                acc += a15[e] * b8[e];
+                acc += a16[e] * b7[e];
+                acc += a17[e] * b6[e];
+                acc += a18[e] * b5[e];
+                acc += a19[e] * b4[e];
+                acc += a20[e] * b3[e];
+                acc += a21[e] * b2[e];
+                acc += a22[e] * b1[e];
+                acc += a23[e] * b0[e];
+                r23[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b24[e];
+                acc += a1[e] * b23[e];
+                acc += a2[e] * b22[e];
+                acc += a3[e] * b21[e];
+                acc += a4[e] * b20[e];
+                acc += a5[e] * b19[e];
+                acc += a6[e] * b18[e];
+                acc += a7[e] * b17[e];
+                acc += a8[e] * b16[e];
+                acc += a9[e] * b15[e];
+                acc += a10[e] * b14[e];
+                acc += a11[e] * b13[e];
+                acc += a12[e] * b12[e];
+                acc += a13[e] * b11[e];
+                acc += a14[e] * b10[e];
+                acc += a15[e] * b9[e];
+                acc += a16[e] * b8[e];
+                acc += a17[e] * b7[e];
+                acc += a18[e] * b6[e];
+                acc += a19[e] * b5[e];
+                acc += a20[e] * b4[e];
+                acc += a21[e] * b3[e];
+                acc += a22[e] * b2[e];
+                acc += a23[e] * b1[e];
+                acc += a24[e] * b0[e];
+                r24[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b25[e];
+                acc += a1[e] * b24[e];
+                acc += a2[e] * b23[e];
+                acc += a3[e] * b22[e];
+                acc += a4[e] * b21[e];
+                acc += a5[e] * b20[e];
+                acc += a6[e] * b19[e];
+                acc += a7[e] * b18[e];
+                acc += a8[e] * b17[e];
+                acc += a9[e] * b16[e];
+                acc += a10[e] * b15[e];
+                acc += a11[e] * b14[e];
+                acc += a12[e] * b13[e];
+                acc += a13[e] * b12[e];
+                acc += a14[e] * b11[e];
+                acc += a15[e] * b10[e];
+                acc += a16[e] * b9[e];
+                acc += a17[e] * b8[e];
+                acc += a18[e] * b7[e];
+                acc += a19[e] * b6[e];
+                acc += a20[e] * b5[e];
+                acc += a21[e] * b4[e];
+                acc += a22[e] * b3[e];
+                acc += a23[e] * b2[e];
+                acc += a24[e] * b1[e];
+                acc += a25[e] * b0[e];
+                r25[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b26[e];
+                acc += a1[e] * b25[e];
+                acc += a2[e] * b24[e];
+                acc += a3[e] * b23[e];
+                acc += a4[e] * b22[e];
+                acc += a5[e] * b21[e];
+                acc += a6[e] * b20[e];
+                acc += a7[e] * b19[e];
+                acc += a8[e] * b18[e];
+                acc += a9[e] * b17[e];
+                acc += a10[e] * b16[e];
+                acc += a11[e] * b15[e];
+                acc += a12[e] * b14[e];
+                acc += a13[e] * b13[e];
+                acc += a14[e] * b12[e];
+                acc += a15[e] * b11[e];
+                acc += a16[e] * b10[e];
+                acc += a17[e] * b9[e];
+                acc += a18[e] * b8[e];
+                acc += a19[e] * b7[e];
+                acc += a20[e] * b6[e];
+                acc += a21[e] * b5[e];
+                acc += a22[e] * b4[e];
+                acc += a23[e] * b3[e];
+                acc += a24[e] * b2[e];
+                acc += a25[e] * b1[e];
+                acc += a26[e] * b0[e];
+                r26[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b27[e];
+                acc += a1[e] * b26[e];
+                acc += a2[e] * b25[e];
+                acc += a3[e] * b24[e];
+                acc += a4[e] * b23[e];
+                acc += a5[e] * b22[e];
+                acc += a6[e] * b21[e];
+                acc += a7[e] * b20[e];
+                acc += a8[e] * b19[e];
+                acc += a9[e] * b18[e];
+                acc += a10[e] * b17[e];
+                acc += a11[e] * b16[e];
+                acc += a12[e] * b15[e];
+                acc += a13[e] * b14[e];
+                acc += a14[e] * b13[e];
+                acc += a15[e] * b12[e];
+                acc += a16[e] * b11[e];
+                acc += a17[e] * b10[e];
+                acc += a18[e] * b9[e];
+                acc += a19[e] * b8[e];
+                acc += a20[e] * b7[e];
+                acc += a21[e] * b6[e];
+                acc += a22[e] * b5[e];
+                acc += a23[e] * b4[e];
+                acc += a24[e] * b3[e];
+                acc += a25[e] * b2[e];
+                acc += a26[e] * b1[e];
+                acc += a27[e] * b0[e];
+                r27[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b28[e];
+                acc += a1[e] * b27[e];
+                acc += a2[e] * b26[e];
+                acc += a3[e] * b25[e];
+                acc += a4[e] * b24[e];
+                acc += a5[e] * b23[e];
+                acc += a6[e] * b22[e];
+                acc += a7[e] * b21[e];
+                acc += a8[e] * b20[e];
+                acc += a9[e] * b19[e];
+                acc += a10[e] * b18[e];
+                acc += a11[e] * b17[e];
+                acc += a12[e] * b16[e];
+                acc += a13[e] * b15[e];
+                acc += a14[e] * b14[e];
+                acc += a15[e] * b13[e];
+                acc += a16[e] * b12[e];
+                acc += a17[e] * b11[e];
+                acc += a18[e] * b10[e];
+                acc += a19[e] * b9[e];
+                acc += a20[e] * b8[e];
+                acc += a21[e] * b7[e];
+                acc += a22[e] * b6[e];
+                acc += a23[e] * b5[e];
+                acc += a24[e] * b4[e];
+                acc += a25[e] * b3[e];
+                acc += a26[e] * b2[e];
+                acc += a27[e] * b1[e];
+                acc += a28[e] * b0[e];
+                r28[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b29[e];
+                acc += a1[e] * b28[e];
+                acc += a2[e] * b27[e];
+                acc += a3[e] * b26[e];
+                acc += a4[e] * b25[e];
+                acc += a5[e] * b24[e];
+                acc += a6[e] * b23[e];
+                acc += a7[e] * b22[e];
+                acc += a8[e] * b21[e];
+                acc += a9[e] * b20[e];
+                acc += a10[e] * b19[e];
+                acc += a11[e] * b18[e];
+                acc += a12[e] * b17[e];
+                acc += a13[e] * b16[e];
+                acc += a14[e] * b15[e];
+                acc += a15[e] * b14[e];
+                acc += a16[e] * b13[e];
+                acc += a17[e] * b12[e];
+                acc += a18[e] * b11[e];
+                acc += a19[e] * b10[e];
+                acc += a20[e] * b9[e];
+                acc += a21[e] * b8[e];
+                acc += a22[e] * b7[e];
+                acc += a23[e] * b6[e];
+                acc += a24[e] * b5[e];
+                acc += a25[e] * b4[e];
+                acc += a26[e] * b3[e];
+                acc += a27[e] * b2[e];
+                acc += a28[e] * b1[e];
+                acc += a29[e] * b0[e];
+                r29[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0[e] * b30[e];
+                acc += a1[e] * b29[e];
+                acc += a2[e] * b28[e];
+                acc += a3[e] * b27[e];
+                acc += a4[e] * b26[e];
+                acc += a5[e] * b25[e];
+                acc += a6[e] * b24[e];
+                acc += a7[e] * b23[e];
+                acc += a8[e] * b22[e];
+                acc += a9[e] * b21[e];
+                acc += a10[e] * b20[e];
+                acc += a11[e] * b19[e];
+                acc += a12[e] * b18[e];
+                acc += a13[e] * b17[e];
+                acc += a14[e] * b16[e];
+                acc += a15[e] * b15[e];
+                acc += a16[e] * b14[e];
+                acc += a17[e] * b13[e];
+                acc += a18[e] * b12[e];
+                acc += a19[e] * b11[e];
+                acc += a20[e] * b10[e];
+                acc += a21[e] * b9[e];
+                acc += a22[e] * b8[e];
+                acc += a23[e] * b7[e];
+                acc += a24[e] * b6[e];
+                acc += a25[e] * b5[e];
+                acc += a26[e] * b4[e];
+                acc += a27[e] * b3[e];
+                acc += a28[e] * b2[e];
+                acc += a29[e] * b1[e];
+                acc += a30[e] * b0[e];
+                r30[e] = acc;
+            }
+        }
+        return;
+    }
+
+    // Balanced multi-output groups inside 128-element tiles.
+    for (eb = 0; eb < n; eb += 128) {
+        int64_t end = (n - eb < 128) ? n : eb + 128;
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t va0 = a0[e];
+            const coeff_t va1 = a1[e];
+            const coeff_t va2 = a2[e];
+            const coeff_t va3 = a3[e];
+            const coeff_t va4 = a4[e];
+            const coeff_t va5 = a5[e];
+            const coeff_t va6 = a6[e];
+            const coeff_t va7 = a7[e];
+            const coeff_t va8 = a8[e];
+            const coeff_t va9 = a9[e];
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            r0[e] = 0.0 + va0 * vb0;
+            acc = 0.0 + va0 * vb1;
+            acc += va1 * vb0;
+            r1[e] = acc;
+            acc = 0.0 + va0 * vb2;
+            acc += va1 * vb1;
+            acc += va2 * vb0;
+            r2[e] = acc;
+            acc = 0.0 + va0 * vb3;
+            acc += va1 * vb2;
+            acc += va2 * vb1;
+            acc += va3 * vb0;
+            r3[e] = acc;
+            acc = 0.0 + va0 * vb4;
+            acc += va1 * vb3;
+            acc += va2 * vb2;
+            acc += va3 * vb1;
+            acc += va4 * vb0;
+            r4[e] = acc;
+            acc = 0.0 + va0 * vb5;
+            acc += va1 * vb4;
+            acc += va2 * vb3;
+            acc += va3 * vb2;
+            acc += va4 * vb1;
+            acc += va5 * vb0;
+            r5[e] = acc;
+            acc = 0.0 + va0 * vb6;
+            acc += va1 * vb5;
+            acc += va2 * vb4;
+            acc += va3 * vb3;
+            acc += va4 * vb2;
+            acc += va5 * vb1;
+            acc += va6 * vb0;
+            r6[e] = acc;
+            acc = 0.0 + va0 * vb7;
+            acc += va1 * vb6;
+            acc += va2 * vb5;
+            acc += va3 * vb4;
+            acc += va4 * vb3;
+            acc += va5 * vb2;
+            acc += va6 * vb1;
+            acc += va7 * vb0;
+            r7[e] = acc;
+            acc = 0.0 + va0 * vb8;
+            acc += va1 * vb7;
+            acc += va2 * vb6;
+            acc += va3 * vb5;
+            acc += va4 * vb4;
+            acc += va5 * vb3;
+            acc += va6 * vb2;
+            acc += va7 * vb1;
+            acc += va8 * vb0;
+            r8[e] = acc;
+            acc = 0.0 + va0 * vb9;
+            acc += va1 * vb8;
+            acc += va2 * vb7;
+            acc += va3 * vb6;
+            acc += va4 * vb5;
+            acc += va5 * vb4;
+            acc += va6 * vb3;
+            acc += va7 * vb2;
+            acc += va8 * vb1;
+            acc += va9 * vb0;
+            r9[e] = acc;
+            acc = 0.0 + va0 * b10[e];
+            acc += va1 * vb9;
+            acc += va2 * vb8;
+            acc += va3 * vb7;
+            acc += va4 * vb6;
+            acc += va5 * vb5;
+            acc += va6 * vb4;
+            acc += va7 * vb3;
+            acc += va8 * vb2;
+            acc += va9 * vb1;
+            acc += a10[e] * vb0;
+            r10[e] = acc;
+        }
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t va0 = a0[e];
+            const coeff_t va1 = a1[e];
+            const coeff_t va2 = a2[e];
+            const coeff_t va3 = a3[e];
+            const coeff_t va4 = a4[e];
+            const coeff_t va5 = a5[e];
+            const coeff_t va6 = a6[e];
+            const coeff_t va7 = a7[e];
+            const coeff_t va8 = a8[e];
+            const coeff_t va9 = a9[e];
+            const coeff_t va10 = a10[e];
+            const coeff_t va11 = a11[e];
+            const coeff_t va12 = a12[e];
+            const coeff_t va13 = a13[e];
+            const coeff_t va14 = a14[e];
+            const coeff_t va15 = a15[e];
+            const coeff_t va16 = a16[e];
+            const coeff_t va17 = a17[e];
+            const coeff_t va18 = a18[e];
+            const coeff_t va19 = a19[e];
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            const coeff_t vb10 = b10[e];
+            const coeff_t vb11 = b11[e];
+            const coeff_t vb12 = b12[e];
+            const coeff_t vb13 = b13[e];
+            const coeff_t vb14 = b14[e];
+            const coeff_t vb15 = b15[e];
+            const coeff_t vb16 = b16[e];
+            const coeff_t vb17 = b17[e];
+            const coeff_t vb18 = b18[e];
+            const coeff_t vb19 = b19[e];
+            acc = 0.0 + va0 * vb11;
+            acc += va1 * vb10;
+            acc += va2 * vb9;
+            acc += va3 * vb8;
+            acc += va4 * vb7;
+            acc += va5 * vb6;
+            acc += va6 * vb5;
+            acc += va7 * vb4;
+            acc += va8 * vb3;
+            acc += va9 * vb2;
+            acc += va10 * vb1;
+            acc += va11 * vb0;
+            r11[e] = acc;
+            acc = 0.0 + va0 * vb12;
+            acc += va1 * vb11;
+            acc += va2 * vb10;
+            acc += va3 * vb9;
+            acc += va4 * vb8;
+            acc += va5 * vb7;
+            acc += va6 * vb6;
+            acc += va7 * vb5;
+            acc += va8 * vb4;
+            acc += va9 * vb3;
+            acc += va10 * vb2;
+            acc += va11 * vb1;
+            acc += va12 * vb0;
+            r12[e] = acc;
+            acc = 0.0 + va0 * vb13;
+            acc += va1 * vb12;
+            acc += va2 * vb11;
+            acc += va3 * vb10;
+            acc += va4 * vb9;
+            acc += va5 * vb8;
+            acc += va6 * vb7;
+            acc += va7 * vb6;
+            acc += va8 * vb5;
+            acc += va9 * vb4;
+            acc += va10 * vb3;
+            acc += va11 * vb2;
+            acc += va12 * vb1;
+            acc += va13 * vb0;
+            r13[e] = acc;
+            acc = 0.0 + va0 * vb14;
+            acc += va1 * vb13;
+            acc += va2 * vb12;
+            acc += va3 * vb11;
+            acc += va4 * vb10;
+            acc += va5 * vb9;
+            acc += va6 * vb8;
+            acc += va7 * vb7;
+            acc += va8 * vb6;
+            acc += va9 * vb5;
+            acc += va10 * vb4;
+            acc += va11 * vb3;
+            acc += va12 * vb2;
+            acc += va13 * vb1;
+            acc += va14 * vb0;
+            r14[e] = acc;
+            acc = 0.0 + va0 * vb15;
+            acc += va1 * vb14;
+            acc += va2 * vb13;
+            acc += va3 * vb12;
+            acc += va4 * vb11;
+            acc += va5 * vb10;
+            acc += va6 * vb9;
+            acc += va7 * vb8;
+            acc += va8 * vb7;
+            acc += va9 * vb6;
+            acc += va10 * vb5;
+            acc += va11 * vb4;
+            acc += va12 * vb3;
+            acc += va13 * vb2;
+            acc += va14 * vb1;
+            acc += va15 * vb0;
+            r15[e] = acc;
+            acc = 0.0 + va0 * vb16;
+            acc += va1 * vb15;
+            acc += va2 * vb14;
+            acc += va3 * vb13;
+            acc += va4 * vb12;
+            acc += va5 * vb11;
+            acc += va6 * vb10;
+            acc += va7 * vb9;
+            acc += va8 * vb8;
+            acc += va9 * vb7;
+            acc += va10 * vb6;
+            acc += va11 * vb5;
+            acc += va12 * vb4;
+            acc += va13 * vb3;
+            acc += va14 * vb2;
+            acc += va15 * vb1;
+            acc += va16 * vb0;
+            r16[e] = acc;
+            acc = 0.0 + va0 * vb17;
+            acc += va1 * vb16;
+            acc += va2 * vb15;
+            acc += va3 * vb14;
+            acc += va4 * vb13;
+            acc += va5 * vb12;
+            acc += va6 * vb11;
+            acc += va7 * vb10;
+            acc += va8 * vb9;
+            acc += va9 * vb8;
+            acc += va10 * vb7;
+            acc += va11 * vb6;
+            acc += va12 * vb5;
+            acc += va13 * vb4;
+            acc += va14 * vb3;
+            acc += va15 * vb2;
+            acc += va16 * vb1;
+            acc += va17 * vb0;
+            r17[e] = acc;
+            acc = 0.0 + va0 * vb18;
+            acc += va1 * vb17;
+            acc += va2 * vb16;
+            acc += va3 * vb15;
+            acc += va4 * vb14;
+            acc += va5 * vb13;
+            acc += va6 * vb12;
+            acc += va7 * vb11;
+            acc += va8 * vb10;
+            acc += va9 * vb9;
+            acc += va10 * vb8;
+            acc += va11 * vb7;
+            acc += va12 * vb6;
+            acc += va13 * vb5;
+            acc += va14 * vb4;
+            acc += va15 * vb3;
+            acc += va16 * vb2;
+            acc += va17 * vb1;
+            acc += va18 * vb0;
+            r18[e] = acc;
+            acc = 0.0 + va0 * vb19;
+            acc += va1 * vb18;
+            acc += va2 * vb17;
+            acc += va3 * vb16;
+            acc += va4 * vb15;
+            acc += va5 * vb14;
+            acc += va6 * vb13;
+            acc += va7 * vb12;
+            acc += va8 * vb11;
+            acc += va9 * vb10;
+            acc += va10 * vb9;
+            acc += va11 * vb8;
+            acc += va12 * vb7;
+            acc += va13 * vb6;
+            acc += va14 * vb5;
+            acc += va15 * vb4;
+            acc += va16 * vb3;
+            acc += va17 * vb2;
+            acc += va18 * vb1;
+            acc += va19 * vb0;
+            r19[e] = acc;
+            acc = 0.0 + va0 * b20[e];
+            acc += va1 * vb19;
+            acc += va2 * vb18;
+            acc += va3 * vb17;
+            acc += va4 * vb16;
+            acc += va5 * vb15;
+            acc += va6 * vb14;
+            acc += va7 * vb13;
+            acc += va8 * vb12;
+            acc += va9 * vb11;
+            acc += va10 * vb10;
+            acc += va11 * vb9;
+            acc += va12 * vb8;
+            acc += va13 * vb7;
+            acc += va14 * vb6;
+            acc += va15 * vb5;
+            acc += va16 * vb4;
+            acc += va17 * vb3;
+            acc += va18 * vb2;
+            acc += va19 * vb1;
+            acc += a20[e] * vb0;
+            r20[e] = acc;
+        }
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t va0 = a0[e];
+            const coeff_t va1 = a1[e];
+            const coeff_t va2 = a2[e];
+            const coeff_t va3 = a3[e];
+            const coeff_t va4 = a4[e];
+            const coeff_t va5 = a5[e];
+            const coeff_t va6 = a6[e];
+            const coeff_t va7 = a7[e];
+            const coeff_t va8 = a8[e];
+            const coeff_t va9 = a9[e];
+            const coeff_t va10 = a10[e];
+            const coeff_t va11 = a11[e];
+            const coeff_t va12 = a12[e];
+            const coeff_t va13 = a13[e];
+            const coeff_t va14 = a14[e];
+            const coeff_t va15 = a15[e];
+            const coeff_t va16 = a16[e];
+            const coeff_t va17 = a17[e];
+            const coeff_t va18 = a18[e];
+            const coeff_t va19 = a19[e];
+            const coeff_t va20 = a20[e];
+            const coeff_t va21 = a21[e];
+            const coeff_t va22 = a22[e];
+            const coeff_t va23 = a23[e];
+            const coeff_t va24 = a24[e];
+            const coeff_t va25 = a25[e];
+            const coeff_t va26 = a26[e];
+            const coeff_t va27 = a27[e];
+            const coeff_t va28 = a28[e];
+            const coeff_t va29 = a29[e];
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            const coeff_t vb10 = b10[e];
+            const coeff_t vb11 = b11[e];
+            const coeff_t vb12 = b12[e];
+            const coeff_t vb13 = b13[e];
+            const coeff_t vb14 = b14[e];
+            const coeff_t vb15 = b15[e];
+            const coeff_t vb16 = b16[e];
+            const coeff_t vb17 = b17[e];
+            const coeff_t vb18 = b18[e];
+            const coeff_t vb19 = b19[e];
+            const coeff_t vb20 = b20[e];
+            const coeff_t vb21 = b21[e];
+            const coeff_t vb22 = b22[e];
+            const coeff_t vb23 = b23[e];
+            const coeff_t vb24 = b24[e];
+            const coeff_t vb25 = b25[e];
+            const coeff_t vb26 = b26[e];
+            const coeff_t vb27 = b27[e];
+            const coeff_t vb28 = b28[e];
+            const coeff_t vb29 = b29[e];
+            acc = 0.0 + va0 * vb21;
+            acc += va1 * vb20;
+            acc += va2 * vb19;
+            acc += va3 * vb18;
+            acc += va4 * vb17;
+            acc += va5 * vb16;
+            acc += va6 * vb15;
+            acc += va7 * vb14;
+            acc += va8 * vb13;
+            acc += va9 * vb12;
+            acc += va10 * vb11;
+            acc += va11 * vb10;
+            acc += va12 * vb9;
+            acc += va13 * vb8;
+            acc += va14 * vb7;
+            acc += va15 * vb6;
+            acc += va16 * vb5;
+            acc += va17 * vb4;
+            acc += va18 * vb3;
+            acc += va19 * vb2;
+            acc += va20 * vb1;
+            acc += va21 * vb0;
+            r21[e] = acc;
+            acc = 0.0 + va0 * vb22;
+            acc += va1 * vb21;
+            acc += va2 * vb20;
+            acc += va3 * vb19;
+            acc += va4 * vb18;
+            acc += va5 * vb17;
+            acc += va6 * vb16;
+            acc += va7 * vb15;
+            acc += va8 * vb14;
+            acc += va9 * vb13;
+            acc += va10 * vb12;
+            acc += va11 * vb11;
+            acc += va12 * vb10;
+            acc += va13 * vb9;
+            acc += va14 * vb8;
+            acc += va15 * vb7;
+            acc += va16 * vb6;
+            acc += va17 * vb5;
+            acc += va18 * vb4;
+            acc += va19 * vb3;
+            acc += va20 * vb2;
+            acc += va21 * vb1;
+            acc += va22 * vb0;
+            r22[e] = acc;
+            acc = 0.0 + va0 * vb23;
+            acc += va1 * vb22;
+            acc += va2 * vb21;
+            acc += va3 * vb20;
+            acc += va4 * vb19;
+            acc += va5 * vb18;
+            acc += va6 * vb17;
+            acc += va7 * vb16;
+            acc += va8 * vb15;
+            acc += va9 * vb14;
+            acc += va10 * vb13;
+            acc += va11 * vb12;
+            acc += va12 * vb11;
+            acc += va13 * vb10;
+            acc += va14 * vb9;
+            acc += va15 * vb8;
+            acc += va16 * vb7;
+            acc += va17 * vb6;
+            acc += va18 * vb5;
+            acc += va19 * vb4;
+            acc += va20 * vb3;
+            acc += va21 * vb2;
+            acc += va22 * vb1;
+            acc += va23 * vb0;
+            r23[e] = acc;
+            acc = 0.0 + va0 * vb24;
+            acc += va1 * vb23;
+            acc += va2 * vb22;
+            acc += va3 * vb21;
+            acc += va4 * vb20;
+            acc += va5 * vb19;
+            acc += va6 * vb18;
+            acc += va7 * vb17;
+            acc += va8 * vb16;
+            acc += va9 * vb15;
+            acc += va10 * vb14;
+            acc += va11 * vb13;
+            acc += va12 * vb12;
+            acc += va13 * vb11;
+            acc += va14 * vb10;
+            acc += va15 * vb9;
+            acc += va16 * vb8;
+            acc += va17 * vb7;
+            acc += va18 * vb6;
+            acc += va19 * vb5;
+            acc += va20 * vb4;
+            acc += va21 * vb3;
+            acc += va22 * vb2;
+            acc += va23 * vb1;
+            acc += va24 * vb0;
+            r24[e] = acc;
+            acc = 0.0 + va0 * vb25;
+            acc += va1 * vb24;
+            acc += va2 * vb23;
+            acc += va3 * vb22;
+            acc += va4 * vb21;
+            acc += va5 * vb20;
+            acc += va6 * vb19;
+            acc += va7 * vb18;
+            acc += va8 * vb17;
+            acc += va9 * vb16;
+            acc += va10 * vb15;
+            acc += va11 * vb14;
+            acc += va12 * vb13;
+            acc += va13 * vb12;
+            acc += va14 * vb11;
+            acc += va15 * vb10;
+            acc += va16 * vb9;
+            acc += va17 * vb8;
+            acc += va18 * vb7;
+            acc += va19 * vb6;
+            acc += va20 * vb5;
+            acc += va21 * vb4;
+            acc += va22 * vb3;
+            acc += va23 * vb2;
+            acc += va24 * vb1;
+            acc += va25 * vb0;
+            r25[e] = acc;
+            acc = 0.0 + va0 * vb26;
+            acc += va1 * vb25;
+            acc += va2 * vb24;
+            acc += va3 * vb23;
+            acc += va4 * vb22;
+            acc += va5 * vb21;
+            acc += va6 * vb20;
+            acc += va7 * vb19;
+            acc += va8 * vb18;
+            acc += va9 * vb17;
+            acc += va10 * vb16;
+            acc += va11 * vb15;
+            acc += va12 * vb14;
+            acc += va13 * vb13;
+            acc += va14 * vb12;
+            acc += va15 * vb11;
+            acc += va16 * vb10;
+            acc += va17 * vb9;
+            acc += va18 * vb8;
+            acc += va19 * vb7;
+            acc += va20 * vb6;
+            acc += va21 * vb5;
+            acc += va22 * vb4;
+            acc += va23 * vb3;
+            acc += va24 * vb2;
+            acc += va25 * vb1;
+            acc += va26 * vb0;
+            r26[e] = acc;
+            acc = 0.0 + va0 * vb27;
+            acc += va1 * vb26;
+            acc += va2 * vb25;
+            acc += va3 * vb24;
+            acc += va4 * vb23;
+            acc += va5 * vb22;
+            acc += va6 * vb21;
+            acc += va7 * vb20;
+            acc += va8 * vb19;
+            acc += va9 * vb18;
+            acc += va10 * vb17;
+            acc += va11 * vb16;
+            acc += va12 * vb15;
+            acc += va13 * vb14;
+            acc += va14 * vb13;
+            acc += va15 * vb12;
+            acc += va16 * vb11;
+            acc += va17 * vb10;
+            acc += va18 * vb9;
+            acc += va19 * vb8;
+            acc += va20 * vb7;
+            acc += va21 * vb6;
+            acc += va22 * vb5;
+            acc += va23 * vb4;
+            acc += va24 * vb3;
+            acc += va25 * vb2;
+            acc += va26 * vb1;
+            acc += va27 * vb0;
+            r27[e] = acc;
+            acc = 0.0 + va0 * vb28;
+            acc += va1 * vb27;
+            acc += va2 * vb26;
+            acc += va3 * vb25;
+            acc += va4 * vb24;
+            acc += va5 * vb23;
+            acc += va6 * vb22;
+            acc += va7 * vb21;
+            acc += va8 * vb20;
+            acc += va9 * vb19;
+            acc += va10 * vb18;
+            acc += va11 * vb17;
+            acc += va12 * vb16;
+            acc += va13 * vb15;
+            acc += va14 * vb14;
+            acc += va15 * vb13;
+            acc += va16 * vb12;
+            acc += va17 * vb11;
+            acc += va18 * vb10;
+            acc += va19 * vb9;
+            acc += va20 * vb8;
+            acc += va21 * vb7;
+            acc += va22 * vb6;
+            acc += va23 * vb5;
+            acc += va24 * vb4;
+            acc += va25 * vb3;
+            acc += va26 * vb2;
+            acc += va27 * vb1;
+            acc += va28 * vb0;
+            r28[e] = acc;
+            acc = 0.0 + va0 * vb29;
+            acc += va1 * vb28;
+            acc += va2 * vb27;
+            acc += va3 * vb26;
+            acc += va4 * vb25;
+            acc += va5 * vb24;
+            acc += va6 * vb23;
+            acc += va7 * vb22;
+            acc += va8 * vb21;
+            acc += va9 * vb20;
+            acc += va10 * vb19;
+            acc += va11 * vb18;
+            acc += va12 * vb17;
+            acc += va13 * vb16;
+            acc += va14 * vb15;
+            acc += va15 * vb14;
+            acc += va16 * vb13;
+            acc += va17 * vb12;
+            acc += va18 * vb11;
+            acc += va19 * vb10;
+            acc += va20 * vb9;
+            acc += va21 * vb8;
+            acc += va22 * vb7;
+            acc += va23 * vb6;
+            acc += va24 * vb5;
+            acc += va25 * vb4;
+            acc += va26 * vb3;
+            acc += va27 * vb2;
+            acc += va28 * vb1;
+            acc += va29 * vb0;
+            r29[e] = acc;
+            acc = 0.0 + va0 * b30[e];
+            acc += va1 * vb29;
+            acc += va2 * vb28;
+            acc += va3 * vb27;
+            acc += va4 * vb26;
+            acc += va5 * vb25;
+            acc += va6 * vb24;
+            acc += va7 * vb23;
+            acc += va8 * vb22;
+            acc += va9 * vb21;
+            acc += va10 * vb20;
+            acc += va11 * vb19;
+            acc += va12 * vb18;
+            acc += va13 * vb17;
+            acc += va14 * vb16;
+            acc += va15 * vb15;
+            acc += va16 * vb14;
+            acc += va17 * vb13;
+            acc += va18 * vb12;
+            acc += va19 * vb11;
+            acc += va20 * vb10;
+            acc += va21 * vb9;
+            acc += va22 * vb8;
+            acc += va23 * vb7;
+            acc += va24 * vb6;
+            acc += va25 * vb5;
+            acc += va26 * vb4;
+            acc += va27 * vb3;
+            acc += va28 * vb2;
+            acc += va29 * vb1;
+            acc += a30[e] * vb0;
+            r30[e] = acc;
+        }
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1719,7 +1519,7 @@ static void oarrm1n30_kernel_mul(const coeff_t* restrict A, int64_t sa, const co
 static void oarrm1n30_kernel_mul_acc(const coeff_t* restrict A, int64_t sa, const coeff_t* restrict B,
                                      int64_t sb, coeff_t* restrict R, int64_t sr, int64_t n){
 
-    int64_t e;
+    int64_t eb, e;
     const coeff_t* a0 = A + 0 * sa;
     const coeff_t* a1 = A + 1 * sa;
     const coeff_t* a2 = A + 2 * sa;
@@ -1814,1493 +1614,1353 @@ static void oarrm1n30_kernel_mul_acc(const coeff_t* restrict A, int64_t sa, cons
     coeff_t* r29 = R + 29 * sr;
     coeff_t* r30 = R + 30 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] += a0[e] * b0[e]; }
-
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a0[e] * b1[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a0[e] * b2[e]; }
-
-    // Order 0 x order 3 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a0[e] * b3[e]; }
-
-    // Order 0 x order 4 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a0[e] * b4[e]; }
-
-    // Order 0 x order 5 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a0[e] * b5[e]; }
-
-    // Order 0 x order 6 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a0[e] * b6[e]; }
-
-    // Order 0 x order 7 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a0[e] * b7[e]; }
-
-    // Order 0 x order 8 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a0[e] * b8[e]; }
-
-    // Order 0 x order 9 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a0[e] * b9[e]; }
-
-    // Order 0 x order 10 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a0[e] * b10[e]; }
-
-    // Order 0 x order 11 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a0[e] * b11[e]; }
-
-    // Order 0 x order 12 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a0[e] * b12[e]; }
-
-    // Order 0 x order 13 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a0[e] * b13[e]; }
-
-    // Order 0 x order 14 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a0[e] * b14[e]; }
-
-    // Order 0 x order 15 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a0[e] * b15[e]; }
-
-    // Order 0 x order 16 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a0[e] * b16[e]; }
-
-    // Order 0 x order 17 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a0[e] * b17[e]; }
-
-    // Order 0 x order 18 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a0[e] * b18[e]; }
-
-    // Order 0 x order 19 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a0[e] * b19[e]; }
-
-    // Order 0 x order 20 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a0[e] * b20[e]; }
-
-    // Order 0 x order 21 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a0[e] * b21[e]; }
-
-    // Order 0 x order 22 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a0[e] * b22[e]; }
-
-    // Order 0 x order 23 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a0[e] * b23[e]; }
-
-    // Order 0 x order 24 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a0[e] * b24[e]; }
-
-    // Order 0 x order 25 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a0[e] * b25[e]; }
-
-    // Order 0 x order 26 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a0[e] * b26[e]; }
-
-    // Order 0 x order 27 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a0[e] * b27[e]; }
-
-    // Order 0 x order 28 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a0[e] * b28[e]; }
-
-    // Order 0 x order 29 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a0[e] * b29[e]; }
-
-    // Order 0 x order 30 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a0[e] * b30[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1[e] * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a1[e] * b1[e]; }
-
-    // Order 1 x order 2 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a1[e] * b2[e]; }
-
-    // Order 1 x order 3 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a1[e] * b3[e]; }
-
-    // Order 1 x order 4 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a1[e] * b4[e]; }
-
-    // Order 1 x order 5 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a1[e] * b5[e]; }
-
-    // Order 1 x order 6 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a1[e] * b6[e]; }
-
-    // Order 1 x order 7 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a1[e] * b7[e]; }
-
-    // Order 1 x order 8 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a1[e] * b8[e]; }
-
-    // Order 1 x order 9 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a1[e] * b9[e]; }
-
-    // Order 1 x order 10 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a1[e] * b10[e]; }
-
-    // Order 1 x order 11 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a1[e] * b11[e]; }
-
-    // Order 1 x order 12 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a1[e] * b12[e]; }
-
-    // Order 1 x order 13 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a1[e] * b13[e]; }
-
-    // Order 1 x order 14 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a1[e] * b14[e]; }
-
-    // Order 1 x order 15 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a1[e] * b15[e]; }
-
-    // Order 1 x order 16 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a1[e] * b16[e]; }
-
-    // Order 1 x order 17 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a1[e] * b17[e]; }
-
-    // Order 1 x order 18 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a1[e] * b18[e]; }
-
-    // Order 1 x order 19 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a1[e] * b19[e]; }
-
-    // Order 1 x order 20 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a1[e] * b20[e]; }
-
-    // Order 1 x order 21 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a1[e] * b21[e]; }
-
-    // Order 1 x order 22 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a1[e] * b22[e]; }
-
-    // Order 1 x order 23 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a1[e] * b23[e]; }
-
-    // Order 1 x order 24 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a1[e] * b24[e]; }
-
-    // Order 1 x order 25 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a1[e] * b25[e]; }
-
-    // Order 1 x order 26 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a1[e] * b26[e]; }
-
-    // Order 1 x order 27 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a1[e] * b27[e]; }
-
-    // Order 1 x order 28 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a1[e] * b28[e]; }
-
-    // Order 1 x order 29 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a1[e] * b29[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a2[e] * b0[e]; }
-
-    // Order 2 x order 1 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a2[e] * b1[e]; }
-
-    // Order 2 x order 2 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a2[e] * b2[e]; }
-
-    // Order 2 x order 3 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a2[e] * b3[e]; }
-
-    // Order 2 x order 4 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a2[e] * b4[e]; }
-
-    // Order 2 x order 5 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a2[e] * b5[e]; }
-
-    // Order 2 x order 6 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a2[e] * b6[e]; }
-
-    // Order 2 x order 7 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a2[e] * b7[e]; }
-
-    // Order 2 x order 8 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a2[e] * b8[e]; }
-
-    // Order 2 x order 9 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a2[e] * b9[e]; }
-
-    // Order 2 x order 10 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a2[e] * b10[e]; }
-
-    // Order 2 x order 11 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a2[e] * b11[e]; }
-
-    // Order 2 x order 12 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a2[e] * b12[e]; }
-
-    // Order 2 x order 13 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a2[e] * b13[e]; }
-
-    // Order 2 x order 14 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a2[e] * b14[e]; }
-
-    // Order 2 x order 15 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a2[e] * b15[e]; }
-
-    // Order 2 x order 16 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a2[e] * b16[e]; }
-
-    // Order 2 x order 17 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a2[e] * b17[e]; }
-
-    // Order 2 x order 18 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a2[e] * b18[e]; }
-
-    // Order 2 x order 19 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a2[e] * b19[e]; }
-
-    // Order 2 x order 20 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a2[e] * b20[e]; }
-
-    // Order 2 x order 21 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a2[e] * b21[e]; }
-
-    // Order 2 x order 22 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a2[e] * b22[e]; }
-
-    // Order 2 x order 23 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a2[e] * b23[e]; }
-
-    // Order 2 x order 24 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a2[e] * b24[e]; }
-
-    // Order 2 x order 25 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a2[e] * b25[e]; }
-
-    // Order 2 x order 26 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a2[e] * b26[e]; }
-
-    // Order 2 x order 27 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a2[e] * b27[e]; }
-
-    // Order 2 x order 28 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a2[e] * b28[e]; }
-
-    // Order 3 x order 0 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a3[e] * b0[e]; }
-
-    // Order 3 x order 1 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a3[e] * b1[e]; }
-
-    // Order 3 x order 2 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a3[e] * b2[e]; }
-
-    // Order 3 x order 3 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a3[e] * b3[e]; }
-
-    // Order 3 x order 4 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a3[e] * b4[e]; }
-
-    // Order 3 x order 5 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a3[e] * b5[e]; }
-
-    // Order 3 x order 6 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a3[e] * b6[e]; }
-
-    // Order 3 x order 7 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a3[e] * b7[e]; }
-
-    // Order 3 x order 8 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a3[e] * b8[e]; }
-
-    // Order 3 x order 9 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a3[e] * b9[e]; }
-
-    // Order 3 x order 10 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a3[e] * b10[e]; }
-
-    // Order 3 x order 11 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a3[e] * b11[e]; }
-
-    // Order 3 x order 12 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a3[e] * b12[e]; }
-
-    // Order 3 x order 13 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a3[e] * b13[e]; }
-
-    // Order 3 x order 14 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a3[e] * b14[e]; }
-
-    // Order 3 x order 15 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a3[e] * b15[e]; }
-
-    // Order 3 x order 16 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a3[e] * b16[e]; }
-
-    // Order 3 x order 17 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a3[e] * b17[e]; }
-
-    // Order 3 x order 18 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a3[e] * b18[e]; }
-
-    // Order 3 x order 19 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a3[e] * b19[e]; }
-
-    // Order 3 x order 20 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a3[e] * b20[e]; }
-
-    // Order 3 x order 21 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a3[e] * b21[e]; }
-
-    // Order 3 x order 22 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a3[e] * b22[e]; }
-
-    // Order 3 x order 23 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a3[e] * b23[e]; }
-
-    // Order 3 x order 24 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a3[e] * b24[e]; }
-
-    // Order 3 x order 25 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a3[e] * b25[e]; }
-
-    // Order 3 x order 26 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a3[e] * b26[e]; }
-
-    // Order 3 x order 27 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a3[e] * b27[e]; }
-
-    // Order 4 x order 0 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a4[e] * b0[e]; }
-
-    // Order 4 x order 1 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a4[e] * b1[e]; }
-
-    // Order 4 x order 2 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a4[e] * b2[e]; }
-
-    // Order 4 x order 3 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a4[e] * b3[e]; }
-
-    // Order 4 x order 4 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a4[e] * b4[e]; }
-
-    // Order 4 x order 5 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a4[e] * b5[e]; }
-
-    // Order 4 x order 6 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a4[e] * b6[e]; }
-
-    // Order 4 x order 7 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a4[e] * b7[e]; }
-
-    // Order 4 x order 8 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a4[e] * b8[e]; }
-
-    // Order 4 x order 9 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a4[e] * b9[e]; }
-
-    // Order 4 x order 10 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a4[e] * b10[e]; }
-
-    // Order 4 x order 11 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a4[e] * b11[e]; }
-
-    // Order 4 x order 12 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a4[e] * b12[e]; }
-
-    // Order 4 x order 13 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a4[e] * b13[e]; }
-
-    // Order 4 x order 14 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a4[e] * b14[e]; }
-
-    // Order 4 x order 15 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a4[e] * b15[e]; }
-
-    // Order 4 x order 16 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a4[e] * b16[e]; }
-
-    // Order 4 x order 17 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a4[e] * b17[e]; }
-
-    // Order 4 x order 18 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a4[e] * b18[e]; }
-
-    // Order 4 x order 19 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a4[e] * b19[e]; }
-
-    // Order 4 x order 20 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a4[e] * b20[e]; }
-
-    // Order 4 x order 21 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a4[e] * b21[e]; }
-
-    // Order 4 x order 22 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a4[e] * b22[e]; }
-
-    // Order 4 x order 23 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a4[e] * b23[e]; }
-
-    // Order 4 x order 24 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a4[e] * b24[e]; }
-
-    // Order 4 x order 25 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a4[e] * b25[e]; }
-
-    // Order 4 x order 26 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a4[e] * b26[e]; }
-
-    // Order 5 x order 0 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a5[e] * b0[e]; }
-
-    // Order 5 x order 1 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a5[e] * b1[e]; }
-
-    // Order 5 x order 2 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a5[e] * b2[e]; }
-
-    // Order 5 x order 3 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a5[e] * b3[e]; }
-
-    // Order 5 x order 4 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a5[e] * b4[e]; }
-
-    // Order 5 x order 5 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a5[e] * b5[e]; }
-
-    // Order 5 x order 6 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a5[e] * b6[e]; }
-
-    // Order 5 x order 7 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a5[e] * b7[e]; }
-
-    // Order 5 x order 8 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a5[e] * b8[e]; }
-
-    // Order 5 x order 9 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a5[e] * b9[e]; }
-
-    // Order 5 x order 10 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a5[e] * b10[e]; }
-
-    // Order 5 x order 11 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a5[e] * b11[e]; }
-
-    // Order 5 x order 12 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a5[e] * b12[e]; }
-
-    // Order 5 x order 13 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a5[e] * b13[e]; }
-
-    // Order 5 x order 14 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a5[e] * b14[e]; }
-
-    // Order 5 x order 15 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a5[e] * b15[e]; }
-
-    // Order 5 x order 16 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a5[e] * b16[e]; }
-
-    // Order 5 x order 17 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a5[e] * b17[e]; }
-
-    // Order 5 x order 18 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a5[e] * b18[e]; }
-
-    // Order 5 x order 19 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a5[e] * b19[e]; }
-
-    // Order 5 x order 20 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a5[e] * b20[e]; }
-
-    // Order 5 x order 21 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a5[e] * b21[e]; }
-
-    // Order 5 x order 22 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a5[e] * b22[e]; }
-
-    // Order 5 x order 23 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a5[e] * b23[e]; }
-
-    // Order 5 x order 24 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a5[e] * b24[e]; }
-
-    // Order 5 x order 25 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a5[e] * b25[e]; }
-
-    // Order 6 x order 0 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a6[e] * b0[e]; }
-
-    // Order 6 x order 1 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a6[e] * b1[e]; }
-
-    // Order 6 x order 2 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a6[e] * b2[e]; }
-
-    // Order 6 x order 3 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a6[e] * b3[e]; }
-
-    // Order 6 x order 4 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a6[e] * b4[e]; }
-
-    // Order 6 x order 5 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a6[e] * b5[e]; }
-
-    // Order 6 x order 6 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a6[e] * b6[e]; }
-
-    // Order 6 x order 7 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a6[e] * b7[e]; }
-
-    // Order 6 x order 8 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a6[e] * b8[e]; }
-
-    // Order 6 x order 9 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a6[e] * b9[e]; }
-
-    // Order 6 x order 10 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a6[e] * b10[e]; }
-
-    // Order 6 x order 11 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a6[e] * b11[e]; }
-
-    // Order 6 x order 12 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a6[e] * b12[e]; }
-
-    // Order 6 x order 13 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a6[e] * b13[e]; }
-
-    // Order 6 x order 14 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a6[e] * b14[e]; }
-
-    // Order 6 x order 15 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a6[e] * b15[e]; }
-
-    // Order 6 x order 16 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a6[e] * b16[e]; }
-
-    // Order 6 x order 17 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a6[e] * b17[e]; }
-
-    // Order 6 x order 18 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a6[e] * b18[e]; }
-
-    // Order 6 x order 19 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a6[e] * b19[e]; }
-
-    // Order 6 x order 20 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a6[e] * b20[e]; }
-
-    // Order 6 x order 21 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a6[e] * b21[e]; }
-
-    // Order 6 x order 22 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a6[e] * b22[e]; }
-
-    // Order 6 x order 23 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a6[e] * b23[e]; }
-
-    // Order 6 x order 24 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a6[e] * b24[e]; }
-
-    // Order 7 x order 0 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a7[e] * b0[e]; }
-
-    // Order 7 x order 1 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a7[e] * b1[e]; }
-
-    // Order 7 x order 2 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a7[e] * b2[e]; }
-
-    // Order 7 x order 3 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a7[e] * b3[e]; }
-
-    // Order 7 x order 4 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a7[e] * b4[e]; }
-
-    // Order 7 x order 5 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a7[e] * b5[e]; }
-
-    // Order 7 x order 6 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a7[e] * b6[e]; }
-
-    // Order 7 x order 7 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a7[e] * b7[e]; }
-
-    // Order 7 x order 8 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a7[e] * b8[e]; }
-
-    // Order 7 x order 9 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a7[e] * b9[e]; }
-
-    // Order 7 x order 10 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a7[e] * b10[e]; }
-
-    // Order 7 x order 11 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a7[e] * b11[e]; }
-
-    // Order 7 x order 12 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a7[e] * b12[e]; }
-
-    // Order 7 x order 13 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a7[e] * b13[e]; }
-
-    // Order 7 x order 14 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a7[e] * b14[e]; }
-
-    // Order 7 x order 15 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a7[e] * b15[e]; }
-
-    // Order 7 x order 16 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a7[e] * b16[e]; }
-
-    // Order 7 x order 17 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a7[e] * b17[e]; }
-
-    // Order 7 x order 18 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a7[e] * b18[e]; }
-
-    // Order 7 x order 19 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a7[e] * b19[e]; }
-
-    // Order 7 x order 20 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a7[e] * b20[e]; }
-
-    // Order 7 x order 21 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a7[e] * b21[e]; }
-
-    // Order 7 x order 22 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a7[e] * b22[e]; }
-
-    // Order 7 x order 23 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a7[e] * b23[e]; }
-
-    // Order 8 x order 0 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a8[e] * b0[e]; }
-
-    // Order 8 x order 1 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a8[e] * b1[e]; }
-
-    // Order 8 x order 2 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a8[e] * b2[e]; }
-
-    // Order 8 x order 3 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a8[e] * b3[e]; }
-
-    // Order 8 x order 4 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a8[e] * b4[e]; }
-
-    // Order 8 x order 5 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a8[e] * b5[e]; }
-
-    // Order 8 x order 6 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a8[e] * b6[e]; }
-
-    // Order 8 x order 7 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a8[e] * b7[e]; }
-
-    // Order 8 x order 8 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a8[e] * b8[e]; }
-
-    // Order 8 x order 9 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a8[e] * b9[e]; }
-
-    // Order 8 x order 10 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a8[e] * b10[e]; }
-
-    // Order 8 x order 11 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a8[e] * b11[e]; }
-
-    // Order 8 x order 12 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a8[e] * b12[e]; }
-
-    // Order 8 x order 13 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a8[e] * b13[e]; }
-
-    // Order 8 x order 14 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a8[e] * b14[e]; }
-
-    // Order 8 x order 15 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a8[e] * b15[e]; }
-
-    // Order 8 x order 16 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a8[e] * b16[e]; }
-
-    // Order 8 x order 17 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a8[e] * b17[e]; }
-
-    // Order 8 x order 18 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a8[e] * b18[e]; }
-
-    // Order 8 x order 19 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a8[e] * b19[e]; }
-
-    // Order 8 x order 20 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a8[e] * b20[e]; }
-
-    // Order 8 x order 21 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a8[e] * b21[e]; }
-
-    // Order 8 x order 22 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a8[e] * b22[e]; }
-
-    // Order 9 x order 0 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a9[e] * b0[e]; }
-
-    // Order 9 x order 1 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a9[e] * b1[e]; }
-
-    // Order 9 x order 2 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a9[e] * b2[e]; }
-
-    // Order 9 x order 3 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a9[e] * b3[e]; }
-
-    // Order 9 x order 4 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a9[e] * b4[e]; }
-
-    // Order 9 x order 5 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a9[e] * b5[e]; }
-
-    // Order 9 x order 6 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a9[e] * b6[e]; }
-
-    // Order 9 x order 7 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a9[e] * b7[e]; }
-
-    // Order 9 x order 8 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a9[e] * b8[e]; }
-
-    // Order 9 x order 9 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a9[e] * b9[e]; }
-
-    // Order 9 x order 10 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a9[e] * b10[e]; }
-
-    // Order 9 x order 11 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a9[e] * b11[e]; }
-
-    // Order 9 x order 12 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a9[e] * b12[e]; }
-
-    // Order 9 x order 13 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a9[e] * b13[e]; }
-
-    // Order 9 x order 14 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a9[e] * b14[e]; }
-
-    // Order 9 x order 15 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a9[e] * b15[e]; }
-
-    // Order 9 x order 16 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a9[e] * b16[e]; }
-
-    // Order 9 x order 17 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a9[e] * b17[e]; }
-
-    // Order 9 x order 18 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a9[e] * b18[e]; }
-
-    // Order 9 x order 19 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a9[e] * b19[e]; }
-
-    // Order 9 x order 20 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a9[e] * b20[e]; }
-
-    // Order 9 x order 21 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a9[e] * b21[e]; }
-
-    // Order 10 x order 0 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a10[e] * b0[e]; }
-
-    // Order 10 x order 1 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a10[e] * b1[e]; }
-
-    // Order 10 x order 2 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a10[e] * b2[e]; }
-
-    // Order 10 x order 3 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a10[e] * b3[e]; }
-
-    // Order 10 x order 4 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a10[e] * b4[e]; }
-
-    // Order 10 x order 5 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a10[e] * b5[e]; }
-
-    // Order 10 x order 6 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a10[e] * b6[e]; }
-
-    // Order 10 x order 7 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a10[e] * b7[e]; }
-
-    // Order 10 x order 8 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a10[e] * b8[e]; }
-
-    // Order 10 x order 9 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a10[e] * b9[e]; }
-
-    // Order 10 x order 10 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a10[e] * b10[e]; }
-
-    // Order 10 x order 11 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a10[e] * b11[e]; }
-
-    // Order 10 x order 12 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a10[e] * b12[e]; }
-
-    // Order 10 x order 13 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a10[e] * b13[e]; }
-
-    // Order 10 x order 14 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a10[e] * b14[e]; }
-
-    // Order 10 x order 15 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a10[e] * b15[e]; }
-
-    // Order 10 x order 16 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a10[e] * b16[e]; }
-
-    // Order 10 x order 17 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a10[e] * b17[e]; }
-
-    // Order 10 x order 18 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a10[e] * b18[e]; }
-
-    // Order 10 x order 19 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a10[e] * b19[e]; }
-
-    // Order 10 x order 20 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a10[e] * b20[e]; }
-
-    // Order 11 x order 0 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a11[e] * b0[e]; }
-
-    // Order 11 x order 1 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a11[e] * b1[e]; }
-
-    // Order 11 x order 2 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a11[e] * b2[e]; }
-
-    // Order 11 x order 3 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a11[e] * b3[e]; }
-
-    // Order 11 x order 4 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a11[e] * b4[e]; }
-
-    // Order 11 x order 5 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a11[e] * b5[e]; }
-
-    // Order 11 x order 6 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a11[e] * b6[e]; }
-
-    // Order 11 x order 7 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a11[e] * b7[e]; }
-
-    // Order 11 x order 8 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a11[e] * b8[e]; }
-
-    // Order 11 x order 9 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a11[e] * b9[e]; }
-
-    // Order 11 x order 10 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a11[e] * b10[e]; }
-
-    // Order 11 x order 11 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a11[e] * b11[e]; }
-
-    // Order 11 x order 12 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a11[e] * b12[e]; }
-
-    // Order 11 x order 13 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a11[e] * b13[e]; }
-
-    // Order 11 x order 14 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a11[e] * b14[e]; }
-
-    // Order 11 x order 15 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a11[e] * b15[e]; }
-
-    // Order 11 x order 16 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a11[e] * b16[e]; }
-
-    // Order 11 x order 17 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a11[e] * b17[e]; }
-
-    // Order 11 x order 18 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a11[e] * b18[e]; }
-
-    // Order 11 x order 19 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a11[e] * b19[e]; }
-
-    // Order 12 x order 0 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a12[e] * b0[e]; }
-
-    // Order 12 x order 1 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a12[e] * b1[e]; }
-
-    // Order 12 x order 2 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a12[e] * b2[e]; }
-
-    // Order 12 x order 3 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a12[e] * b3[e]; }
-
-    // Order 12 x order 4 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a12[e] * b4[e]; }
-
-    // Order 12 x order 5 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a12[e] * b5[e]; }
-
-    // Order 12 x order 6 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a12[e] * b6[e]; }
-
-    // Order 12 x order 7 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a12[e] * b7[e]; }
-
-    // Order 12 x order 8 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a12[e] * b8[e]; }
-
-    // Order 12 x order 9 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a12[e] * b9[e]; }
-
-    // Order 12 x order 10 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a12[e] * b10[e]; }
-
-    // Order 12 x order 11 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a12[e] * b11[e]; }
-
-    // Order 12 x order 12 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a12[e] * b12[e]; }
-
-    // Order 12 x order 13 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a12[e] * b13[e]; }
-
-    // Order 12 x order 14 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a12[e] * b14[e]; }
-
-    // Order 12 x order 15 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a12[e] * b15[e]; }
-
-    // Order 12 x order 16 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a12[e] * b16[e]; }
-
-    // Order 12 x order 17 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a12[e] * b17[e]; }
-
-    // Order 12 x order 18 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a12[e] * b18[e]; }
-
-    // Order 13 x order 0 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a13[e] * b0[e]; }
-
-    // Order 13 x order 1 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a13[e] * b1[e]; }
-
-    // Order 13 x order 2 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a13[e] * b2[e]; }
-
-    // Order 13 x order 3 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a13[e] * b3[e]; }
-
-    // Order 13 x order 4 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a13[e] * b4[e]; }
-
-    // Order 13 x order 5 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a13[e] * b5[e]; }
-
-    // Order 13 x order 6 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a13[e] * b6[e]; }
-
-    // Order 13 x order 7 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a13[e] * b7[e]; }
-
-    // Order 13 x order 8 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a13[e] * b8[e]; }
-
-    // Order 13 x order 9 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a13[e] * b9[e]; }
-
-    // Order 13 x order 10 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a13[e] * b10[e]; }
-
-    // Order 13 x order 11 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a13[e] * b11[e]; }
-
-    // Order 13 x order 12 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a13[e] * b12[e]; }
-
-    // Order 13 x order 13 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a13[e] * b13[e]; }
-
-    // Order 13 x order 14 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a13[e] * b14[e]; }
-
-    // Order 13 x order 15 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a13[e] * b15[e]; }
-
-    // Order 13 x order 16 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a13[e] * b16[e]; }
-
-    // Order 13 x order 17 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a13[e] * b17[e]; }
-
-    // Order 14 x order 0 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a14[e] * b0[e]; }
-
-    // Order 14 x order 1 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a14[e] * b1[e]; }
-
-    // Order 14 x order 2 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a14[e] * b2[e]; }
-
-    // Order 14 x order 3 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a14[e] * b3[e]; }
-
-    // Order 14 x order 4 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a14[e] * b4[e]; }
-
-    // Order 14 x order 5 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a14[e] * b5[e]; }
-
-    // Order 14 x order 6 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a14[e] * b6[e]; }
-
-    // Order 14 x order 7 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a14[e] * b7[e]; }
-
-    // Order 14 x order 8 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a14[e] * b8[e]; }
-
-    // Order 14 x order 9 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a14[e] * b9[e]; }
-
-    // Order 14 x order 10 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a14[e] * b10[e]; }
-
-    // Order 14 x order 11 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a14[e] * b11[e]; }
-
-    // Order 14 x order 12 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a14[e] * b12[e]; }
-
-    // Order 14 x order 13 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a14[e] * b13[e]; }
-
-    // Order 14 x order 14 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a14[e] * b14[e]; }
-
-    // Order 14 x order 15 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a14[e] * b15[e]; }
-
-    // Order 14 x order 16 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a14[e] * b16[e]; }
-
-    // Order 15 x order 0 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a15[e] * b0[e]; }
-
-    // Order 15 x order 1 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a15[e] * b1[e]; }
-
-    // Order 15 x order 2 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a15[e] * b2[e]; }
-
-    // Order 15 x order 3 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a15[e] * b3[e]; }
-
-    // Order 15 x order 4 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a15[e] * b4[e]; }
-
-    // Order 15 x order 5 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a15[e] * b5[e]; }
-
-    // Order 15 x order 6 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a15[e] * b6[e]; }
-
-    // Order 15 x order 7 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a15[e] * b7[e]; }
-
-    // Order 15 x order 8 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a15[e] * b8[e]; }
-
-    // Order 15 x order 9 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a15[e] * b9[e]; }
-
-    // Order 15 x order 10 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a15[e] * b10[e]; }
-
-    // Order 15 x order 11 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a15[e] * b11[e]; }
-
-    // Order 15 x order 12 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a15[e] * b12[e]; }
-
-    // Order 15 x order 13 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a15[e] * b13[e]; }
-
-    // Order 15 x order 14 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a15[e] * b14[e]; }
-
-    // Order 15 x order 15 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a15[e] * b15[e]; }
-
-    // Order 16 x order 0 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a16[e] * b0[e]; }
-
-    // Order 16 x order 1 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a16[e] * b1[e]; }
-
-    // Order 16 x order 2 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a16[e] * b2[e]; }
-
-    // Order 16 x order 3 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a16[e] * b3[e]; }
-
-    // Order 16 x order 4 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a16[e] * b4[e]; }
-
-    // Order 16 x order 5 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a16[e] * b5[e]; }
-
-    // Order 16 x order 6 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a16[e] * b6[e]; }
-
-    // Order 16 x order 7 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a16[e] * b7[e]; }
-
-    // Order 16 x order 8 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a16[e] * b8[e]; }
-
-    // Order 16 x order 9 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a16[e] * b9[e]; }
-
-    // Order 16 x order 10 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a16[e] * b10[e]; }
-
-    // Order 16 x order 11 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a16[e] * b11[e]; }
-
-    // Order 16 x order 12 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a16[e] * b12[e]; }
-
-    // Order 16 x order 13 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a16[e] * b13[e]; }
-
-    // Order 16 x order 14 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a16[e] * b14[e]; }
-
-    // Order 17 x order 0 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a17[e] * b0[e]; }
-
-    // Order 17 x order 1 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a17[e] * b1[e]; }
-
-    // Order 17 x order 2 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a17[e] * b2[e]; }
-
-    // Order 17 x order 3 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a17[e] * b3[e]; }
-
-    // Order 17 x order 4 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a17[e] * b4[e]; }
-
-    // Order 17 x order 5 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a17[e] * b5[e]; }
-
-    // Order 17 x order 6 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a17[e] * b6[e]; }
-
-    // Order 17 x order 7 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a17[e] * b7[e]; }
-
-    // Order 17 x order 8 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a17[e] * b8[e]; }
-
-    // Order 17 x order 9 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a17[e] * b9[e]; }
-
-    // Order 17 x order 10 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a17[e] * b10[e]; }
-
-    // Order 17 x order 11 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a17[e] * b11[e]; }
-
-    // Order 17 x order 12 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a17[e] * b12[e]; }
-
-    // Order 17 x order 13 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a17[e] * b13[e]; }
-
-    // Order 18 x order 0 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a18[e] * b0[e]; }
-
-    // Order 18 x order 1 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a18[e] * b1[e]; }
-
-    // Order 18 x order 2 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a18[e] * b2[e]; }
-
-    // Order 18 x order 3 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a18[e] * b3[e]; }
-
-    // Order 18 x order 4 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a18[e] * b4[e]; }
-
-    // Order 18 x order 5 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a18[e] * b5[e]; }
-
-    // Order 18 x order 6 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a18[e] * b6[e]; }
-
-    // Order 18 x order 7 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a18[e] * b7[e]; }
-
-    // Order 18 x order 8 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a18[e] * b8[e]; }
-
-    // Order 18 x order 9 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a18[e] * b9[e]; }
-
-    // Order 18 x order 10 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a18[e] * b10[e]; }
-
-    // Order 18 x order 11 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a18[e] * b11[e]; }
-
-    // Order 18 x order 12 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a18[e] * b12[e]; }
-
-    // Order 19 x order 0 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a19[e] * b0[e]; }
-
-    // Order 19 x order 1 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a19[e] * b1[e]; }
-
-    // Order 19 x order 2 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a19[e] * b2[e]; }
-
-    // Order 19 x order 3 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a19[e] * b3[e]; }
-
-    // Order 19 x order 4 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a19[e] * b4[e]; }
-
-    // Order 19 x order 5 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a19[e] * b5[e]; }
-
-    // Order 19 x order 6 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a19[e] * b6[e]; }
-
-    // Order 19 x order 7 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a19[e] * b7[e]; }
-
-    // Order 19 x order 8 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a19[e] * b8[e]; }
-
-    // Order 19 x order 9 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a19[e] * b9[e]; }
-
-    // Order 19 x order 10 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a19[e] * b10[e]; }
-
-    // Order 19 x order 11 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a19[e] * b11[e]; }
-
-    // Order 20 x order 0 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a20[e] * b0[e]; }
-
-    // Order 20 x order 1 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a20[e] * b1[e]; }
-
-    // Order 20 x order 2 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a20[e] * b2[e]; }
-
-    // Order 20 x order 3 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a20[e] * b3[e]; }
-
-    // Order 20 x order 4 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a20[e] * b4[e]; }
-
-    // Order 20 x order 5 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a20[e] * b5[e]; }
-
-    // Order 20 x order 6 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a20[e] * b6[e]; }
-
-    // Order 20 x order 7 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a20[e] * b7[e]; }
-
-    // Order 20 x order 8 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a20[e] * b8[e]; }
-
-    // Order 20 x order 9 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a20[e] * b9[e]; }
-
-    // Order 20 x order 10 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a20[e] * b10[e]; }
-
-    // Order 21 x order 0 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a21[e] * b0[e]; }
-
-    // Order 21 x order 1 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a21[e] * b1[e]; }
-
-    // Order 21 x order 2 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a21[e] * b2[e]; }
-
-    // Order 21 x order 3 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a21[e] * b3[e]; }
-
-    // Order 21 x order 4 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a21[e] * b4[e]; }
-
-    // Order 21 x order 5 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a21[e] * b5[e]; }
-
-    // Order 21 x order 6 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a21[e] * b6[e]; }
-
-    // Order 21 x order 7 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a21[e] * b7[e]; }
-
-    // Order 21 x order 8 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a21[e] * b8[e]; }
-
-    // Order 21 x order 9 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a21[e] * b9[e]; }
-
-    // Order 22 x order 0 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a22[e] * b0[e]; }
-
-    // Order 22 x order 1 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a22[e] * b1[e]; }
-
-    // Order 22 x order 2 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a22[e] * b2[e]; }
-
-    // Order 22 x order 3 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a22[e] * b3[e]; }
-
-    // Order 22 x order 4 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a22[e] * b4[e]; }
-
-    // Order 22 x order 5 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a22[e] * b5[e]; }
-
-    // Order 22 x order 6 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a22[e] * b6[e]; }
-
-    // Order 22 x order 7 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a22[e] * b7[e]; }
-
-    // Order 22 x order 8 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a22[e] * b8[e]; }
-
-    // Order 23 x order 0 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a23[e] * b0[e]; }
-
-    // Order 23 x order 1 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a23[e] * b1[e]; }
-
-    // Order 23 x order 2 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a23[e] * b2[e]; }
-
-    // Order 23 x order 3 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a23[e] * b3[e]; }
-
-    // Order 23 x order 4 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a23[e] * b4[e]; }
-
-    // Order 23 x order 5 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a23[e] * b5[e]; }
-
-    // Order 23 x order 6 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a23[e] * b6[e]; }
-
-    // Order 23 x order 7 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a23[e] * b7[e]; }
-
-    // Order 24 x order 0 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a24[e] * b0[e]; }
-
-    // Order 24 x order 1 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a24[e] * b1[e]; }
-
-    // Order 24 x order 2 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a24[e] * b2[e]; }
-
-    // Order 24 x order 3 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a24[e] * b3[e]; }
-
-    // Order 24 x order 4 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a24[e] * b4[e]; }
-
-    // Order 24 x order 5 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a24[e] * b5[e]; }
-
-    // Order 24 x order 6 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a24[e] * b6[e]; }
-
-    // Order 25 x order 0 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a25[e] * b0[e]; }
-
-    // Order 25 x order 1 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a25[e] * b1[e]; }
-
-    // Order 25 x order 2 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a25[e] * b2[e]; }
-
-    // Order 25 x order 3 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a25[e] * b3[e]; }
-
-    // Order 25 x order 4 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a25[e] * b4[e]; }
-
-    // Order 25 x order 5 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a25[e] * b5[e]; }
-
-    // Order 26 x order 0 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a26[e] * b0[e]; }
-
-    // Order 26 x order 1 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a26[e] * b1[e]; }
-
-    // Order 26 x order 2 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a26[e] * b2[e]; }
-
-    // Order 26 x order 3 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a26[e] * b3[e]; }
-
-    // Order 26 x order 4 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a26[e] * b4[e]; }
-
-    // Order 27 x order 0 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a27[e] * b0[e]; }
-
-    // Order 27 x order 1 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a27[e] * b1[e]; }
-
-    // Order 27 x order 2 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a27[e] * b2[e]; }
-
-    // Order 27 x order 3 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a27[e] * b3[e]; }
-
-    // Order 28 x order 0 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a28[e] * b0[e]; }
-
-    // Order 28 x order 1 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a28[e] * b1[e]; }
-
-    // Order 28 x order 2 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a28[e] * b2[e]; }
-
-    // Order 29 x order 0 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a29[e] * b0[e]; }
-
-    // Order 29 x order 1 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a29[e] * b1[e]; }
-
-    // Order 30 x order 0 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a30[e] * b0[e]; }
+    if (n <= 0) { return; }
+
+    // Avoid L1D set-associativity conflicts on large power-of-2 block strides.
+    if (n >= 512 && (((sa & 511) == 0) || ((sb & 511) == 0) || ((sr & 511) == 0))) {
+        for (eb = 0; eb < n; eb += 128) {
+            int64_t end = (n - eb < 128) ? n : eb + 128;
+            for (e = eb; e < end; e++) {
+                r0[e] += a0[e] * b0[e];
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r1[e];
+                acc += a0[e] * b1[e];
+                acc += a1[e] * b0[e];
+                r1[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r2[e];
+                acc += a0[e] * b2[e];
+                acc += a1[e] * b1[e];
+                acc += a2[e] * b0[e];
+                r2[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r3[e];
+                acc += a0[e] * b3[e];
+                acc += a1[e] * b2[e];
+                acc += a2[e] * b1[e];
+                acc += a3[e] * b0[e];
+                r3[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r4[e];
+                acc += a0[e] * b4[e];
+                acc += a1[e] * b3[e];
+                acc += a2[e] * b2[e];
+                acc += a3[e] * b1[e];
+                acc += a4[e] * b0[e];
+                r4[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r5[e];
+                acc += a0[e] * b5[e];
+                acc += a1[e] * b4[e];
+                acc += a2[e] * b3[e];
+                acc += a3[e] * b2[e];
+                acc += a4[e] * b1[e];
+                acc += a5[e] * b0[e];
+                r5[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r6[e];
+                acc += a0[e] * b6[e];
+                acc += a1[e] * b5[e];
+                acc += a2[e] * b4[e];
+                acc += a3[e] * b3[e];
+                acc += a4[e] * b2[e];
+                acc += a5[e] * b1[e];
+                acc += a6[e] * b0[e];
+                r6[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r7[e];
+                acc += a0[e] * b7[e];
+                acc += a1[e] * b6[e];
+                acc += a2[e] * b5[e];
+                acc += a3[e] * b4[e];
+                acc += a4[e] * b3[e];
+                acc += a5[e] * b2[e];
+                acc += a6[e] * b1[e];
+                acc += a7[e] * b0[e];
+                r7[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r8[e];
+                acc += a0[e] * b8[e];
+                acc += a1[e] * b7[e];
+                acc += a2[e] * b6[e];
+                acc += a3[e] * b5[e];
+                acc += a4[e] * b4[e];
+                acc += a5[e] * b3[e];
+                acc += a6[e] * b2[e];
+                acc += a7[e] * b1[e];
+                acc += a8[e] * b0[e];
+                r8[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r9[e];
+                acc += a0[e] * b9[e];
+                acc += a1[e] * b8[e];
+                acc += a2[e] * b7[e];
+                acc += a3[e] * b6[e];
+                acc += a4[e] * b5[e];
+                acc += a5[e] * b4[e];
+                acc += a6[e] * b3[e];
+                acc += a7[e] * b2[e];
+                acc += a8[e] * b1[e];
+                acc += a9[e] * b0[e];
+                r9[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r10[e];
+                acc += a0[e] * b10[e];
+                acc += a1[e] * b9[e];
+                acc += a2[e] * b8[e];
+                acc += a3[e] * b7[e];
+                acc += a4[e] * b6[e];
+                acc += a5[e] * b5[e];
+                acc += a6[e] * b4[e];
+                acc += a7[e] * b3[e];
+                acc += a8[e] * b2[e];
+                acc += a9[e] * b1[e];
+                acc += a10[e] * b0[e];
+                r10[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r11[e];
+                acc += a0[e] * b11[e];
+                acc += a1[e] * b10[e];
+                acc += a2[e] * b9[e];
+                acc += a3[e] * b8[e];
+                acc += a4[e] * b7[e];
+                acc += a5[e] * b6[e];
+                acc += a6[e] * b5[e];
+                acc += a7[e] * b4[e];
+                acc += a8[e] * b3[e];
+                acc += a9[e] * b2[e];
+                acc += a10[e] * b1[e];
+                acc += a11[e] * b0[e];
+                r11[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r12[e];
+                acc += a0[e] * b12[e];
+                acc += a1[e] * b11[e];
+                acc += a2[e] * b10[e];
+                acc += a3[e] * b9[e];
+                acc += a4[e] * b8[e];
+                acc += a5[e] * b7[e];
+                acc += a6[e] * b6[e];
+                acc += a7[e] * b5[e];
+                acc += a8[e] * b4[e];
+                acc += a9[e] * b3[e];
+                acc += a10[e] * b2[e];
+                acc += a11[e] * b1[e];
+                acc += a12[e] * b0[e];
+                r12[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r13[e];
+                acc += a0[e] * b13[e];
+                acc += a1[e] * b12[e];
+                acc += a2[e] * b11[e];
+                acc += a3[e] * b10[e];
+                acc += a4[e] * b9[e];
+                acc += a5[e] * b8[e];
+                acc += a6[e] * b7[e];
+                acc += a7[e] * b6[e];
+                acc += a8[e] * b5[e];
+                acc += a9[e] * b4[e];
+                acc += a10[e] * b3[e];
+                acc += a11[e] * b2[e];
+                acc += a12[e] * b1[e];
+                acc += a13[e] * b0[e];
+                r13[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r14[e];
+                acc += a0[e] * b14[e];
+                acc += a1[e] * b13[e];
+                acc += a2[e] * b12[e];
+                acc += a3[e] * b11[e];
+                acc += a4[e] * b10[e];
+                acc += a5[e] * b9[e];
+                acc += a6[e] * b8[e];
+                acc += a7[e] * b7[e];
+                acc += a8[e] * b6[e];
+                acc += a9[e] * b5[e];
+                acc += a10[e] * b4[e];
+                acc += a11[e] * b3[e];
+                acc += a12[e] * b2[e];
+                acc += a13[e] * b1[e];
+                acc += a14[e] * b0[e];
+                r14[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r15[e];
+                acc += a0[e] * b15[e];
+                acc += a1[e] * b14[e];
+                acc += a2[e] * b13[e];
+                acc += a3[e] * b12[e];
+                acc += a4[e] * b11[e];
+                acc += a5[e] * b10[e];
+                acc += a6[e] * b9[e];
+                acc += a7[e] * b8[e];
+                acc += a8[e] * b7[e];
+                acc += a9[e] * b6[e];
+                acc += a10[e] * b5[e];
+                acc += a11[e] * b4[e];
+                acc += a12[e] * b3[e];
+                acc += a13[e] * b2[e];
+                acc += a14[e] * b1[e];
+                acc += a15[e] * b0[e];
+                r15[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r16[e];
+                acc += a0[e] * b16[e];
+                acc += a1[e] * b15[e];
+                acc += a2[e] * b14[e];
+                acc += a3[e] * b13[e];
+                acc += a4[e] * b12[e];
+                acc += a5[e] * b11[e];
+                acc += a6[e] * b10[e];
+                acc += a7[e] * b9[e];
+                acc += a8[e] * b8[e];
+                acc += a9[e] * b7[e];
+                acc += a10[e] * b6[e];
+                acc += a11[e] * b5[e];
+                acc += a12[e] * b4[e];
+                acc += a13[e] * b3[e];
+                acc += a14[e] * b2[e];
+                acc += a15[e] * b1[e];
+                acc += a16[e] * b0[e];
+                r16[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r17[e];
+                acc += a0[e] * b17[e];
+                acc += a1[e] * b16[e];
+                acc += a2[e] * b15[e];
+                acc += a3[e] * b14[e];
+                acc += a4[e] * b13[e];
+                acc += a5[e] * b12[e];
+                acc += a6[e] * b11[e];
+                acc += a7[e] * b10[e];
+                acc += a8[e] * b9[e];
+                acc += a9[e] * b8[e];
+                acc += a10[e] * b7[e];
+                acc += a11[e] * b6[e];
+                acc += a12[e] * b5[e];
+                acc += a13[e] * b4[e];
+                acc += a14[e] * b3[e];
+                acc += a15[e] * b2[e];
+                acc += a16[e] * b1[e];
+                acc += a17[e] * b0[e];
+                r17[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r18[e];
+                acc += a0[e] * b18[e];
+                acc += a1[e] * b17[e];
+                acc += a2[e] * b16[e];
+                acc += a3[e] * b15[e];
+                acc += a4[e] * b14[e];
+                acc += a5[e] * b13[e];
+                acc += a6[e] * b12[e];
+                acc += a7[e] * b11[e];
+                acc += a8[e] * b10[e];
+                acc += a9[e] * b9[e];
+                acc += a10[e] * b8[e];
+                acc += a11[e] * b7[e];
+                acc += a12[e] * b6[e];
+                acc += a13[e] * b5[e];
+                acc += a14[e] * b4[e];
+                acc += a15[e] * b3[e];
+                acc += a16[e] * b2[e];
+                acc += a17[e] * b1[e];
+                acc += a18[e] * b0[e];
+                r18[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r19[e];
+                acc += a0[e] * b19[e];
+                acc += a1[e] * b18[e];
+                acc += a2[e] * b17[e];
+                acc += a3[e] * b16[e];
+                acc += a4[e] * b15[e];
+                acc += a5[e] * b14[e];
+                acc += a6[e] * b13[e];
+                acc += a7[e] * b12[e];
+                acc += a8[e] * b11[e];
+                acc += a9[e] * b10[e];
+                acc += a10[e] * b9[e];
+                acc += a11[e] * b8[e];
+                acc += a12[e] * b7[e];
+                acc += a13[e] * b6[e];
+                acc += a14[e] * b5[e];
+                acc += a15[e] * b4[e];
+                acc += a16[e] * b3[e];
+                acc += a17[e] * b2[e];
+                acc += a18[e] * b1[e];
+                acc += a19[e] * b0[e];
+                r19[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r20[e];
+                acc += a0[e] * b20[e];
+                acc += a1[e] * b19[e];
+                acc += a2[e] * b18[e];
+                acc += a3[e] * b17[e];
+                acc += a4[e] * b16[e];
+                acc += a5[e] * b15[e];
+                acc += a6[e] * b14[e];
+                acc += a7[e] * b13[e];
+                acc += a8[e] * b12[e];
+                acc += a9[e] * b11[e];
+                acc += a10[e] * b10[e];
+                acc += a11[e] * b9[e];
+                acc += a12[e] * b8[e];
+                acc += a13[e] * b7[e];
+                acc += a14[e] * b6[e];
+                acc += a15[e] * b5[e];
+                acc += a16[e] * b4[e];
+                acc += a17[e] * b3[e];
+                acc += a18[e] * b2[e];
+                acc += a19[e] * b1[e];
+                acc += a20[e] * b0[e];
+                r20[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r21[e];
+                acc += a0[e] * b21[e];
+                acc += a1[e] * b20[e];
+                acc += a2[e] * b19[e];
+                acc += a3[e] * b18[e];
+                acc += a4[e] * b17[e];
+                acc += a5[e] * b16[e];
+                acc += a6[e] * b15[e];
+                acc += a7[e] * b14[e];
+                acc += a8[e] * b13[e];
+                acc += a9[e] * b12[e];
+                acc += a10[e] * b11[e];
+                acc += a11[e] * b10[e];
+                acc += a12[e] * b9[e];
+                acc += a13[e] * b8[e];
+                acc += a14[e] * b7[e];
+                acc += a15[e] * b6[e];
+                acc += a16[e] * b5[e];
+                acc += a17[e] * b4[e];
+                acc += a18[e] * b3[e];
+                acc += a19[e] * b2[e];
+                acc += a20[e] * b1[e];
+                acc += a21[e] * b0[e];
+                r21[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r22[e];
+                acc += a0[e] * b22[e];
+                acc += a1[e] * b21[e];
+                acc += a2[e] * b20[e];
+                acc += a3[e] * b19[e];
+                acc += a4[e] * b18[e];
+                acc += a5[e] * b17[e];
+                acc += a6[e] * b16[e];
+                acc += a7[e] * b15[e];
+                acc += a8[e] * b14[e];
+                acc += a9[e] * b13[e];
+                acc += a10[e] * b12[e];
+                acc += a11[e] * b11[e];
+                acc += a12[e] * b10[e];
+                acc += a13[e] * b9[e];
+                acc += a14[e] * b8[e];
+                acc += a15[e] * b7[e];
+                acc += a16[e] * b6[e];
+                acc += a17[e] * b5[e];
+                acc += a18[e] * b4[e];
+                acc += a19[e] * b3[e];
+                acc += a20[e] * b2[e];
+                acc += a21[e] * b1[e];
+                acc += a22[e] * b0[e];
+                r22[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r23[e];
+                acc += a0[e] * b23[e];
+                acc += a1[e] * b22[e];
+                acc += a2[e] * b21[e];
+                acc += a3[e] * b20[e];
+                acc += a4[e] * b19[e];
+                acc += a5[e] * b18[e];
+                acc += a6[e] * b17[e];
+                acc += a7[e] * b16[e];
+                acc += a8[e] * b15[e];
+                acc += a9[e] * b14[e];
+                acc += a10[e] * b13[e];
+                acc += a11[e] * b12[e];
+                acc += a12[e] * b11[e];
+                acc += a13[e] * b10[e];
+                acc += a14[e] * b9[e];
+                acc += a15[e] * b8[e];
+                acc += a16[e] * b7[e];
+                acc += a17[e] * b6[e];
+                acc += a18[e] * b5[e];
+                acc += a19[e] * b4[e];
+                acc += a20[e] * b3[e];
+                acc += a21[e] * b2[e];
+                acc += a22[e] * b1[e];
+                acc += a23[e] * b0[e];
+                r23[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r24[e];
+                acc += a0[e] * b24[e];
+                acc += a1[e] * b23[e];
+                acc += a2[e] * b22[e];
+                acc += a3[e] * b21[e];
+                acc += a4[e] * b20[e];
+                acc += a5[e] * b19[e];
+                acc += a6[e] * b18[e];
+                acc += a7[e] * b17[e];
+                acc += a8[e] * b16[e];
+                acc += a9[e] * b15[e];
+                acc += a10[e] * b14[e];
+                acc += a11[e] * b13[e];
+                acc += a12[e] * b12[e];
+                acc += a13[e] * b11[e];
+                acc += a14[e] * b10[e];
+                acc += a15[e] * b9[e];
+                acc += a16[e] * b8[e];
+                acc += a17[e] * b7[e];
+                acc += a18[e] * b6[e];
+                acc += a19[e] * b5[e];
+                acc += a20[e] * b4[e];
+                acc += a21[e] * b3[e];
+                acc += a22[e] * b2[e];
+                acc += a23[e] * b1[e];
+                acc += a24[e] * b0[e];
+                r24[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r25[e];
+                acc += a0[e] * b25[e];
+                acc += a1[e] * b24[e];
+                acc += a2[e] * b23[e];
+                acc += a3[e] * b22[e];
+                acc += a4[e] * b21[e];
+                acc += a5[e] * b20[e];
+                acc += a6[e] * b19[e];
+                acc += a7[e] * b18[e];
+                acc += a8[e] * b17[e];
+                acc += a9[e] * b16[e];
+                acc += a10[e] * b15[e];
+                acc += a11[e] * b14[e];
+                acc += a12[e] * b13[e];
+                acc += a13[e] * b12[e];
+                acc += a14[e] * b11[e];
+                acc += a15[e] * b10[e];
+                acc += a16[e] * b9[e];
+                acc += a17[e] * b8[e];
+                acc += a18[e] * b7[e];
+                acc += a19[e] * b6[e];
+                acc += a20[e] * b5[e];
+                acc += a21[e] * b4[e];
+                acc += a22[e] * b3[e];
+                acc += a23[e] * b2[e];
+                acc += a24[e] * b1[e];
+                acc += a25[e] * b0[e];
+                r25[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r26[e];
+                acc += a0[e] * b26[e];
+                acc += a1[e] * b25[e];
+                acc += a2[e] * b24[e];
+                acc += a3[e] * b23[e];
+                acc += a4[e] * b22[e];
+                acc += a5[e] * b21[e];
+                acc += a6[e] * b20[e];
+                acc += a7[e] * b19[e];
+                acc += a8[e] * b18[e];
+                acc += a9[e] * b17[e];
+                acc += a10[e] * b16[e];
+                acc += a11[e] * b15[e];
+                acc += a12[e] * b14[e];
+                acc += a13[e] * b13[e];
+                acc += a14[e] * b12[e];
+                acc += a15[e] * b11[e];
+                acc += a16[e] * b10[e];
+                acc += a17[e] * b9[e];
+                acc += a18[e] * b8[e];
+                acc += a19[e] * b7[e];
+                acc += a20[e] * b6[e];
+                acc += a21[e] * b5[e];
+                acc += a22[e] * b4[e];
+                acc += a23[e] * b3[e];
+                acc += a24[e] * b2[e];
+                acc += a25[e] * b1[e];
+                acc += a26[e] * b0[e];
+                r26[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r27[e];
+                acc += a0[e] * b27[e];
+                acc += a1[e] * b26[e];
+                acc += a2[e] * b25[e];
+                acc += a3[e] * b24[e];
+                acc += a4[e] * b23[e];
+                acc += a5[e] * b22[e];
+                acc += a6[e] * b21[e];
+                acc += a7[e] * b20[e];
+                acc += a8[e] * b19[e];
+                acc += a9[e] * b18[e];
+                acc += a10[e] * b17[e];
+                acc += a11[e] * b16[e];
+                acc += a12[e] * b15[e];
+                acc += a13[e] * b14[e];
+                acc += a14[e] * b13[e];
+                acc += a15[e] * b12[e];
+                acc += a16[e] * b11[e];
+                acc += a17[e] * b10[e];
+                acc += a18[e] * b9[e];
+                acc += a19[e] * b8[e];
+                acc += a20[e] * b7[e];
+                acc += a21[e] * b6[e];
+                acc += a22[e] * b5[e];
+                acc += a23[e] * b4[e];
+                acc += a24[e] * b3[e];
+                acc += a25[e] * b2[e];
+                acc += a26[e] * b1[e];
+                acc += a27[e] * b0[e];
+                r27[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r28[e];
+                acc += a0[e] * b28[e];
+                acc += a1[e] * b27[e];
+                acc += a2[e] * b26[e];
+                acc += a3[e] * b25[e];
+                acc += a4[e] * b24[e];
+                acc += a5[e] * b23[e];
+                acc += a6[e] * b22[e];
+                acc += a7[e] * b21[e];
+                acc += a8[e] * b20[e];
+                acc += a9[e] * b19[e];
+                acc += a10[e] * b18[e];
+                acc += a11[e] * b17[e];
+                acc += a12[e] * b16[e];
+                acc += a13[e] * b15[e];
+                acc += a14[e] * b14[e];
+                acc += a15[e] * b13[e];
+                acc += a16[e] * b12[e];
+                acc += a17[e] * b11[e];
+                acc += a18[e] * b10[e];
+                acc += a19[e] * b9[e];
+                acc += a20[e] * b8[e];
+                acc += a21[e] * b7[e];
+                acc += a22[e] * b6[e];
+                acc += a23[e] * b5[e];
+                acc += a24[e] * b4[e];
+                acc += a25[e] * b3[e];
+                acc += a26[e] * b2[e];
+                acc += a27[e] * b1[e];
+                acc += a28[e] * b0[e];
+                r28[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r29[e];
+                acc += a0[e] * b29[e];
+                acc += a1[e] * b28[e];
+                acc += a2[e] * b27[e];
+                acc += a3[e] * b26[e];
+                acc += a4[e] * b25[e];
+                acc += a5[e] * b24[e];
+                acc += a6[e] * b23[e];
+                acc += a7[e] * b22[e];
+                acc += a8[e] * b21[e];
+                acc += a9[e] * b20[e];
+                acc += a10[e] * b19[e];
+                acc += a11[e] * b18[e];
+                acc += a12[e] * b17[e];
+                acc += a13[e] * b16[e];
+                acc += a14[e] * b15[e];
+                acc += a15[e] * b14[e];
+                acc += a16[e] * b13[e];
+                acc += a17[e] * b12[e];
+                acc += a18[e] * b11[e];
+                acc += a19[e] * b10[e];
+                acc += a20[e] * b9[e];
+                acc += a21[e] * b8[e];
+                acc += a22[e] * b7[e];
+                acc += a23[e] * b6[e];
+                acc += a24[e] * b5[e];
+                acc += a25[e] * b4[e];
+                acc += a26[e] * b3[e];
+                acc += a27[e] * b2[e];
+                acc += a28[e] * b1[e];
+                acc += a29[e] * b0[e];
+                r29[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r30[e];
+                acc += a0[e] * b30[e];
+                acc += a1[e] * b29[e];
+                acc += a2[e] * b28[e];
+                acc += a3[e] * b27[e];
+                acc += a4[e] * b26[e];
+                acc += a5[e] * b25[e];
+                acc += a6[e] * b24[e];
+                acc += a7[e] * b23[e];
+                acc += a8[e] * b22[e];
+                acc += a9[e] * b21[e];
+                acc += a10[e] * b20[e];
+                acc += a11[e] * b19[e];
+                acc += a12[e] * b18[e];
+                acc += a13[e] * b17[e];
+                acc += a14[e] * b16[e];
+                acc += a15[e] * b15[e];
+                acc += a16[e] * b14[e];
+                acc += a17[e] * b13[e];
+                acc += a18[e] * b12[e];
+                acc += a19[e] * b11[e];
+                acc += a20[e] * b10[e];
+                acc += a21[e] * b9[e];
+                acc += a22[e] * b8[e];
+                acc += a23[e] * b7[e];
+                acc += a24[e] * b6[e];
+                acc += a25[e] * b5[e];
+                acc += a26[e] * b4[e];
+                acc += a27[e] * b3[e];
+                acc += a28[e] * b2[e];
+                acc += a29[e] * b1[e];
+                acc += a30[e] * b0[e];
+                r30[e] = acc;
+            }
+        }
+        return;
+    }
+
+    // Balanced multi-output groups inside 128-element tiles.
+    for (eb = 0; eb < n; eb += 128) {
+        int64_t end = (n - eb < 128) ? n : eb + 128;
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t va0 = a0[e];
+            const coeff_t va1 = a1[e];
+            const coeff_t va2 = a2[e];
+            const coeff_t va3 = a3[e];
+            const coeff_t va4 = a4[e];
+            const coeff_t va5 = a5[e];
+            const coeff_t va6 = a6[e];
+            const coeff_t va7 = a7[e];
+            const coeff_t va8 = a8[e];
+            const coeff_t va9 = a9[e];
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            r0[e] += va0 * vb0;
+            acc = r1[e];
+            acc += va0 * vb1;
+            acc += va1 * vb0;
+            r1[e] = acc;
+            acc = r2[e];
+            acc += va0 * vb2;
+            acc += va1 * vb1;
+            acc += va2 * vb0;
+            r2[e] = acc;
+            acc = r3[e];
+            acc += va0 * vb3;
+            acc += va1 * vb2;
+            acc += va2 * vb1;
+            acc += va3 * vb0;
+            r3[e] = acc;
+            acc = r4[e];
+            acc += va0 * vb4;
+            acc += va1 * vb3;
+            acc += va2 * vb2;
+            acc += va3 * vb1;
+            acc += va4 * vb0;
+            r4[e] = acc;
+            acc = r5[e];
+            acc += va0 * vb5;
+            acc += va1 * vb4;
+            acc += va2 * vb3;
+            acc += va3 * vb2;
+            acc += va4 * vb1;
+            acc += va5 * vb0;
+            r5[e] = acc;
+            acc = r6[e];
+            acc += va0 * vb6;
+            acc += va1 * vb5;
+            acc += va2 * vb4;
+            acc += va3 * vb3;
+            acc += va4 * vb2;
+            acc += va5 * vb1;
+            acc += va6 * vb0;
+            r6[e] = acc;
+            acc = r7[e];
+            acc += va0 * vb7;
+            acc += va1 * vb6;
+            acc += va2 * vb5;
+            acc += va3 * vb4;
+            acc += va4 * vb3;
+            acc += va5 * vb2;
+            acc += va6 * vb1;
+            acc += va7 * vb0;
+            r7[e] = acc;
+            acc = r8[e];
+            acc += va0 * vb8;
+            acc += va1 * vb7;
+            acc += va2 * vb6;
+            acc += va3 * vb5;
+            acc += va4 * vb4;
+            acc += va5 * vb3;
+            acc += va6 * vb2;
+            acc += va7 * vb1;
+            acc += va8 * vb0;
+            r8[e] = acc;
+            acc = r9[e];
+            acc += va0 * vb9;
+            acc += va1 * vb8;
+            acc += va2 * vb7;
+            acc += va3 * vb6;
+            acc += va4 * vb5;
+            acc += va5 * vb4;
+            acc += va6 * vb3;
+            acc += va7 * vb2;
+            acc += va8 * vb1;
+            acc += va9 * vb0;
+            r9[e] = acc;
+            acc = r10[e];
+            acc += va0 * b10[e];
+            acc += va1 * vb9;
+            acc += va2 * vb8;
+            acc += va3 * vb7;
+            acc += va4 * vb6;
+            acc += va5 * vb5;
+            acc += va6 * vb4;
+            acc += va7 * vb3;
+            acc += va8 * vb2;
+            acc += va9 * vb1;
+            acc += a10[e] * vb0;
+            r10[e] = acc;
+        }
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t va0 = a0[e];
+            const coeff_t va1 = a1[e];
+            const coeff_t va2 = a2[e];
+            const coeff_t va3 = a3[e];
+            const coeff_t va4 = a4[e];
+            const coeff_t va5 = a5[e];
+            const coeff_t va6 = a6[e];
+            const coeff_t va7 = a7[e];
+            const coeff_t va8 = a8[e];
+            const coeff_t va9 = a9[e];
+            const coeff_t va10 = a10[e];
+            const coeff_t va11 = a11[e];
+            const coeff_t va12 = a12[e];
+            const coeff_t va13 = a13[e];
+            const coeff_t va14 = a14[e];
+            const coeff_t va15 = a15[e];
+            const coeff_t va16 = a16[e];
+            const coeff_t va17 = a17[e];
+            const coeff_t va18 = a18[e];
+            const coeff_t va19 = a19[e];
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            const coeff_t vb10 = b10[e];
+            const coeff_t vb11 = b11[e];
+            const coeff_t vb12 = b12[e];
+            const coeff_t vb13 = b13[e];
+            const coeff_t vb14 = b14[e];
+            const coeff_t vb15 = b15[e];
+            const coeff_t vb16 = b16[e];
+            const coeff_t vb17 = b17[e];
+            const coeff_t vb18 = b18[e];
+            const coeff_t vb19 = b19[e];
+            acc = r11[e];
+            acc += va0 * vb11;
+            acc += va1 * vb10;
+            acc += va2 * vb9;
+            acc += va3 * vb8;
+            acc += va4 * vb7;
+            acc += va5 * vb6;
+            acc += va6 * vb5;
+            acc += va7 * vb4;
+            acc += va8 * vb3;
+            acc += va9 * vb2;
+            acc += va10 * vb1;
+            acc += va11 * vb0;
+            r11[e] = acc;
+            acc = r12[e];
+            acc += va0 * vb12;
+            acc += va1 * vb11;
+            acc += va2 * vb10;
+            acc += va3 * vb9;
+            acc += va4 * vb8;
+            acc += va5 * vb7;
+            acc += va6 * vb6;
+            acc += va7 * vb5;
+            acc += va8 * vb4;
+            acc += va9 * vb3;
+            acc += va10 * vb2;
+            acc += va11 * vb1;
+            acc += va12 * vb0;
+            r12[e] = acc;
+            acc = r13[e];
+            acc += va0 * vb13;
+            acc += va1 * vb12;
+            acc += va2 * vb11;
+            acc += va3 * vb10;
+            acc += va4 * vb9;
+            acc += va5 * vb8;
+            acc += va6 * vb7;
+            acc += va7 * vb6;
+            acc += va8 * vb5;
+            acc += va9 * vb4;
+            acc += va10 * vb3;
+            acc += va11 * vb2;
+            acc += va12 * vb1;
+            acc += va13 * vb0;
+            r13[e] = acc;
+            acc = r14[e];
+            acc += va0 * vb14;
+            acc += va1 * vb13;
+            acc += va2 * vb12;
+            acc += va3 * vb11;
+            acc += va4 * vb10;
+            acc += va5 * vb9;
+            acc += va6 * vb8;
+            acc += va7 * vb7;
+            acc += va8 * vb6;
+            acc += va9 * vb5;
+            acc += va10 * vb4;
+            acc += va11 * vb3;
+            acc += va12 * vb2;
+            acc += va13 * vb1;
+            acc += va14 * vb0;
+            r14[e] = acc;
+            acc = r15[e];
+            acc += va0 * vb15;
+            acc += va1 * vb14;
+            acc += va2 * vb13;
+            acc += va3 * vb12;
+            acc += va4 * vb11;
+            acc += va5 * vb10;
+            acc += va6 * vb9;
+            acc += va7 * vb8;
+            acc += va8 * vb7;
+            acc += va9 * vb6;
+            acc += va10 * vb5;
+            acc += va11 * vb4;
+            acc += va12 * vb3;
+            acc += va13 * vb2;
+            acc += va14 * vb1;
+            acc += va15 * vb0;
+            r15[e] = acc;
+            acc = r16[e];
+            acc += va0 * vb16;
+            acc += va1 * vb15;
+            acc += va2 * vb14;
+            acc += va3 * vb13;
+            acc += va4 * vb12;
+            acc += va5 * vb11;
+            acc += va6 * vb10;
+            acc += va7 * vb9;
+            acc += va8 * vb8;
+            acc += va9 * vb7;
+            acc += va10 * vb6;
+            acc += va11 * vb5;
+            acc += va12 * vb4;
+            acc += va13 * vb3;
+            acc += va14 * vb2;
+            acc += va15 * vb1;
+            acc += va16 * vb0;
+            r16[e] = acc;
+            acc = r17[e];
+            acc += va0 * vb17;
+            acc += va1 * vb16;
+            acc += va2 * vb15;
+            acc += va3 * vb14;
+            acc += va4 * vb13;
+            acc += va5 * vb12;
+            acc += va6 * vb11;
+            acc += va7 * vb10;
+            acc += va8 * vb9;
+            acc += va9 * vb8;
+            acc += va10 * vb7;
+            acc += va11 * vb6;
+            acc += va12 * vb5;
+            acc += va13 * vb4;
+            acc += va14 * vb3;
+            acc += va15 * vb2;
+            acc += va16 * vb1;
+            acc += va17 * vb0;
+            r17[e] = acc;
+            acc = r18[e];
+            acc += va0 * vb18;
+            acc += va1 * vb17;
+            acc += va2 * vb16;
+            acc += va3 * vb15;
+            acc += va4 * vb14;
+            acc += va5 * vb13;
+            acc += va6 * vb12;
+            acc += va7 * vb11;
+            acc += va8 * vb10;
+            acc += va9 * vb9;
+            acc += va10 * vb8;
+            acc += va11 * vb7;
+            acc += va12 * vb6;
+            acc += va13 * vb5;
+            acc += va14 * vb4;
+            acc += va15 * vb3;
+            acc += va16 * vb2;
+            acc += va17 * vb1;
+            acc += va18 * vb0;
+            r18[e] = acc;
+            acc = r19[e];
+            acc += va0 * vb19;
+            acc += va1 * vb18;
+            acc += va2 * vb17;
+            acc += va3 * vb16;
+            acc += va4 * vb15;
+            acc += va5 * vb14;
+            acc += va6 * vb13;
+            acc += va7 * vb12;
+            acc += va8 * vb11;
+            acc += va9 * vb10;
+            acc += va10 * vb9;
+            acc += va11 * vb8;
+            acc += va12 * vb7;
+            acc += va13 * vb6;
+            acc += va14 * vb5;
+            acc += va15 * vb4;
+            acc += va16 * vb3;
+            acc += va17 * vb2;
+            acc += va18 * vb1;
+            acc += va19 * vb0;
+            r19[e] = acc;
+            acc = r20[e];
+            acc += va0 * b20[e];
+            acc += va1 * vb19;
+            acc += va2 * vb18;
+            acc += va3 * vb17;
+            acc += va4 * vb16;
+            acc += va5 * vb15;
+            acc += va6 * vb14;
+            acc += va7 * vb13;
+            acc += va8 * vb12;
+            acc += va9 * vb11;
+            acc += va10 * vb10;
+            acc += va11 * vb9;
+            acc += va12 * vb8;
+            acc += va13 * vb7;
+            acc += va14 * vb6;
+            acc += va15 * vb5;
+            acc += va16 * vb4;
+            acc += va17 * vb3;
+            acc += va18 * vb2;
+            acc += va19 * vb1;
+            acc += a20[e] * vb0;
+            r20[e] = acc;
+        }
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t va0 = a0[e];
+            const coeff_t va1 = a1[e];
+            const coeff_t va2 = a2[e];
+            const coeff_t va3 = a3[e];
+            const coeff_t va4 = a4[e];
+            const coeff_t va5 = a5[e];
+            const coeff_t va6 = a6[e];
+            const coeff_t va7 = a7[e];
+            const coeff_t va8 = a8[e];
+            const coeff_t va9 = a9[e];
+            const coeff_t va10 = a10[e];
+            const coeff_t va11 = a11[e];
+            const coeff_t va12 = a12[e];
+            const coeff_t va13 = a13[e];
+            const coeff_t va14 = a14[e];
+            const coeff_t va15 = a15[e];
+            const coeff_t va16 = a16[e];
+            const coeff_t va17 = a17[e];
+            const coeff_t va18 = a18[e];
+            const coeff_t va19 = a19[e];
+            const coeff_t va20 = a20[e];
+            const coeff_t va21 = a21[e];
+            const coeff_t va22 = a22[e];
+            const coeff_t va23 = a23[e];
+            const coeff_t va24 = a24[e];
+            const coeff_t va25 = a25[e];
+            const coeff_t va26 = a26[e];
+            const coeff_t va27 = a27[e];
+            const coeff_t va28 = a28[e];
+            const coeff_t va29 = a29[e];
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            const coeff_t vb10 = b10[e];
+            const coeff_t vb11 = b11[e];
+            const coeff_t vb12 = b12[e];
+            const coeff_t vb13 = b13[e];
+            const coeff_t vb14 = b14[e];
+            const coeff_t vb15 = b15[e];
+            const coeff_t vb16 = b16[e];
+            const coeff_t vb17 = b17[e];
+            const coeff_t vb18 = b18[e];
+            const coeff_t vb19 = b19[e];
+            const coeff_t vb20 = b20[e];
+            const coeff_t vb21 = b21[e];
+            const coeff_t vb22 = b22[e];
+            const coeff_t vb23 = b23[e];
+            const coeff_t vb24 = b24[e];
+            const coeff_t vb25 = b25[e];
+            const coeff_t vb26 = b26[e];
+            const coeff_t vb27 = b27[e];
+            const coeff_t vb28 = b28[e];
+            const coeff_t vb29 = b29[e];
+            acc = r21[e];
+            acc += va0 * vb21;
+            acc += va1 * vb20;
+            acc += va2 * vb19;
+            acc += va3 * vb18;
+            acc += va4 * vb17;
+            acc += va5 * vb16;
+            acc += va6 * vb15;
+            acc += va7 * vb14;
+            acc += va8 * vb13;
+            acc += va9 * vb12;
+            acc += va10 * vb11;
+            acc += va11 * vb10;
+            acc += va12 * vb9;
+            acc += va13 * vb8;
+            acc += va14 * vb7;
+            acc += va15 * vb6;
+            acc += va16 * vb5;
+            acc += va17 * vb4;
+            acc += va18 * vb3;
+            acc += va19 * vb2;
+            acc += va20 * vb1;
+            acc += va21 * vb0;
+            r21[e] = acc;
+            acc = r22[e];
+            acc += va0 * vb22;
+            acc += va1 * vb21;
+            acc += va2 * vb20;
+            acc += va3 * vb19;
+            acc += va4 * vb18;
+            acc += va5 * vb17;
+            acc += va6 * vb16;
+            acc += va7 * vb15;
+            acc += va8 * vb14;
+            acc += va9 * vb13;
+            acc += va10 * vb12;
+            acc += va11 * vb11;
+            acc += va12 * vb10;
+            acc += va13 * vb9;
+            acc += va14 * vb8;
+            acc += va15 * vb7;
+            acc += va16 * vb6;
+            acc += va17 * vb5;
+            acc += va18 * vb4;
+            acc += va19 * vb3;
+            acc += va20 * vb2;
+            acc += va21 * vb1;
+            acc += va22 * vb0;
+            r22[e] = acc;
+            acc = r23[e];
+            acc += va0 * vb23;
+            acc += va1 * vb22;
+            acc += va2 * vb21;
+            acc += va3 * vb20;
+            acc += va4 * vb19;
+            acc += va5 * vb18;
+            acc += va6 * vb17;
+            acc += va7 * vb16;
+            acc += va8 * vb15;
+            acc += va9 * vb14;
+            acc += va10 * vb13;
+            acc += va11 * vb12;
+            acc += va12 * vb11;
+            acc += va13 * vb10;
+            acc += va14 * vb9;
+            acc += va15 * vb8;
+            acc += va16 * vb7;
+            acc += va17 * vb6;
+            acc += va18 * vb5;
+            acc += va19 * vb4;
+            acc += va20 * vb3;
+            acc += va21 * vb2;
+            acc += va22 * vb1;
+            acc += va23 * vb0;
+            r23[e] = acc;
+            acc = r24[e];
+            acc += va0 * vb24;
+            acc += va1 * vb23;
+            acc += va2 * vb22;
+            acc += va3 * vb21;
+            acc += va4 * vb20;
+            acc += va5 * vb19;
+            acc += va6 * vb18;
+            acc += va7 * vb17;
+            acc += va8 * vb16;
+            acc += va9 * vb15;
+            acc += va10 * vb14;
+            acc += va11 * vb13;
+            acc += va12 * vb12;
+            acc += va13 * vb11;
+            acc += va14 * vb10;
+            acc += va15 * vb9;
+            acc += va16 * vb8;
+            acc += va17 * vb7;
+            acc += va18 * vb6;
+            acc += va19 * vb5;
+            acc += va20 * vb4;
+            acc += va21 * vb3;
+            acc += va22 * vb2;
+            acc += va23 * vb1;
+            acc += va24 * vb0;
+            r24[e] = acc;
+            acc = r25[e];
+            acc += va0 * vb25;
+            acc += va1 * vb24;
+            acc += va2 * vb23;
+            acc += va3 * vb22;
+            acc += va4 * vb21;
+            acc += va5 * vb20;
+            acc += va6 * vb19;
+            acc += va7 * vb18;
+            acc += va8 * vb17;
+            acc += va9 * vb16;
+            acc += va10 * vb15;
+            acc += va11 * vb14;
+            acc += va12 * vb13;
+            acc += va13 * vb12;
+            acc += va14 * vb11;
+            acc += va15 * vb10;
+            acc += va16 * vb9;
+            acc += va17 * vb8;
+            acc += va18 * vb7;
+            acc += va19 * vb6;
+            acc += va20 * vb5;
+            acc += va21 * vb4;
+            acc += va22 * vb3;
+            acc += va23 * vb2;
+            acc += va24 * vb1;
+            acc += va25 * vb0;
+            r25[e] = acc;
+            acc = r26[e];
+            acc += va0 * vb26;
+            acc += va1 * vb25;
+            acc += va2 * vb24;
+            acc += va3 * vb23;
+            acc += va4 * vb22;
+            acc += va5 * vb21;
+            acc += va6 * vb20;
+            acc += va7 * vb19;
+            acc += va8 * vb18;
+            acc += va9 * vb17;
+            acc += va10 * vb16;
+            acc += va11 * vb15;
+            acc += va12 * vb14;
+            acc += va13 * vb13;
+            acc += va14 * vb12;
+            acc += va15 * vb11;
+            acc += va16 * vb10;
+            acc += va17 * vb9;
+            acc += va18 * vb8;
+            acc += va19 * vb7;
+            acc += va20 * vb6;
+            acc += va21 * vb5;
+            acc += va22 * vb4;
+            acc += va23 * vb3;
+            acc += va24 * vb2;
+            acc += va25 * vb1;
+            acc += va26 * vb0;
+            r26[e] = acc;
+            acc = r27[e];
+            acc += va0 * vb27;
+            acc += va1 * vb26;
+            acc += va2 * vb25;
+            acc += va3 * vb24;
+            acc += va4 * vb23;
+            acc += va5 * vb22;
+            acc += va6 * vb21;
+            acc += va7 * vb20;
+            acc += va8 * vb19;
+            acc += va9 * vb18;
+            acc += va10 * vb17;
+            acc += va11 * vb16;
+            acc += va12 * vb15;
+            acc += va13 * vb14;
+            acc += va14 * vb13;
+            acc += va15 * vb12;
+            acc += va16 * vb11;
+            acc += va17 * vb10;
+            acc += va18 * vb9;
+            acc += va19 * vb8;
+            acc += va20 * vb7;
+            acc += va21 * vb6;
+            acc += va22 * vb5;
+            acc += va23 * vb4;
+            acc += va24 * vb3;
+            acc += va25 * vb2;
+            acc += va26 * vb1;
+            acc += va27 * vb0;
+            r27[e] = acc;
+            acc = r28[e];
+            acc += va0 * vb28;
+            acc += va1 * vb27;
+            acc += va2 * vb26;
+            acc += va3 * vb25;
+            acc += va4 * vb24;
+            acc += va5 * vb23;
+            acc += va6 * vb22;
+            acc += va7 * vb21;
+            acc += va8 * vb20;
+            acc += va9 * vb19;
+            acc += va10 * vb18;
+            acc += va11 * vb17;
+            acc += va12 * vb16;
+            acc += va13 * vb15;
+            acc += va14 * vb14;
+            acc += va15 * vb13;
+            acc += va16 * vb12;
+            acc += va17 * vb11;
+            acc += va18 * vb10;
+            acc += va19 * vb9;
+            acc += va20 * vb8;
+            acc += va21 * vb7;
+            acc += va22 * vb6;
+            acc += va23 * vb5;
+            acc += va24 * vb4;
+            acc += va25 * vb3;
+            acc += va26 * vb2;
+            acc += va27 * vb1;
+            acc += va28 * vb0;
+            r28[e] = acc;
+            acc = r29[e];
+            acc += va0 * vb29;
+            acc += va1 * vb28;
+            acc += va2 * vb27;
+            acc += va3 * vb26;
+            acc += va4 * vb25;
+            acc += va5 * vb24;
+            acc += va6 * vb23;
+            acc += va7 * vb22;
+            acc += va8 * vb21;
+            acc += va9 * vb20;
+            acc += va10 * vb19;
+            acc += va11 * vb18;
+            acc += va12 * vb17;
+            acc += va13 * vb16;
+            acc += va14 * vb15;
+            acc += va15 * vb14;
+            acc += va16 * vb13;
+            acc += va17 * vb12;
+            acc += va18 * vb11;
+            acc += va19 * vb10;
+            acc += va20 * vb9;
+            acc += va21 * vb8;
+            acc += va22 * vb7;
+            acc += va23 * vb6;
+            acc += va24 * vb5;
+            acc += va25 * vb4;
+            acc += va26 * vb3;
+            acc += va27 * vb2;
+            acc += va28 * vb1;
+            acc += va29 * vb0;
+            r29[e] = acc;
+            acc = r30[e];
+            acc += va0 * b30[e];
+            acc += va1 * vb29;
+            acc += va2 * vb28;
+            acc += va3 * vb27;
+            acc += va4 * vb26;
+            acc += va5 * vb25;
+            acc += va6 * vb24;
+            acc += va7 * vb23;
+            acc += va8 * vb22;
+            acc += va9 * vb21;
+            acc += va10 * vb20;
+            acc += va11 * vb19;
+            acc += va12 * vb18;
+            acc += va13 * vb17;
+            acc += va14 * vb16;
+            acc += va15 * vb15;
+            acc += va16 * vb14;
+            acc += va17 * vb13;
+            acc += va18 * vb12;
+            acc += va19 * vb11;
+            acc += va20 * vb10;
+            acc += va21 * vb9;
+            acc += va22 * vb8;
+            acc += va23 * vb7;
+            acc += va24 * vb6;
+            acc += va25 * vb5;
+            acc += va26 * vb4;
+            acc += va27 * vb3;
+            acc += va28 * vb2;
+            acc += va29 * vb1;
+            acc += a30[e] * vb0;
+            r30[e] = acc;
+        }
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -3310,7 +2970,7 @@ static void oarrm1n30_kernel_mul_acc(const coeff_t* restrict A, int64_t sa, cons
 static void oarrm1n30_kernel_mul_o(const coeff_t* restrict a, const coeff_t* restrict B, int64_t sb,
                                    coeff_t* restrict R, int64_t sr, int64_t n){
 
-    int64_t e;
+    int64_t eb, e;
     const coeff_t a0 = a[0];
     const coeff_t a1 = a[1];
     const coeff_t a2 = a[2];
@@ -3405,1493 +3065,1233 @@ static void oarrm1n30_kernel_mul_o(const coeff_t* restrict a, const coeff_t* res
     coeff_t* r29 = R + 29 * sr;
     coeff_t* r30 = R + 30 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] = 0.0 + a0 * b0[e]; }
-
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] = 0.0 + a0 * b1[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] = 0.0 + a0 * b2[e]; }
-
-    // Order 0 x order 3 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] = 0.0 + a0 * b3[e]; }
-
-    // Order 0 x order 4 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] = 0.0 + a0 * b4[e]; }
-
-    // Order 0 x order 5 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] = 0.0 + a0 * b5[e]; }
-
-    // Order 0 x order 6 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] = 0.0 + a0 * b6[e]; }
-
-    // Order 0 x order 7 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] = 0.0 + a0 * b7[e]; }
-
-    // Order 0 x order 8 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] = 0.0 + a0 * b8[e]; }
-
-    // Order 0 x order 9 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] = 0.0 + a0 * b9[e]; }
-
-    // Order 0 x order 10 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] = 0.0 + a0 * b10[e]; }
-
-    // Order 0 x order 11 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] = 0.0 + a0 * b11[e]; }
-
-    // Order 0 x order 12 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] = 0.0 + a0 * b12[e]; }
-
-    // Order 0 x order 13 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] = 0.0 + a0 * b13[e]; }
-
-    // Order 0 x order 14 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] = 0.0 + a0 * b14[e]; }
-
-    // Order 0 x order 15 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] = 0.0 + a0 * b15[e]; }
-
-    // Order 0 x order 16 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] = 0.0 + a0 * b16[e]; }
-
-    // Order 0 x order 17 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] = 0.0 + a0 * b17[e]; }
-
-    // Order 0 x order 18 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] = 0.0 + a0 * b18[e]; }
-
-    // Order 0 x order 19 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] = 0.0 + a0 * b19[e]; }
-
-    // Order 0 x order 20 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] = 0.0 + a0 * b20[e]; }
-
-    // Order 0 x order 21 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] = 0.0 + a0 * b21[e]; }
-
-    // Order 0 x order 22 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] = 0.0 + a0 * b22[e]; }
-
-    // Order 0 x order 23 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] = 0.0 + a0 * b23[e]; }
-
-    // Order 0 x order 24 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] = 0.0 + a0 * b24[e]; }
-
-    // Order 0 x order 25 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] = 0.0 + a0 * b25[e]; }
-
-    // Order 0 x order 26 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] = 0.0 + a0 * b26[e]; }
-
-    // Order 0 x order 27 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] = 0.0 + a0 * b27[e]; }
-
-    // Order 0 x order 28 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] = 0.0 + a0 * b28[e]; }
-
-    // Order 0 x order 29 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] = 0.0 + a0 * b29[e]; }
-
-    // Order 0 x order 30 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] = 0.0 + a0 * b30[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1 * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a1 * b1[e]; }
-
-    // Order 1 x order 2 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a1 * b2[e]; }
-
-    // Order 1 x order 3 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a1 * b3[e]; }
-
-    // Order 1 x order 4 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a1 * b4[e]; }
-
-    // Order 1 x order 5 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a1 * b5[e]; }
-
-    // Order 1 x order 6 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a1 * b6[e]; }
-
-    // Order 1 x order 7 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a1 * b7[e]; }
-
-    // Order 1 x order 8 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a1 * b8[e]; }
-
-    // Order 1 x order 9 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a1 * b9[e]; }
-
-    // Order 1 x order 10 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a1 * b10[e]; }
-
-    // Order 1 x order 11 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a1 * b11[e]; }
-
-    // Order 1 x order 12 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a1 * b12[e]; }
-
-    // Order 1 x order 13 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a1 * b13[e]; }
-
-    // Order 1 x order 14 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a1 * b14[e]; }
-
-    // Order 1 x order 15 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a1 * b15[e]; }
-
-    // Order 1 x order 16 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a1 * b16[e]; }
-
-    // Order 1 x order 17 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a1 * b17[e]; }
-
-    // Order 1 x order 18 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a1 * b18[e]; }
-
-    // Order 1 x order 19 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a1 * b19[e]; }
-
-    // Order 1 x order 20 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a1 * b20[e]; }
-
-    // Order 1 x order 21 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a1 * b21[e]; }
-
-    // Order 1 x order 22 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a1 * b22[e]; }
-
-    // Order 1 x order 23 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a1 * b23[e]; }
-
-    // Order 1 x order 24 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a1 * b24[e]; }
-
-    // Order 1 x order 25 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a1 * b25[e]; }
-
-    // Order 1 x order 26 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a1 * b26[e]; }
-
-    // Order 1 x order 27 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a1 * b27[e]; }
-
-    // Order 1 x order 28 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a1 * b28[e]; }
-
-    // Order 1 x order 29 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a1 * b29[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a2 * b0[e]; }
-
-    // Order 2 x order 1 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a2 * b1[e]; }
-
-    // Order 2 x order 2 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a2 * b2[e]; }
-
-    // Order 2 x order 3 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a2 * b3[e]; }
-
-    // Order 2 x order 4 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a2 * b4[e]; }
-
-    // Order 2 x order 5 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a2 * b5[e]; }
-
-    // Order 2 x order 6 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a2 * b6[e]; }
-
-    // Order 2 x order 7 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a2 * b7[e]; }
-
-    // Order 2 x order 8 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a2 * b8[e]; }
-
-    // Order 2 x order 9 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a2 * b9[e]; }
-
-    // Order 2 x order 10 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a2 * b10[e]; }
-
-    // Order 2 x order 11 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a2 * b11[e]; }
-
-    // Order 2 x order 12 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a2 * b12[e]; }
-
-    // Order 2 x order 13 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a2 * b13[e]; }
-
-    // Order 2 x order 14 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a2 * b14[e]; }
-
-    // Order 2 x order 15 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a2 * b15[e]; }
-
-    // Order 2 x order 16 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a2 * b16[e]; }
-
-    // Order 2 x order 17 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a2 * b17[e]; }
-
-    // Order 2 x order 18 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a2 * b18[e]; }
-
-    // Order 2 x order 19 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a2 * b19[e]; }
-
-    // Order 2 x order 20 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a2 * b20[e]; }
-
-    // Order 2 x order 21 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a2 * b21[e]; }
-
-    // Order 2 x order 22 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a2 * b22[e]; }
-
-    // Order 2 x order 23 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a2 * b23[e]; }
-
-    // Order 2 x order 24 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a2 * b24[e]; }
-
-    // Order 2 x order 25 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a2 * b25[e]; }
-
-    // Order 2 x order 26 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a2 * b26[e]; }
-
-    // Order 2 x order 27 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a2 * b27[e]; }
-
-    // Order 2 x order 28 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a2 * b28[e]; }
-
-    // Order 3 x order 0 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a3 * b0[e]; }
-
-    // Order 3 x order 1 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a3 * b1[e]; }
-
-    // Order 3 x order 2 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a3 * b2[e]; }
-
-    // Order 3 x order 3 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a3 * b3[e]; }
-
-    // Order 3 x order 4 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a3 * b4[e]; }
-
-    // Order 3 x order 5 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a3 * b5[e]; }
-
-    // Order 3 x order 6 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a3 * b6[e]; }
-
-    // Order 3 x order 7 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a3 * b7[e]; }
-
-    // Order 3 x order 8 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a3 * b8[e]; }
-
-    // Order 3 x order 9 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a3 * b9[e]; }
-
-    // Order 3 x order 10 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a3 * b10[e]; }
-
-    // Order 3 x order 11 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a3 * b11[e]; }
-
-    // Order 3 x order 12 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a3 * b12[e]; }
-
-    // Order 3 x order 13 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a3 * b13[e]; }
-
-    // Order 3 x order 14 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a3 * b14[e]; }
-
-    // Order 3 x order 15 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a3 * b15[e]; }
-
-    // Order 3 x order 16 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a3 * b16[e]; }
-
-    // Order 3 x order 17 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a3 * b17[e]; }
-
-    // Order 3 x order 18 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a3 * b18[e]; }
-
-    // Order 3 x order 19 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a3 * b19[e]; }
-
-    // Order 3 x order 20 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a3 * b20[e]; }
-
-    // Order 3 x order 21 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a3 * b21[e]; }
-
-    // Order 3 x order 22 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a3 * b22[e]; }
-
-    // Order 3 x order 23 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a3 * b23[e]; }
-
-    // Order 3 x order 24 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a3 * b24[e]; }
-
-    // Order 3 x order 25 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a3 * b25[e]; }
-
-    // Order 3 x order 26 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a3 * b26[e]; }
-
-    // Order 3 x order 27 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a3 * b27[e]; }
-
-    // Order 4 x order 0 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a4 * b0[e]; }
-
-    // Order 4 x order 1 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a4 * b1[e]; }
-
-    // Order 4 x order 2 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a4 * b2[e]; }
-
-    // Order 4 x order 3 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a4 * b3[e]; }
-
-    // Order 4 x order 4 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a4 * b4[e]; }
-
-    // Order 4 x order 5 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a4 * b5[e]; }
-
-    // Order 4 x order 6 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a4 * b6[e]; }
-
-    // Order 4 x order 7 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a4 * b7[e]; }
-
-    // Order 4 x order 8 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a4 * b8[e]; }
-
-    // Order 4 x order 9 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a4 * b9[e]; }
-
-    // Order 4 x order 10 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a4 * b10[e]; }
-
-    // Order 4 x order 11 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a4 * b11[e]; }
-
-    // Order 4 x order 12 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a4 * b12[e]; }
-
-    // Order 4 x order 13 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a4 * b13[e]; }
-
-    // Order 4 x order 14 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a4 * b14[e]; }
-
-    // Order 4 x order 15 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a4 * b15[e]; }
-
-    // Order 4 x order 16 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a4 * b16[e]; }
-
-    // Order 4 x order 17 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a4 * b17[e]; }
-
-    // Order 4 x order 18 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a4 * b18[e]; }
-
-    // Order 4 x order 19 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a4 * b19[e]; }
-
-    // Order 4 x order 20 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a4 * b20[e]; }
-
-    // Order 4 x order 21 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a4 * b21[e]; }
-
-    // Order 4 x order 22 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a4 * b22[e]; }
-
-    // Order 4 x order 23 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a4 * b23[e]; }
-
-    // Order 4 x order 24 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a4 * b24[e]; }
-
-    // Order 4 x order 25 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a4 * b25[e]; }
-
-    // Order 4 x order 26 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a4 * b26[e]; }
-
-    // Order 5 x order 0 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a5 * b0[e]; }
-
-    // Order 5 x order 1 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a5 * b1[e]; }
-
-    // Order 5 x order 2 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a5 * b2[e]; }
-
-    // Order 5 x order 3 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a5 * b3[e]; }
-
-    // Order 5 x order 4 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a5 * b4[e]; }
-
-    // Order 5 x order 5 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a5 * b5[e]; }
-
-    // Order 5 x order 6 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a5 * b6[e]; }
-
-    // Order 5 x order 7 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a5 * b7[e]; }
-
-    // Order 5 x order 8 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a5 * b8[e]; }
-
-    // Order 5 x order 9 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a5 * b9[e]; }
-
-    // Order 5 x order 10 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a5 * b10[e]; }
-
-    // Order 5 x order 11 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a5 * b11[e]; }
-
-    // Order 5 x order 12 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a5 * b12[e]; }
-
-    // Order 5 x order 13 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a5 * b13[e]; }
-
-    // Order 5 x order 14 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a5 * b14[e]; }
-
-    // Order 5 x order 15 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a5 * b15[e]; }
-
-    // Order 5 x order 16 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a5 * b16[e]; }
-
-    // Order 5 x order 17 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a5 * b17[e]; }
-
-    // Order 5 x order 18 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a5 * b18[e]; }
-
-    // Order 5 x order 19 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a5 * b19[e]; }
-
-    // Order 5 x order 20 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a5 * b20[e]; }
-
-    // Order 5 x order 21 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a5 * b21[e]; }
-
-    // Order 5 x order 22 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a5 * b22[e]; }
-
-    // Order 5 x order 23 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a5 * b23[e]; }
-
-    // Order 5 x order 24 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a5 * b24[e]; }
-
-    // Order 5 x order 25 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a5 * b25[e]; }
-
-    // Order 6 x order 0 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a6 * b0[e]; }
-
-    // Order 6 x order 1 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a6 * b1[e]; }
-
-    // Order 6 x order 2 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a6 * b2[e]; }
-
-    // Order 6 x order 3 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a6 * b3[e]; }
-
-    // Order 6 x order 4 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a6 * b4[e]; }
-
-    // Order 6 x order 5 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a6 * b5[e]; }
-
-    // Order 6 x order 6 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a6 * b6[e]; }
-
-    // Order 6 x order 7 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a6 * b7[e]; }
-
-    // Order 6 x order 8 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a6 * b8[e]; }
-
-    // Order 6 x order 9 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a6 * b9[e]; }
-
-    // Order 6 x order 10 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a6 * b10[e]; }
-
-    // Order 6 x order 11 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a6 * b11[e]; }
-
-    // Order 6 x order 12 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a6 * b12[e]; }
-
-    // Order 6 x order 13 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a6 * b13[e]; }
-
-    // Order 6 x order 14 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a6 * b14[e]; }
-
-    // Order 6 x order 15 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a6 * b15[e]; }
-
-    // Order 6 x order 16 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a6 * b16[e]; }
-
-    // Order 6 x order 17 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a6 * b17[e]; }
-
-    // Order 6 x order 18 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a6 * b18[e]; }
-
-    // Order 6 x order 19 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a6 * b19[e]; }
-
-    // Order 6 x order 20 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a6 * b20[e]; }
-
-    // Order 6 x order 21 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a6 * b21[e]; }
-
-    // Order 6 x order 22 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a6 * b22[e]; }
-
-    // Order 6 x order 23 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a6 * b23[e]; }
-
-    // Order 6 x order 24 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a6 * b24[e]; }
-
-    // Order 7 x order 0 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a7 * b0[e]; }
-
-    // Order 7 x order 1 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a7 * b1[e]; }
-
-    // Order 7 x order 2 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a7 * b2[e]; }
-
-    // Order 7 x order 3 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a7 * b3[e]; }
-
-    // Order 7 x order 4 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a7 * b4[e]; }
-
-    // Order 7 x order 5 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a7 * b5[e]; }
-
-    // Order 7 x order 6 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a7 * b6[e]; }
-
-    // Order 7 x order 7 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a7 * b7[e]; }
-
-    // Order 7 x order 8 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a7 * b8[e]; }
-
-    // Order 7 x order 9 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a7 * b9[e]; }
-
-    // Order 7 x order 10 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a7 * b10[e]; }
-
-    // Order 7 x order 11 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a7 * b11[e]; }
-
-    // Order 7 x order 12 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a7 * b12[e]; }
-
-    // Order 7 x order 13 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a7 * b13[e]; }
-
-    // Order 7 x order 14 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a7 * b14[e]; }
-
-    // Order 7 x order 15 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a7 * b15[e]; }
-
-    // Order 7 x order 16 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a7 * b16[e]; }
-
-    // Order 7 x order 17 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a7 * b17[e]; }
-
-    // Order 7 x order 18 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a7 * b18[e]; }
-
-    // Order 7 x order 19 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a7 * b19[e]; }
-
-    // Order 7 x order 20 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a7 * b20[e]; }
-
-    // Order 7 x order 21 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a7 * b21[e]; }
-
-    // Order 7 x order 22 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a7 * b22[e]; }
-
-    // Order 7 x order 23 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a7 * b23[e]; }
-
-    // Order 8 x order 0 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a8 * b0[e]; }
-
-    // Order 8 x order 1 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a8 * b1[e]; }
-
-    // Order 8 x order 2 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a8 * b2[e]; }
-
-    // Order 8 x order 3 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a8 * b3[e]; }
-
-    // Order 8 x order 4 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a8 * b4[e]; }
-
-    // Order 8 x order 5 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a8 * b5[e]; }
-
-    // Order 8 x order 6 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a8 * b6[e]; }
-
-    // Order 8 x order 7 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a8 * b7[e]; }
-
-    // Order 8 x order 8 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a8 * b8[e]; }
-
-    // Order 8 x order 9 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a8 * b9[e]; }
-
-    // Order 8 x order 10 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a8 * b10[e]; }
-
-    // Order 8 x order 11 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a8 * b11[e]; }
-
-    // Order 8 x order 12 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a8 * b12[e]; }
-
-    // Order 8 x order 13 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a8 * b13[e]; }
-
-    // Order 8 x order 14 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a8 * b14[e]; }
-
-    // Order 8 x order 15 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a8 * b15[e]; }
-
-    // Order 8 x order 16 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a8 * b16[e]; }
-
-    // Order 8 x order 17 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a8 * b17[e]; }
-
-    // Order 8 x order 18 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a8 * b18[e]; }
-
-    // Order 8 x order 19 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a8 * b19[e]; }
-
-    // Order 8 x order 20 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a8 * b20[e]; }
-
-    // Order 8 x order 21 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a8 * b21[e]; }
-
-    // Order 8 x order 22 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a8 * b22[e]; }
-
-    // Order 9 x order 0 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a9 * b0[e]; }
-
-    // Order 9 x order 1 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a9 * b1[e]; }
-
-    // Order 9 x order 2 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a9 * b2[e]; }
-
-    // Order 9 x order 3 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a9 * b3[e]; }
-
-    // Order 9 x order 4 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a9 * b4[e]; }
-
-    // Order 9 x order 5 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a9 * b5[e]; }
-
-    // Order 9 x order 6 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a9 * b6[e]; }
-
-    // Order 9 x order 7 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a9 * b7[e]; }
-
-    // Order 9 x order 8 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a9 * b8[e]; }
-
-    // Order 9 x order 9 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a9 * b9[e]; }
-
-    // Order 9 x order 10 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a9 * b10[e]; }
-
-    // Order 9 x order 11 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a9 * b11[e]; }
-
-    // Order 9 x order 12 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a9 * b12[e]; }
-
-    // Order 9 x order 13 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a9 * b13[e]; }
-
-    // Order 9 x order 14 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a9 * b14[e]; }
-
-    // Order 9 x order 15 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a9 * b15[e]; }
-
-    // Order 9 x order 16 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a9 * b16[e]; }
-
-    // Order 9 x order 17 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a9 * b17[e]; }
-
-    // Order 9 x order 18 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a9 * b18[e]; }
-
-    // Order 9 x order 19 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a9 * b19[e]; }
-
-    // Order 9 x order 20 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a9 * b20[e]; }
-
-    // Order 9 x order 21 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a9 * b21[e]; }
-
-    // Order 10 x order 0 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a10 * b0[e]; }
-
-    // Order 10 x order 1 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a10 * b1[e]; }
-
-    // Order 10 x order 2 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a10 * b2[e]; }
-
-    // Order 10 x order 3 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a10 * b3[e]; }
-
-    // Order 10 x order 4 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a10 * b4[e]; }
-
-    // Order 10 x order 5 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a10 * b5[e]; }
-
-    // Order 10 x order 6 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a10 * b6[e]; }
-
-    // Order 10 x order 7 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a10 * b7[e]; }
-
-    // Order 10 x order 8 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a10 * b8[e]; }
-
-    // Order 10 x order 9 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a10 * b9[e]; }
-
-    // Order 10 x order 10 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a10 * b10[e]; }
-
-    // Order 10 x order 11 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a10 * b11[e]; }
-
-    // Order 10 x order 12 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a10 * b12[e]; }
-
-    // Order 10 x order 13 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a10 * b13[e]; }
-
-    // Order 10 x order 14 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a10 * b14[e]; }
-
-    // Order 10 x order 15 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a10 * b15[e]; }
-
-    // Order 10 x order 16 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a10 * b16[e]; }
-
-    // Order 10 x order 17 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a10 * b17[e]; }
-
-    // Order 10 x order 18 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a10 * b18[e]; }
-
-    // Order 10 x order 19 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a10 * b19[e]; }
-
-    // Order 10 x order 20 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a10 * b20[e]; }
-
-    // Order 11 x order 0 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a11 * b0[e]; }
-
-    // Order 11 x order 1 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a11 * b1[e]; }
-
-    // Order 11 x order 2 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a11 * b2[e]; }
-
-    // Order 11 x order 3 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a11 * b3[e]; }
-
-    // Order 11 x order 4 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a11 * b4[e]; }
-
-    // Order 11 x order 5 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a11 * b5[e]; }
-
-    // Order 11 x order 6 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a11 * b6[e]; }
-
-    // Order 11 x order 7 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a11 * b7[e]; }
-
-    // Order 11 x order 8 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a11 * b8[e]; }
-
-    // Order 11 x order 9 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a11 * b9[e]; }
-
-    // Order 11 x order 10 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a11 * b10[e]; }
-
-    // Order 11 x order 11 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a11 * b11[e]; }
-
-    // Order 11 x order 12 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a11 * b12[e]; }
-
-    // Order 11 x order 13 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a11 * b13[e]; }
-
-    // Order 11 x order 14 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a11 * b14[e]; }
-
-    // Order 11 x order 15 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a11 * b15[e]; }
-
-    // Order 11 x order 16 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a11 * b16[e]; }
-
-    // Order 11 x order 17 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a11 * b17[e]; }
-
-    // Order 11 x order 18 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a11 * b18[e]; }
-
-    // Order 11 x order 19 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a11 * b19[e]; }
-
-    // Order 12 x order 0 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a12 * b0[e]; }
-
-    // Order 12 x order 1 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a12 * b1[e]; }
-
-    // Order 12 x order 2 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a12 * b2[e]; }
-
-    // Order 12 x order 3 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a12 * b3[e]; }
-
-    // Order 12 x order 4 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a12 * b4[e]; }
-
-    // Order 12 x order 5 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a12 * b5[e]; }
-
-    // Order 12 x order 6 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a12 * b6[e]; }
-
-    // Order 12 x order 7 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a12 * b7[e]; }
-
-    // Order 12 x order 8 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a12 * b8[e]; }
-
-    // Order 12 x order 9 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a12 * b9[e]; }
-
-    // Order 12 x order 10 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a12 * b10[e]; }
-
-    // Order 12 x order 11 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a12 * b11[e]; }
-
-    // Order 12 x order 12 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a12 * b12[e]; }
-
-    // Order 12 x order 13 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a12 * b13[e]; }
-
-    // Order 12 x order 14 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a12 * b14[e]; }
-
-    // Order 12 x order 15 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a12 * b15[e]; }
-
-    // Order 12 x order 16 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a12 * b16[e]; }
-
-    // Order 12 x order 17 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a12 * b17[e]; }
-
-    // Order 12 x order 18 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a12 * b18[e]; }
-
-    // Order 13 x order 0 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a13 * b0[e]; }
-
-    // Order 13 x order 1 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a13 * b1[e]; }
-
-    // Order 13 x order 2 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a13 * b2[e]; }
-
-    // Order 13 x order 3 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a13 * b3[e]; }
-
-    // Order 13 x order 4 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a13 * b4[e]; }
-
-    // Order 13 x order 5 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a13 * b5[e]; }
-
-    // Order 13 x order 6 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a13 * b6[e]; }
-
-    // Order 13 x order 7 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a13 * b7[e]; }
-
-    // Order 13 x order 8 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a13 * b8[e]; }
-
-    // Order 13 x order 9 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a13 * b9[e]; }
-
-    // Order 13 x order 10 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a13 * b10[e]; }
-
-    // Order 13 x order 11 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a13 * b11[e]; }
-
-    // Order 13 x order 12 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a13 * b12[e]; }
-
-    // Order 13 x order 13 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a13 * b13[e]; }
-
-    // Order 13 x order 14 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a13 * b14[e]; }
-
-    // Order 13 x order 15 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a13 * b15[e]; }
-
-    // Order 13 x order 16 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a13 * b16[e]; }
-
-    // Order 13 x order 17 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a13 * b17[e]; }
-
-    // Order 14 x order 0 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a14 * b0[e]; }
-
-    // Order 14 x order 1 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a14 * b1[e]; }
-
-    // Order 14 x order 2 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a14 * b2[e]; }
-
-    // Order 14 x order 3 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a14 * b3[e]; }
-
-    // Order 14 x order 4 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a14 * b4[e]; }
-
-    // Order 14 x order 5 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a14 * b5[e]; }
-
-    // Order 14 x order 6 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a14 * b6[e]; }
-
-    // Order 14 x order 7 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a14 * b7[e]; }
-
-    // Order 14 x order 8 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a14 * b8[e]; }
-
-    // Order 14 x order 9 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a14 * b9[e]; }
-
-    // Order 14 x order 10 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a14 * b10[e]; }
-
-    // Order 14 x order 11 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a14 * b11[e]; }
-
-    // Order 14 x order 12 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a14 * b12[e]; }
-
-    // Order 14 x order 13 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a14 * b13[e]; }
-
-    // Order 14 x order 14 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a14 * b14[e]; }
-
-    // Order 14 x order 15 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a14 * b15[e]; }
-
-    // Order 14 x order 16 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a14 * b16[e]; }
-
-    // Order 15 x order 0 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a15 * b0[e]; }
-
-    // Order 15 x order 1 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a15 * b1[e]; }
-
-    // Order 15 x order 2 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a15 * b2[e]; }
-
-    // Order 15 x order 3 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a15 * b3[e]; }
-
-    // Order 15 x order 4 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a15 * b4[e]; }
-
-    // Order 15 x order 5 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a15 * b5[e]; }
-
-    // Order 15 x order 6 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a15 * b6[e]; }
-
-    // Order 15 x order 7 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a15 * b7[e]; }
-
-    // Order 15 x order 8 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a15 * b8[e]; }
-
-    // Order 15 x order 9 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a15 * b9[e]; }
-
-    // Order 15 x order 10 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a15 * b10[e]; }
-
-    // Order 15 x order 11 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a15 * b11[e]; }
-
-    // Order 15 x order 12 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a15 * b12[e]; }
-
-    // Order 15 x order 13 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a15 * b13[e]; }
-
-    // Order 15 x order 14 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a15 * b14[e]; }
-
-    // Order 15 x order 15 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a15 * b15[e]; }
-
-    // Order 16 x order 0 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a16 * b0[e]; }
-
-    // Order 16 x order 1 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a16 * b1[e]; }
-
-    // Order 16 x order 2 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a16 * b2[e]; }
-
-    // Order 16 x order 3 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a16 * b3[e]; }
-
-    // Order 16 x order 4 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a16 * b4[e]; }
-
-    // Order 16 x order 5 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a16 * b5[e]; }
-
-    // Order 16 x order 6 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a16 * b6[e]; }
-
-    // Order 16 x order 7 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a16 * b7[e]; }
-
-    // Order 16 x order 8 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a16 * b8[e]; }
-
-    // Order 16 x order 9 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a16 * b9[e]; }
-
-    // Order 16 x order 10 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a16 * b10[e]; }
-
-    // Order 16 x order 11 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a16 * b11[e]; }
-
-    // Order 16 x order 12 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a16 * b12[e]; }
-
-    // Order 16 x order 13 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a16 * b13[e]; }
-
-    // Order 16 x order 14 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a16 * b14[e]; }
-
-    // Order 17 x order 0 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a17 * b0[e]; }
-
-    // Order 17 x order 1 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a17 * b1[e]; }
-
-    // Order 17 x order 2 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a17 * b2[e]; }
-
-    // Order 17 x order 3 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a17 * b3[e]; }
-
-    // Order 17 x order 4 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a17 * b4[e]; }
-
-    // Order 17 x order 5 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a17 * b5[e]; }
-
-    // Order 17 x order 6 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a17 * b6[e]; }
-
-    // Order 17 x order 7 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a17 * b7[e]; }
-
-    // Order 17 x order 8 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a17 * b8[e]; }
-
-    // Order 17 x order 9 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a17 * b9[e]; }
-
-    // Order 17 x order 10 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a17 * b10[e]; }
-
-    // Order 17 x order 11 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a17 * b11[e]; }
-
-    // Order 17 x order 12 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a17 * b12[e]; }
-
-    // Order 17 x order 13 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a17 * b13[e]; }
-
-    // Order 18 x order 0 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a18 * b0[e]; }
-
-    // Order 18 x order 1 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a18 * b1[e]; }
-
-    // Order 18 x order 2 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a18 * b2[e]; }
-
-    // Order 18 x order 3 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a18 * b3[e]; }
-
-    // Order 18 x order 4 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a18 * b4[e]; }
-
-    // Order 18 x order 5 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a18 * b5[e]; }
-
-    // Order 18 x order 6 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a18 * b6[e]; }
-
-    // Order 18 x order 7 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a18 * b7[e]; }
-
-    // Order 18 x order 8 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a18 * b8[e]; }
-
-    // Order 18 x order 9 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a18 * b9[e]; }
-
-    // Order 18 x order 10 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a18 * b10[e]; }
-
-    // Order 18 x order 11 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a18 * b11[e]; }
-
-    // Order 18 x order 12 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a18 * b12[e]; }
-
-    // Order 19 x order 0 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a19 * b0[e]; }
-
-    // Order 19 x order 1 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a19 * b1[e]; }
-
-    // Order 19 x order 2 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a19 * b2[e]; }
-
-    // Order 19 x order 3 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a19 * b3[e]; }
-
-    // Order 19 x order 4 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a19 * b4[e]; }
-
-    // Order 19 x order 5 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a19 * b5[e]; }
-
-    // Order 19 x order 6 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a19 * b6[e]; }
-
-    // Order 19 x order 7 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a19 * b7[e]; }
-
-    // Order 19 x order 8 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a19 * b8[e]; }
-
-    // Order 19 x order 9 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a19 * b9[e]; }
-
-    // Order 19 x order 10 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a19 * b10[e]; }
-
-    // Order 19 x order 11 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a19 * b11[e]; }
-
-    // Order 20 x order 0 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a20 * b0[e]; }
-
-    // Order 20 x order 1 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a20 * b1[e]; }
-
-    // Order 20 x order 2 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a20 * b2[e]; }
-
-    // Order 20 x order 3 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a20 * b3[e]; }
-
-    // Order 20 x order 4 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a20 * b4[e]; }
-
-    // Order 20 x order 5 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a20 * b5[e]; }
-
-    // Order 20 x order 6 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a20 * b6[e]; }
-
-    // Order 20 x order 7 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a20 * b7[e]; }
-
-    // Order 20 x order 8 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a20 * b8[e]; }
-
-    // Order 20 x order 9 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a20 * b9[e]; }
-
-    // Order 20 x order 10 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a20 * b10[e]; }
-
-    // Order 21 x order 0 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a21 * b0[e]; }
-
-    // Order 21 x order 1 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a21 * b1[e]; }
-
-    // Order 21 x order 2 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a21 * b2[e]; }
-
-    // Order 21 x order 3 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a21 * b3[e]; }
-
-    // Order 21 x order 4 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a21 * b4[e]; }
-
-    // Order 21 x order 5 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a21 * b5[e]; }
-
-    // Order 21 x order 6 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a21 * b6[e]; }
-
-    // Order 21 x order 7 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a21 * b7[e]; }
-
-    // Order 21 x order 8 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a21 * b8[e]; }
-
-    // Order 21 x order 9 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a21 * b9[e]; }
-
-    // Order 22 x order 0 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a22 * b0[e]; }
-
-    // Order 22 x order 1 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a22 * b1[e]; }
-
-    // Order 22 x order 2 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a22 * b2[e]; }
-
-    // Order 22 x order 3 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a22 * b3[e]; }
-
-    // Order 22 x order 4 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a22 * b4[e]; }
-
-    // Order 22 x order 5 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a22 * b5[e]; }
-
-    // Order 22 x order 6 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a22 * b6[e]; }
-
-    // Order 22 x order 7 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a22 * b7[e]; }
-
-    // Order 22 x order 8 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a22 * b8[e]; }
-
-    // Order 23 x order 0 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a23 * b0[e]; }
-
-    // Order 23 x order 1 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a23 * b1[e]; }
-
-    // Order 23 x order 2 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a23 * b2[e]; }
-
-    // Order 23 x order 3 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a23 * b3[e]; }
-
-    // Order 23 x order 4 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a23 * b4[e]; }
-
-    // Order 23 x order 5 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a23 * b5[e]; }
-
-    // Order 23 x order 6 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a23 * b6[e]; }
-
-    // Order 23 x order 7 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a23 * b7[e]; }
-
-    // Order 24 x order 0 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a24 * b0[e]; }
-
-    // Order 24 x order 1 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a24 * b1[e]; }
-
-    // Order 24 x order 2 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a24 * b2[e]; }
-
-    // Order 24 x order 3 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a24 * b3[e]; }
-
-    // Order 24 x order 4 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a24 * b4[e]; }
-
-    // Order 24 x order 5 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a24 * b5[e]; }
-
-    // Order 24 x order 6 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a24 * b6[e]; }
-
-    // Order 25 x order 0 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a25 * b0[e]; }
-
-    // Order 25 x order 1 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a25 * b1[e]; }
-
-    // Order 25 x order 2 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a25 * b2[e]; }
-
-    // Order 25 x order 3 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a25 * b3[e]; }
-
-    // Order 25 x order 4 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a25 * b4[e]; }
-
-    // Order 25 x order 5 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a25 * b5[e]; }
-
-    // Order 26 x order 0 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a26 * b0[e]; }
-
-    // Order 26 x order 1 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a26 * b1[e]; }
-
-    // Order 26 x order 2 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a26 * b2[e]; }
-
-    // Order 26 x order 3 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a26 * b3[e]; }
-
-    // Order 26 x order 4 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a26 * b4[e]; }
-
-    // Order 27 x order 0 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a27 * b0[e]; }
-
-    // Order 27 x order 1 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a27 * b1[e]; }
-
-    // Order 27 x order 2 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a27 * b2[e]; }
-
-    // Order 27 x order 3 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a27 * b3[e]; }
-
-    // Order 28 x order 0 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a28 * b0[e]; }
-
-    // Order 28 x order 1 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a28 * b1[e]; }
-
-    // Order 28 x order 2 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a28 * b2[e]; }
-
-    // Order 29 x order 0 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a29 * b0[e]; }
-
-    // Order 29 x order 1 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a29 * b1[e]; }
-
-    // Order 30 x order 0 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a30 * b0[e]; }
+    if (n <= 0) { return; }
+
+    // Avoid L1D set-associativity conflicts on large power-of-2 block strides.
+    if (n >= 512 && (((sb & 511) == 0) || ((sr & 511) == 0))) {
+        for (eb = 0; eb < n; eb += 128) {
+            int64_t end = (n - eb < 128) ? n : eb + 128;
+            for (e = eb; e < end; e++) {
+                r0[e] = 0.0 + a0 * b0[e];
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b1[e];
+                acc += a1 * b0[e];
+                r1[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b2[e];
+                acc += a1 * b1[e];
+                acc += a2 * b0[e];
+                r2[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b3[e];
+                acc += a1 * b2[e];
+                acc += a2 * b1[e];
+                acc += a3 * b0[e];
+                r3[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b4[e];
+                acc += a1 * b3[e];
+                acc += a2 * b2[e];
+                acc += a3 * b1[e];
+                acc += a4 * b0[e];
+                r4[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b5[e];
+                acc += a1 * b4[e];
+                acc += a2 * b3[e];
+                acc += a3 * b2[e];
+                acc += a4 * b1[e];
+                acc += a5 * b0[e];
+                r5[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b6[e];
+                acc += a1 * b5[e];
+                acc += a2 * b4[e];
+                acc += a3 * b3[e];
+                acc += a4 * b2[e];
+                acc += a5 * b1[e];
+                acc += a6 * b0[e];
+                r6[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b7[e];
+                acc += a1 * b6[e];
+                acc += a2 * b5[e];
+                acc += a3 * b4[e];
+                acc += a4 * b3[e];
+                acc += a5 * b2[e];
+                acc += a6 * b1[e];
+                acc += a7 * b0[e];
+                r7[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b8[e];
+                acc += a1 * b7[e];
+                acc += a2 * b6[e];
+                acc += a3 * b5[e];
+                acc += a4 * b4[e];
+                acc += a5 * b3[e];
+                acc += a6 * b2[e];
+                acc += a7 * b1[e];
+                acc += a8 * b0[e];
+                r8[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b9[e];
+                acc += a1 * b8[e];
+                acc += a2 * b7[e];
+                acc += a3 * b6[e];
+                acc += a4 * b5[e];
+                acc += a5 * b4[e];
+                acc += a6 * b3[e];
+                acc += a7 * b2[e];
+                acc += a8 * b1[e];
+                acc += a9 * b0[e];
+                r9[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b10[e];
+                acc += a1 * b9[e];
+                acc += a2 * b8[e];
+                acc += a3 * b7[e];
+                acc += a4 * b6[e];
+                acc += a5 * b5[e];
+                acc += a6 * b4[e];
+                acc += a7 * b3[e];
+                acc += a8 * b2[e];
+                acc += a9 * b1[e];
+                acc += a10 * b0[e];
+                r10[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b11[e];
+                acc += a1 * b10[e];
+                acc += a2 * b9[e];
+                acc += a3 * b8[e];
+                acc += a4 * b7[e];
+                acc += a5 * b6[e];
+                acc += a6 * b5[e];
+                acc += a7 * b4[e];
+                acc += a8 * b3[e];
+                acc += a9 * b2[e];
+                acc += a10 * b1[e];
+                acc += a11 * b0[e];
+                r11[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b12[e];
+                acc += a1 * b11[e];
+                acc += a2 * b10[e];
+                acc += a3 * b9[e];
+                acc += a4 * b8[e];
+                acc += a5 * b7[e];
+                acc += a6 * b6[e];
+                acc += a7 * b5[e];
+                acc += a8 * b4[e];
+                acc += a9 * b3[e];
+                acc += a10 * b2[e];
+                acc += a11 * b1[e];
+                acc += a12 * b0[e];
+                r12[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b13[e];
+                acc += a1 * b12[e];
+                acc += a2 * b11[e];
+                acc += a3 * b10[e];
+                acc += a4 * b9[e];
+                acc += a5 * b8[e];
+                acc += a6 * b7[e];
+                acc += a7 * b6[e];
+                acc += a8 * b5[e];
+                acc += a9 * b4[e];
+                acc += a10 * b3[e];
+                acc += a11 * b2[e];
+                acc += a12 * b1[e];
+                acc += a13 * b0[e];
+                r13[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b14[e];
+                acc += a1 * b13[e];
+                acc += a2 * b12[e];
+                acc += a3 * b11[e];
+                acc += a4 * b10[e];
+                acc += a5 * b9[e];
+                acc += a6 * b8[e];
+                acc += a7 * b7[e];
+                acc += a8 * b6[e];
+                acc += a9 * b5[e];
+                acc += a10 * b4[e];
+                acc += a11 * b3[e];
+                acc += a12 * b2[e];
+                acc += a13 * b1[e];
+                acc += a14 * b0[e];
+                r14[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b15[e];
+                acc += a1 * b14[e];
+                acc += a2 * b13[e];
+                acc += a3 * b12[e];
+                acc += a4 * b11[e];
+                acc += a5 * b10[e];
+                acc += a6 * b9[e];
+                acc += a7 * b8[e];
+                acc += a8 * b7[e];
+                acc += a9 * b6[e];
+                acc += a10 * b5[e];
+                acc += a11 * b4[e];
+                acc += a12 * b3[e];
+                acc += a13 * b2[e];
+                acc += a14 * b1[e];
+                acc += a15 * b0[e];
+                r15[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b16[e];
+                acc += a1 * b15[e];
+                acc += a2 * b14[e];
+                acc += a3 * b13[e];
+                acc += a4 * b12[e];
+                acc += a5 * b11[e];
+                acc += a6 * b10[e];
+                acc += a7 * b9[e];
+                acc += a8 * b8[e];
+                acc += a9 * b7[e];
+                acc += a10 * b6[e];
+                acc += a11 * b5[e];
+                acc += a12 * b4[e];
+                acc += a13 * b3[e];
+                acc += a14 * b2[e];
+                acc += a15 * b1[e];
+                acc += a16 * b0[e];
+                r16[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b17[e];
+                acc += a1 * b16[e];
+                acc += a2 * b15[e];
+                acc += a3 * b14[e];
+                acc += a4 * b13[e];
+                acc += a5 * b12[e];
+                acc += a6 * b11[e];
+                acc += a7 * b10[e];
+                acc += a8 * b9[e];
+                acc += a9 * b8[e];
+                acc += a10 * b7[e];
+                acc += a11 * b6[e];
+                acc += a12 * b5[e];
+                acc += a13 * b4[e];
+                acc += a14 * b3[e];
+                acc += a15 * b2[e];
+                acc += a16 * b1[e];
+                acc += a17 * b0[e];
+                r17[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b18[e];
+                acc += a1 * b17[e];
+                acc += a2 * b16[e];
+                acc += a3 * b15[e];
+                acc += a4 * b14[e];
+                acc += a5 * b13[e];
+                acc += a6 * b12[e];
+                acc += a7 * b11[e];
+                acc += a8 * b10[e];
+                acc += a9 * b9[e];
+                acc += a10 * b8[e];
+                acc += a11 * b7[e];
+                acc += a12 * b6[e];
+                acc += a13 * b5[e];
+                acc += a14 * b4[e];
+                acc += a15 * b3[e];
+                acc += a16 * b2[e];
+                acc += a17 * b1[e];
+                acc += a18 * b0[e];
+                r18[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b19[e];
+                acc += a1 * b18[e];
+                acc += a2 * b17[e];
+                acc += a3 * b16[e];
+                acc += a4 * b15[e];
+                acc += a5 * b14[e];
+                acc += a6 * b13[e];
+                acc += a7 * b12[e];
+                acc += a8 * b11[e];
+                acc += a9 * b10[e];
+                acc += a10 * b9[e];
+                acc += a11 * b8[e];
+                acc += a12 * b7[e];
+                acc += a13 * b6[e];
+                acc += a14 * b5[e];
+                acc += a15 * b4[e];
+                acc += a16 * b3[e];
+                acc += a17 * b2[e];
+                acc += a18 * b1[e];
+                acc += a19 * b0[e];
+                r19[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b20[e];
+                acc += a1 * b19[e];
+                acc += a2 * b18[e];
+                acc += a3 * b17[e];
+                acc += a4 * b16[e];
+                acc += a5 * b15[e];
+                acc += a6 * b14[e];
+                acc += a7 * b13[e];
+                acc += a8 * b12[e];
+                acc += a9 * b11[e];
+                acc += a10 * b10[e];
+                acc += a11 * b9[e];
+                acc += a12 * b8[e];
+                acc += a13 * b7[e];
+                acc += a14 * b6[e];
+                acc += a15 * b5[e];
+                acc += a16 * b4[e];
+                acc += a17 * b3[e];
+                acc += a18 * b2[e];
+                acc += a19 * b1[e];
+                acc += a20 * b0[e];
+                r20[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b21[e];
+                acc += a1 * b20[e];
+                acc += a2 * b19[e];
+                acc += a3 * b18[e];
+                acc += a4 * b17[e];
+                acc += a5 * b16[e];
+                acc += a6 * b15[e];
+                acc += a7 * b14[e];
+                acc += a8 * b13[e];
+                acc += a9 * b12[e];
+                acc += a10 * b11[e];
+                acc += a11 * b10[e];
+                acc += a12 * b9[e];
+                acc += a13 * b8[e];
+                acc += a14 * b7[e];
+                acc += a15 * b6[e];
+                acc += a16 * b5[e];
+                acc += a17 * b4[e];
+                acc += a18 * b3[e];
+                acc += a19 * b2[e];
+                acc += a20 * b1[e];
+                acc += a21 * b0[e];
+                r21[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b22[e];
+                acc += a1 * b21[e];
+                acc += a2 * b20[e];
+                acc += a3 * b19[e];
+                acc += a4 * b18[e];
+                acc += a5 * b17[e];
+                acc += a6 * b16[e];
+                acc += a7 * b15[e];
+                acc += a8 * b14[e];
+                acc += a9 * b13[e];
+                acc += a10 * b12[e];
+                acc += a11 * b11[e];
+                acc += a12 * b10[e];
+                acc += a13 * b9[e];
+                acc += a14 * b8[e];
+                acc += a15 * b7[e];
+                acc += a16 * b6[e];
+                acc += a17 * b5[e];
+                acc += a18 * b4[e];
+                acc += a19 * b3[e];
+                acc += a20 * b2[e];
+                acc += a21 * b1[e];
+                acc += a22 * b0[e];
+                r22[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b23[e];
+                acc += a1 * b22[e];
+                acc += a2 * b21[e];
+                acc += a3 * b20[e];
+                acc += a4 * b19[e];
+                acc += a5 * b18[e];
+                acc += a6 * b17[e];
+                acc += a7 * b16[e];
+                acc += a8 * b15[e];
+                acc += a9 * b14[e];
+                acc += a10 * b13[e];
+                acc += a11 * b12[e];
+                acc += a12 * b11[e];
+                acc += a13 * b10[e];
+                acc += a14 * b9[e];
+                acc += a15 * b8[e];
+                acc += a16 * b7[e];
+                acc += a17 * b6[e];
+                acc += a18 * b5[e];
+                acc += a19 * b4[e];
+                acc += a20 * b3[e];
+                acc += a21 * b2[e];
+                acc += a22 * b1[e];
+                acc += a23 * b0[e];
+                r23[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b24[e];
+                acc += a1 * b23[e];
+                acc += a2 * b22[e];
+                acc += a3 * b21[e];
+                acc += a4 * b20[e];
+                acc += a5 * b19[e];
+                acc += a6 * b18[e];
+                acc += a7 * b17[e];
+                acc += a8 * b16[e];
+                acc += a9 * b15[e];
+                acc += a10 * b14[e];
+                acc += a11 * b13[e];
+                acc += a12 * b12[e];
+                acc += a13 * b11[e];
+                acc += a14 * b10[e];
+                acc += a15 * b9[e];
+                acc += a16 * b8[e];
+                acc += a17 * b7[e];
+                acc += a18 * b6[e];
+                acc += a19 * b5[e];
+                acc += a20 * b4[e];
+                acc += a21 * b3[e];
+                acc += a22 * b2[e];
+                acc += a23 * b1[e];
+                acc += a24 * b0[e];
+                r24[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b25[e];
+                acc += a1 * b24[e];
+                acc += a2 * b23[e];
+                acc += a3 * b22[e];
+                acc += a4 * b21[e];
+                acc += a5 * b20[e];
+                acc += a6 * b19[e];
+                acc += a7 * b18[e];
+                acc += a8 * b17[e];
+                acc += a9 * b16[e];
+                acc += a10 * b15[e];
+                acc += a11 * b14[e];
+                acc += a12 * b13[e];
+                acc += a13 * b12[e];
+                acc += a14 * b11[e];
+                acc += a15 * b10[e];
+                acc += a16 * b9[e];
+                acc += a17 * b8[e];
+                acc += a18 * b7[e];
+                acc += a19 * b6[e];
+                acc += a20 * b5[e];
+                acc += a21 * b4[e];
+                acc += a22 * b3[e];
+                acc += a23 * b2[e];
+                acc += a24 * b1[e];
+                acc += a25 * b0[e];
+                r25[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b26[e];
+                acc += a1 * b25[e];
+                acc += a2 * b24[e];
+                acc += a3 * b23[e];
+                acc += a4 * b22[e];
+                acc += a5 * b21[e];
+                acc += a6 * b20[e];
+                acc += a7 * b19[e];
+                acc += a8 * b18[e];
+                acc += a9 * b17[e];
+                acc += a10 * b16[e];
+                acc += a11 * b15[e];
+                acc += a12 * b14[e];
+                acc += a13 * b13[e];
+                acc += a14 * b12[e];
+                acc += a15 * b11[e];
+                acc += a16 * b10[e];
+                acc += a17 * b9[e];
+                acc += a18 * b8[e];
+                acc += a19 * b7[e];
+                acc += a20 * b6[e];
+                acc += a21 * b5[e];
+                acc += a22 * b4[e];
+                acc += a23 * b3[e];
+                acc += a24 * b2[e];
+                acc += a25 * b1[e];
+                acc += a26 * b0[e];
+                r26[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b27[e];
+                acc += a1 * b26[e];
+                acc += a2 * b25[e];
+                acc += a3 * b24[e];
+                acc += a4 * b23[e];
+                acc += a5 * b22[e];
+                acc += a6 * b21[e];
+                acc += a7 * b20[e];
+                acc += a8 * b19[e];
+                acc += a9 * b18[e];
+                acc += a10 * b17[e];
+                acc += a11 * b16[e];
+                acc += a12 * b15[e];
+                acc += a13 * b14[e];
+                acc += a14 * b13[e];
+                acc += a15 * b12[e];
+                acc += a16 * b11[e];
+                acc += a17 * b10[e];
+                acc += a18 * b9[e];
+                acc += a19 * b8[e];
+                acc += a20 * b7[e];
+                acc += a21 * b6[e];
+                acc += a22 * b5[e];
+                acc += a23 * b4[e];
+                acc += a24 * b3[e];
+                acc += a25 * b2[e];
+                acc += a26 * b1[e];
+                acc += a27 * b0[e];
+                r27[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b28[e];
+                acc += a1 * b27[e];
+                acc += a2 * b26[e];
+                acc += a3 * b25[e];
+                acc += a4 * b24[e];
+                acc += a5 * b23[e];
+                acc += a6 * b22[e];
+                acc += a7 * b21[e];
+                acc += a8 * b20[e];
+                acc += a9 * b19[e];
+                acc += a10 * b18[e];
+                acc += a11 * b17[e];
+                acc += a12 * b16[e];
+                acc += a13 * b15[e];
+                acc += a14 * b14[e];
+                acc += a15 * b13[e];
+                acc += a16 * b12[e];
+                acc += a17 * b11[e];
+                acc += a18 * b10[e];
+                acc += a19 * b9[e];
+                acc += a20 * b8[e];
+                acc += a21 * b7[e];
+                acc += a22 * b6[e];
+                acc += a23 * b5[e];
+                acc += a24 * b4[e];
+                acc += a25 * b3[e];
+                acc += a26 * b2[e];
+                acc += a27 * b1[e];
+                acc += a28 * b0[e];
+                r28[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b29[e];
+                acc += a1 * b28[e];
+                acc += a2 * b27[e];
+                acc += a3 * b26[e];
+                acc += a4 * b25[e];
+                acc += a5 * b24[e];
+                acc += a6 * b23[e];
+                acc += a7 * b22[e];
+                acc += a8 * b21[e];
+                acc += a9 * b20[e];
+                acc += a10 * b19[e];
+                acc += a11 * b18[e];
+                acc += a12 * b17[e];
+                acc += a13 * b16[e];
+                acc += a14 * b15[e];
+                acc += a15 * b14[e];
+                acc += a16 * b13[e];
+                acc += a17 * b12[e];
+                acc += a18 * b11[e];
+                acc += a19 * b10[e];
+                acc += a20 * b9[e];
+                acc += a21 * b8[e];
+                acc += a22 * b7[e];
+                acc += a23 * b6[e];
+                acc += a24 * b5[e];
+                acc += a25 * b4[e];
+                acc += a26 * b3[e];
+                acc += a27 * b2[e];
+                acc += a28 * b1[e];
+                acc += a29 * b0[e];
+                r29[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = 0.0 + a0 * b30[e];
+                acc += a1 * b29[e];
+                acc += a2 * b28[e];
+                acc += a3 * b27[e];
+                acc += a4 * b26[e];
+                acc += a5 * b25[e];
+                acc += a6 * b24[e];
+                acc += a7 * b23[e];
+                acc += a8 * b22[e];
+                acc += a9 * b21[e];
+                acc += a10 * b20[e];
+                acc += a11 * b19[e];
+                acc += a12 * b18[e];
+                acc += a13 * b17[e];
+                acc += a14 * b16[e];
+                acc += a15 * b15[e];
+                acc += a16 * b14[e];
+                acc += a17 * b13[e];
+                acc += a18 * b12[e];
+                acc += a19 * b11[e];
+                acc += a20 * b10[e];
+                acc += a21 * b9[e];
+                acc += a22 * b8[e];
+                acc += a23 * b7[e];
+                acc += a24 * b6[e];
+                acc += a25 * b5[e];
+                acc += a26 * b4[e];
+                acc += a27 * b3[e];
+                acc += a28 * b2[e];
+                acc += a29 * b1[e];
+                acc += a30 * b0[e];
+                r30[e] = acc;
+            }
+        }
+        return;
+    }
+
+    // Balanced multi-output groups inside 128-element tiles.
+    for (eb = 0; eb < n; eb += 128) {
+        int64_t end = (n - eb < 128) ? n : eb + 128;
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            r0[e] = 0.0 + a0 * vb0;
+            acc = 0.0 + a0 * vb1;
+            acc += a1 * vb0;
+            r1[e] = acc;
+            acc = 0.0 + a0 * vb2;
+            acc += a1 * vb1;
+            acc += a2 * vb0;
+            r2[e] = acc;
+            acc = 0.0 + a0 * vb3;
+            acc += a1 * vb2;
+            acc += a2 * vb1;
+            acc += a3 * vb0;
+            r3[e] = acc;
+            acc = 0.0 + a0 * vb4;
+            acc += a1 * vb3;
+            acc += a2 * vb2;
+            acc += a3 * vb1;
+            acc += a4 * vb0;
+            r4[e] = acc;
+            acc = 0.0 + a0 * vb5;
+            acc += a1 * vb4;
+            acc += a2 * vb3;
+            acc += a3 * vb2;
+            acc += a4 * vb1;
+            acc += a5 * vb0;
+            r5[e] = acc;
+            acc = 0.0 + a0 * vb6;
+            acc += a1 * vb5;
+            acc += a2 * vb4;
+            acc += a3 * vb3;
+            acc += a4 * vb2;
+            acc += a5 * vb1;
+            acc += a6 * vb0;
+            r6[e] = acc;
+            acc = 0.0 + a0 * vb7;
+            acc += a1 * vb6;
+            acc += a2 * vb5;
+            acc += a3 * vb4;
+            acc += a4 * vb3;
+            acc += a5 * vb2;
+            acc += a6 * vb1;
+            acc += a7 * vb0;
+            r7[e] = acc;
+            acc = 0.0 + a0 * vb8;
+            acc += a1 * vb7;
+            acc += a2 * vb6;
+            acc += a3 * vb5;
+            acc += a4 * vb4;
+            acc += a5 * vb3;
+            acc += a6 * vb2;
+            acc += a7 * vb1;
+            acc += a8 * vb0;
+            r8[e] = acc;
+            acc = 0.0 + a0 * vb9;
+            acc += a1 * vb8;
+            acc += a2 * vb7;
+            acc += a3 * vb6;
+            acc += a4 * vb5;
+            acc += a5 * vb4;
+            acc += a6 * vb3;
+            acc += a7 * vb2;
+            acc += a8 * vb1;
+            acc += a9 * vb0;
+            r9[e] = acc;
+            acc = 0.0 + a0 * b10[e];
+            acc += a1 * vb9;
+            acc += a2 * vb8;
+            acc += a3 * vb7;
+            acc += a4 * vb6;
+            acc += a5 * vb5;
+            acc += a6 * vb4;
+            acc += a7 * vb3;
+            acc += a8 * vb2;
+            acc += a9 * vb1;
+            acc += a10 * vb0;
+            r10[e] = acc;
+        }
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            const coeff_t vb10 = b10[e];
+            const coeff_t vb11 = b11[e];
+            const coeff_t vb12 = b12[e];
+            const coeff_t vb13 = b13[e];
+            const coeff_t vb14 = b14[e];
+            const coeff_t vb15 = b15[e];
+            const coeff_t vb16 = b16[e];
+            const coeff_t vb17 = b17[e];
+            const coeff_t vb18 = b18[e];
+            const coeff_t vb19 = b19[e];
+            acc = 0.0 + a0 * vb11;
+            acc += a1 * vb10;
+            acc += a2 * vb9;
+            acc += a3 * vb8;
+            acc += a4 * vb7;
+            acc += a5 * vb6;
+            acc += a6 * vb5;
+            acc += a7 * vb4;
+            acc += a8 * vb3;
+            acc += a9 * vb2;
+            acc += a10 * vb1;
+            acc += a11 * vb0;
+            r11[e] = acc;
+            acc = 0.0 + a0 * vb12;
+            acc += a1 * vb11;
+            acc += a2 * vb10;
+            acc += a3 * vb9;
+            acc += a4 * vb8;
+            acc += a5 * vb7;
+            acc += a6 * vb6;
+            acc += a7 * vb5;
+            acc += a8 * vb4;
+            acc += a9 * vb3;
+            acc += a10 * vb2;
+            acc += a11 * vb1;
+            acc += a12 * vb0;
+            r12[e] = acc;
+            acc = 0.0 + a0 * vb13;
+            acc += a1 * vb12;
+            acc += a2 * vb11;
+            acc += a3 * vb10;
+            acc += a4 * vb9;
+            acc += a5 * vb8;
+            acc += a6 * vb7;
+            acc += a7 * vb6;
+            acc += a8 * vb5;
+            acc += a9 * vb4;
+            acc += a10 * vb3;
+            acc += a11 * vb2;
+            acc += a12 * vb1;
+            acc += a13 * vb0;
+            r13[e] = acc;
+            acc = 0.0 + a0 * vb14;
+            acc += a1 * vb13;
+            acc += a2 * vb12;
+            acc += a3 * vb11;
+            acc += a4 * vb10;
+            acc += a5 * vb9;
+            acc += a6 * vb8;
+            acc += a7 * vb7;
+            acc += a8 * vb6;
+            acc += a9 * vb5;
+            acc += a10 * vb4;
+            acc += a11 * vb3;
+            acc += a12 * vb2;
+            acc += a13 * vb1;
+            acc += a14 * vb0;
+            r14[e] = acc;
+            acc = 0.0 + a0 * vb15;
+            acc += a1 * vb14;
+            acc += a2 * vb13;
+            acc += a3 * vb12;
+            acc += a4 * vb11;
+            acc += a5 * vb10;
+            acc += a6 * vb9;
+            acc += a7 * vb8;
+            acc += a8 * vb7;
+            acc += a9 * vb6;
+            acc += a10 * vb5;
+            acc += a11 * vb4;
+            acc += a12 * vb3;
+            acc += a13 * vb2;
+            acc += a14 * vb1;
+            acc += a15 * vb0;
+            r15[e] = acc;
+            acc = 0.0 + a0 * vb16;
+            acc += a1 * vb15;
+            acc += a2 * vb14;
+            acc += a3 * vb13;
+            acc += a4 * vb12;
+            acc += a5 * vb11;
+            acc += a6 * vb10;
+            acc += a7 * vb9;
+            acc += a8 * vb8;
+            acc += a9 * vb7;
+            acc += a10 * vb6;
+            acc += a11 * vb5;
+            acc += a12 * vb4;
+            acc += a13 * vb3;
+            acc += a14 * vb2;
+            acc += a15 * vb1;
+            acc += a16 * vb0;
+            r16[e] = acc;
+            acc = 0.0 + a0 * vb17;
+            acc += a1 * vb16;
+            acc += a2 * vb15;
+            acc += a3 * vb14;
+            acc += a4 * vb13;
+            acc += a5 * vb12;
+            acc += a6 * vb11;
+            acc += a7 * vb10;
+            acc += a8 * vb9;
+            acc += a9 * vb8;
+            acc += a10 * vb7;
+            acc += a11 * vb6;
+            acc += a12 * vb5;
+            acc += a13 * vb4;
+            acc += a14 * vb3;
+            acc += a15 * vb2;
+            acc += a16 * vb1;
+            acc += a17 * vb0;
+            r17[e] = acc;
+            acc = 0.0 + a0 * vb18;
+            acc += a1 * vb17;
+            acc += a2 * vb16;
+            acc += a3 * vb15;
+            acc += a4 * vb14;
+            acc += a5 * vb13;
+            acc += a6 * vb12;
+            acc += a7 * vb11;
+            acc += a8 * vb10;
+            acc += a9 * vb9;
+            acc += a10 * vb8;
+            acc += a11 * vb7;
+            acc += a12 * vb6;
+            acc += a13 * vb5;
+            acc += a14 * vb4;
+            acc += a15 * vb3;
+            acc += a16 * vb2;
+            acc += a17 * vb1;
+            acc += a18 * vb0;
+            r18[e] = acc;
+            acc = 0.0 + a0 * vb19;
+            acc += a1 * vb18;
+            acc += a2 * vb17;
+            acc += a3 * vb16;
+            acc += a4 * vb15;
+            acc += a5 * vb14;
+            acc += a6 * vb13;
+            acc += a7 * vb12;
+            acc += a8 * vb11;
+            acc += a9 * vb10;
+            acc += a10 * vb9;
+            acc += a11 * vb8;
+            acc += a12 * vb7;
+            acc += a13 * vb6;
+            acc += a14 * vb5;
+            acc += a15 * vb4;
+            acc += a16 * vb3;
+            acc += a17 * vb2;
+            acc += a18 * vb1;
+            acc += a19 * vb0;
+            r19[e] = acc;
+            acc = 0.0 + a0 * b20[e];
+            acc += a1 * vb19;
+            acc += a2 * vb18;
+            acc += a3 * vb17;
+            acc += a4 * vb16;
+            acc += a5 * vb15;
+            acc += a6 * vb14;
+            acc += a7 * vb13;
+            acc += a8 * vb12;
+            acc += a9 * vb11;
+            acc += a10 * vb10;
+            acc += a11 * vb9;
+            acc += a12 * vb8;
+            acc += a13 * vb7;
+            acc += a14 * vb6;
+            acc += a15 * vb5;
+            acc += a16 * vb4;
+            acc += a17 * vb3;
+            acc += a18 * vb2;
+            acc += a19 * vb1;
+            acc += a20 * vb0;
+            r20[e] = acc;
+        }
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            const coeff_t vb10 = b10[e];
+            const coeff_t vb11 = b11[e];
+            const coeff_t vb12 = b12[e];
+            const coeff_t vb13 = b13[e];
+            const coeff_t vb14 = b14[e];
+            const coeff_t vb15 = b15[e];
+            const coeff_t vb16 = b16[e];
+            const coeff_t vb17 = b17[e];
+            const coeff_t vb18 = b18[e];
+            const coeff_t vb19 = b19[e];
+            const coeff_t vb20 = b20[e];
+            const coeff_t vb21 = b21[e];
+            const coeff_t vb22 = b22[e];
+            const coeff_t vb23 = b23[e];
+            const coeff_t vb24 = b24[e];
+            const coeff_t vb25 = b25[e];
+            const coeff_t vb26 = b26[e];
+            const coeff_t vb27 = b27[e];
+            const coeff_t vb28 = b28[e];
+            const coeff_t vb29 = b29[e];
+            acc = 0.0 + a0 * vb21;
+            acc += a1 * vb20;
+            acc += a2 * vb19;
+            acc += a3 * vb18;
+            acc += a4 * vb17;
+            acc += a5 * vb16;
+            acc += a6 * vb15;
+            acc += a7 * vb14;
+            acc += a8 * vb13;
+            acc += a9 * vb12;
+            acc += a10 * vb11;
+            acc += a11 * vb10;
+            acc += a12 * vb9;
+            acc += a13 * vb8;
+            acc += a14 * vb7;
+            acc += a15 * vb6;
+            acc += a16 * vb5;
+            acc += a17 * vb4;
+            acc += a18 * vb3;
+            acc += a19 * vb2;
+            acc += a20 * vb1;
+            acc += a21 * vb0;
+            r21[e] = acc;
+            acc = 0.0 + a0 * vb22;
+            acc += a1 * vb21;
+            acc += a2 * vb20;
+            acc += a3 * vb19;
+            acc += a4 * vb18;
+            acc += a5 * vb17;
+            acc += a6 * vb16;
+            acc += a7 * vb15;
+            acc += a8 * vb14;
+            acc += a9 * vb13;
+            acc += a10 * vb12;
+            acc += a11 * vb11;
+            acc += a12 * vb10;
+            acc += a13 * vb9;
+            acc += a14 * vb8;
+            acc += a15 * vb7;
+            acc += a16 * vb6;
+            acc += a17 * vb5;
+            acc += a18 * vb4;
+            acc += a19 * vb3;
+            acc += a20 * vb2;
+            acc += a21 * vb1;
+            acc += a22 * vb0;
+            r22[e] = acc;
+            acc = 0.0 + a0 * vb23;
+            acc += a1 * vb22;
+            acc += a2 * vb21;
+            acc += a3 * vb20;
+            acc += a4 * vb19;
+            acc += a5 * vb18;
+            acc += a6 * vb17;
+            acc += a7 * vb16;
+            acc += a8 * vb15;
+            acc += a9 * vb14;
+            acc += a10 * vb13;
+            acc += a11 * vb12;
+            acc += a12 * vb11;
+            acc += a13 * vb10;
+            acc += a14 * vb9;
+            acc += a15 * vb8;
+            acc += a16 * vb7;
+            acc += a17 * vb6;
+            acc += a18 * vb5;
+            acc += a19 * vb4;
+            acc += a20 * vb3;
+            acc += a21 * vb2;
+            acc += a22 * vb1;
+            acc += a23 * vb0;
+            r23[e] = acc;
+            acc = 0.0 + a0 * vb24;
+            acc += a1 * vb23;
+            acc += a2 * vb22;
+            acc += a3 * vb21;
+            acc += a4 * vb20;
+            acc += a5 * vb19;
+            acc += a6 * vb18;
+            acc += a7 * vb17;
+            acc += a8 * vb16;
+            acc += a9 * vb15;
+            acc += a10 * vb14;
+            acc += a11 * vb13;
+            acc += a12 * vb12;
+            acc += a13 * vb11;
+            acc += a14 * vb10;
+            acc += a15 * vb9;
+            acc += a16 * vb8;
+            acc += a17 * vb7;
+            acc += a18 * vb6;
+            acc += a19 * vb5;
+            acc += a20 * vb4;
+            acc += a21 * vb3;
+            acc += a22 * vb2;
+            acc += a23 * vb1;
+            acc += a24 * vb0;
+            r24[e] = acc;
+            acc = 0.0 + a0 * vb25;
+            acc += a1 * vb24;
+            acc += a2 * vb23;
+            acc += a3 * vb22;
+            acc += a4 * vb21;
+            acc += a5 * vb20;
+            acc += a6 * vb19;
+            acc += a7 * vb18;
+            acc += a8 * vb17;
+            acc += a9 * vb16;
+            acc += a10 * vb15;
+            acc += a11 * vb14;
+            acc += a12 * vb13;
+            acc += a13 * vb12;
+            acc += a14 * vb11;
+            acc += a15 * vb10;
+            acc += a16 * vb9;
+            acc += a17 * vb8;
+            acc += a18 * vb7;
+            acc += a19 * vb6;
+            acc += a20 * vb5;
+            acc += a21 * vb4;
+            acc += a22 * vb3;
+            acc += a23 * vb2;
+            acc += a24 * vb1;
+            acc += a25 * vb0;
+            r25[e] = acc;
+            acc = 0.0 + a0 * vb26;
+            acc += a1 * vb25;
+            acc += a2 * vb24;
+            acc += a3 * vb23;
+            acc += a4 * vb22;
+            acc += a5 * vb21;
+            acc += a6 * vb20;
+            acc += a7 * vb19;
+            acc += a8 * vb18;
+            acc += a9 * vb17;
+            acc += a10 * vb16;
+            acc += a11 * vb15;
+            acc += a12 * vb14;
+            acc += a13 * vb13;
+            acc += a14 * vb12;
+            acc += a15 * vb11;
+            acc += a16 * vb10;
+            acc += a17 * vb9;
+            acc += a18 * vb8;
+            acc += a19 * vb7;
+            acc += a20 * vb6;
+            acc += a21 * vb5;
+            acc += a22 * vb4;
+            acc += a23 * vb3;
+            acc += a24 * vb2;
+            acc += a25 * vb1;
+            acc += a26 * vb0;
+            r26[e] = acc;
+            acc = 0.0 + a0 * vb27;
+            acc += a1 * vb26;
+            acc += a2 * vb25;
+            acc += a3 * vb24;
+            acc += a4 * vb23;
+            acc += a5 * vb22;
+            acc += a6 * vb21;
+            acc += a7 * vb20;
+            acc += a8 * vb19;
+            acc += a9 * vb18;
+            acc += a10 * vb17;
+            acc += a11 * vb16;
+            acc += a12 * vb15;
+            acc += a13 * vb14;
+            acc += a14 * vb13;
+            acc += a15 * vb12;
+            acc += a16 * vb11;
+            acc += a17 * vb10;
+            acc += a18 * vb9;
+            acc += a19 * vb8;
+            acc += a20 * vb7;
+            acc += a21 * vb6;
+            acc += a22 * vb5;
+            acc += a23 * vb4;
+            acc += a24 * vb3;
+            acc += a25 * vb2;
+            acc += a26 * vb1;
+            acc += a27 * vb0;
+            r27[e] = acc;
+            acc = 0.0 + a0 * vb28;
+            acc += a1 * vb27;
+            acc += a2 * vb26;
+            acc += a3 * vb25;
+            acc += a4 * vb24;
+            acc += a5 * vb23;
+            acc += a6 * vb22;
+            acc += a7 * vb21;
+            acc += a8 * vb20;
+            acc += a9 * vb19;
+            acc += a10 * vb18;
+            acc += a11 * vb17;
+            acc += a12 * vb16;
+            acc += a13 * vb15;
+            acc += a14 * vb14;
+            acc += a15 * vb13;
+            acc += a16 * vb12;
+            acc += a17 * vb11;
+            acc += a18 * vb10;
+            acc += a19 * vb9;
+            acc += a20 * vb8;
+            acc += a21 * vb7;
+            acc += a22 * vb6;
+            acc += a23 * vb5;
+            acc += a24 * vb4;
+            acc += a25 * vb3;
+            acc += a26 * vb2;
+            acc += a27 * vb1;
+            acc += a28 * vb0;
+            r28[e] = acc;
+            acc = 0.0 + a0 * vb29;
+            acc += a1 * vb28;
+            acc += a2 * vb27;
+            acc += a3 * vb26;
+            acc += a4 * vb25;
+            acc += a5 * vb24;
+            acc += a6 * vb23;
+            acc += a7 * vb22;
+            acc += a8 * vb21;
+            acc += a9 * vb20;
+            acc += a10 * vb19;
+            acc += a11 * vb18;
+            acc += a12 * vb17;
+            acc += a13 * vb16;
+            acc += a14 * vb15;
+            acc += a15 * vb14;
+            acc += a16 * vb13;
+            acc += a17 * vb12;
+            acc += a18 * vb11;
+            acc += a19 * vb10;
+            acc += a20 * vb9;
+            acc += a21 * vb8;
+            acc += a22 * vb7;
+            acc += a23 * vb6;
+            acc += a24 * vb5;
+            acc += a25 * vb4;
+            acc += a26 * vb3;
+            acc += a27 * vb2;
+            acc += a28 * vb1;
+            acc += a29 * vb0;
+            r29[e] = acc;
+            acc = 0.0 + a0 * b30[e];
+            acc += a1 * vb29;
+            acc += a2 * vb28;
+            acc += a3 * vb27;
+            acc += a4 * vb26;
+            acc += a5 * vb25;
+            acc += a6 * vb24;
+            acc += a7 * vb23;
+            acc += a8 * vb22;
+            acc += a9 * vb21;
+            acc += a10 * vb20;
+            acc += a11 * vb19;
+            acc += a12 * vb18;
+            acc += a13 * vb17;
+            acc += a14 * vb16;
+            acc += a15 * vb15;
+            acc += a16 * vb14;
+            acc += a17 * vb13;
+            acc += a18 * vb12;
+            acc += a19 * vb11;
+            acc += a20 * vb10;
+            acc += a21 * vb9;
+            acc += a22 * vb8;
+            acc += a23 * vb7;
+            acc += a24 * vb6;
+            acc += a25 * vb5;
+            acc += a26 * vb4;
+            acc += a27 * vb3;
+            acc += a28 * vb2;
+            acc += a29 * vb1;
+            acc += a30 * vb0;
+            r30[e] = acc;
+        }
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -4901,7 +4301,7 @@ static void oarrm1n30_kernel_mul_o(const coeff_t* restrict a, const coeff_t* res
 static void oarrm1n30_kernel_mul_acc_o(const coeff_t* restrict a, const coeff_t* restrict B, int64_t sb,
                                        coeff_t* restrict R, int64_t sr, int64_t n){
 
-    int64_t e;
+    int64_t eb, e;
     const coeff_t a0 = a[0];
     const coeff_t a1 = a[1];
     const coeff_t a2 = a[2];
@@ -4996,1493 +4396,1293 @@ static void oarrm1n30_kernel_mul_acc_o(const coeff_t* restrict a, const coeff_t*
     coeff_t* r29 = R + 29 * sr;
     coeff_t* r30 = R + 30 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] += a0 * b0[e]; }
-
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a0 * b1[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a0 * b2[e]; }
-
-    // Order 0 x order 3 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a0 * b3[e]; }
-
-    // Order 0 x order 4 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a0 * b4[e]; }
-
-    // Order 0 x order 5 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a0 * b5[e]; }
-
-    // Order 0 x order 6 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a0 * b6[e]; }
-
-    // Order 0 x order 7 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a0 * b7[e]; }
-
-    // Order 0 x order 8 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a0 * b8[e]; }
-
-    // Order 0 x order 9 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a0 * b9[e]; }
-
-    // Order 0 x order 10 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a0 * b10[e]; }
-
-    // Order 0 x order 11 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a0 * b11[e]; }
-
-    // Order 0 x order 12 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a0 * b12[e]; }
-
-    // Order 0 x order 13 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a0 * b13[e]; }
-
-    // Order 0 x order 14 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a0 * b14[e]; }
-
-    // Order 0 x order 15 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a0 * b15[e]; }
-
-    // Order 0 x order 16 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a0 * b16[e]; }
-
-    // Order 0 x order 17 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a0 * b17[e]; }
-
-    // Order 0 x order 18 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a0 * b18[e]; }
-
-    // Order 0 x order 19 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a0 * b19[e]; }
-
-    // Order 0 x order 20 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a0 * b20[e]; }
-
-    // Order 0 x order 21 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a0 * b21[e]; }
-
-    // Order 0 x order 22 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a0 * b22[e]; }
-
-    // Order 0 x order 23 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a0 * b23[e]; }
-
-    // Order 0 x order 24 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a0 * b24[e]; }
-
-    // Order 0 x order 25 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a0 * b25[e]; }
-
-    // Order 0 x order 26 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a0 * b26[e]; }
-
-    // Order 0 x order 27 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a0 * b27[e]; }
-
-    // Order 0 x order 28 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a0 * b28[e]; }
-
-    // Order 0 x order 29 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a0 * b29[e]; }
-
-    // Order 0 x order 30 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a0 * b30[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1 * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a1 * b1[e]; }
-
-    // Order 1 x order 2 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a1 * b2[e]; }
-
-    // Order 1 x order 3 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a1 * b3[e]; }
-
-    // Order 1 x order 4 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a1 * b4[e]; }
-
-    // Order 1 x order 5 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a1 * b5[e]; }
-
-    // Order 1 x order 6 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a1 * b6[e]; }
-
-    // Order 1 x order 7 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a1 * b7[e]; }
-
-    // Order 1 x order 8 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a1 * b8[e]; }
-
-    // Order 1 x order 9 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a1 * b9[e]; }
-
-    // Order 1 x order 10 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a1 * b10[e]; }
-
-    // Order 1 x order 11 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a1 * b11[e]; }
-
-    // Order 1 x order 12 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a1 * b12[e]; }
-
-    // Order 1 x order 13 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a1 * b13[e]; }
-
-    // Order 1 x order 14 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a1 * b14[e]; }
-
-    // Order 1 x order 15 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a1 * b15[e]; }
-
-    // Order 1 x order 16 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a1 * b16[e]; }
-
-    // Order 1 x order 17 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a1 * b17[e]; }
-
-    // Order 1 x order 18 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a1 * b18[e]; }
-
-    // Order 1 x order 19 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a1 * b19[e]; }
-
-    // Order 1 x order 20 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a1 * b20[e]; }
-
-    // Order 1 x order 21 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a1 * b21[e]; }
-
-    // Order 1 x order 22 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a1 * b22[e]; }
-
-    // Order 1 x order 23 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a1 * b23[e]; }
-
-    // Order 1 x order 24 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a1 * b24[e]; }
-
-    // Order 1 x order 25 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a1 * b25[e]; }
-
-    // Order 1 x order 26 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a1 * b26[e]; }
-
-    // Order 1 x order 27 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a1 * b27[e]; }
-
-    // Order 1 x order 28 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a1 * b28[e]; }
-
-    // Order 1 x order 29 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a1 * b29[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a2 * b0[e]; }
-
-    // Order 2 x order 1 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a2 * b1[e]; }
-
-    // Order 2 x order 2 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a2 * b2[e]; }
-
-    // Order 2 x order 3 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a2 * b3[e]; }
-
-    // Order 2 x order 4 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a2 * b4[e]; }
-
-    // Order 2 x order 5 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a2 * b5[e]; }
-
-    // Order 2 x order 6 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a2 * b6[e]; }
-
-    // Order 2 x order 7 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a2 * b7[e]; }
-
-    // Order 2 x order 8 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a2 * b8[e]; }
-
-    // Order 2 x order 9 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a2 * b9[e]; }
-
-    // Order 2 x order 10 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a2 * b10[e]; }
-
-    // Order 2 x order 11 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a2 * b11[e]; }
-
-    // Order 2 x order 12 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a2 * b12[e]; }
-
-    // Order 2 x order 13 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a2 * b13[e]; }
-
-    // Order 2 x order 14 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a2 * b14[e]; }
-
-    // Order 2 x order 15 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a2 * b15[e]; }
-
-    // Order 2 x order 16 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a2 * b16[e]; }
-
-    // Order 2 x order 17 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a2 * b17[e]; }
-
-    // Order 2 x order 18 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a2 * b18[e]; }
-
-    // Order 2 x order 19 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a2 * b19[e]; }
-
-    // Order 2 x order 20 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a2 * b20[e]; }
-
-    // Order 2 x order 21 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a2 * b21[e]; }
-
-    // Order 2 x order 22 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a2 * b22[e]; }
-
-    // Order 2 x order 23 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a2 * b23[e]; }
-
-    // Order 2 x order 24 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a2 * b24[e]; }
-
-    // Order 2 x order 25 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a2 * b25[e]; }
-
-    // Order 2 x order 26 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a2 * b26[e]; }
-
-    // Order 2 x order 27 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a2 * b27[e]; }
-
-    // Order 2 x order 28 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a2 * b28[e]; }
-
-    // Order 3 x order 0 -> order 3.
-    for (e = 0; e < n; e++) { r3[e] += a3 * b0[e]; }
-
-    // Order 3 x order 1 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a3 * b1[e]; }
-
-    // Order 3 x order 2 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a3 * b2[e]; }
-
-    // Order 3 x order 3 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a3 * b3[e]; }
-
-    // Order 3 x order 4 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a3 * b4[e]; }
-
-    // Order 3 x order 5 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a3 * b5[e]; }
-
-    // Order 3 x order 6 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a3 * b6[e]; }
-
-    // Order 3 x order 7 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a3 * b7[e]; }
-
-    // Order 3 x order 8 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a3 * b8[e]; }
-
-    // Order 3 x order 9 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a3 * b9[e]; }
-
-    // Order 3 x order 10 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a3 * b10[e]; }
-
-    // Order 3 x order 11 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a3 * b11[e]; }
-
-    // Order 3 x order 12 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a3 * b12[e]; }
-
-    // Order 3 x order 13 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a3 * b13[e]; }
-
-    // Order 3 x order 14 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a3 * b14[e]; }
-
-    // Order 3 x order 15 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a3 * b15[e]; }
-
-    // Order 3 x order 16 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a3 * b16[e]; }
-
-    // Order 3 x order 17 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a3 * b17[e]; }
-
-    // Order 3 x order 18 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a3 * b18[e]; }
-
-    // Order 3 x order 19 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a3 * b19[e]; }
-
-    // Order 3 x order 20 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a3 * b20[e]; }
-
-    // Order 3 x order 21 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a3 * b21[e]; }
-
-    // Order 3 x order 22 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a3 * b22[e]; }
-
-    // Order 3 x order 23 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a3 * b23[e]; }
-
-    // Order 3 x order 24 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a3 * b24[e]; }
-
-    // Order 3 x order 25 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a3 * b25[e]; }
-
-    // Order 3 x order 26 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a3 * b26[e]; }
-
-    // Order 3 x order 27 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a3 * b27[e]; }
-
-    // Order 4 x order 0 -> order 4.
-    for (e = 0; e < n; e++) { r4[e] += a4 * b0[e]; }
-
-    // Order 4 x order 1 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a4 * b1[e]; }
-
-    // Order 4 x order 2 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a4 * b2[e]; }
-
-    // Order 4 x order 3 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a4 * b3[e]; }
-
-    // Order 4 x order 4 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a4 * b4[e]; }
-
-    // Order 4 x order 5 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a4 * b5[e]; }
-
-    // Order 4 x order 6 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a4 * b6[e]; }
-
-    // Order 4 x order 7 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a4 * b7[e]; }
-
-    // Order 4 x order 8 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a4 * b8[e]; }
-
-    // Order 4 x order 9 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a4 * b9[e]; }
-
-    // Order 4 x order 10 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a4 * b10[e]; }
-
-    // Order 4 x order 11 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a4 * b11[e]; }
-
-    // Order 4 x order 12 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a4 * b12[e]; }
-
-    // Order 4 x order 13 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a4 * b13[e]; }
-
-    // Order 4 x order 14 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a4 * b14[e]; }
-
-    // Order 4 x order 15 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a4 * b15[e]; }
-
-    // Order 4 x order 16 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a4 * b16[e]; }
-
-    // Order 4 x order 17 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a4 * b17[e]; }
-
-    // Order 4 x order 18 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a4 * b18[e]; }
-
-    // Order 4 x order 19 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a4 * b19[e]; }
-
-    // Order 4 x order 20 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a4 * b20[e]; }
-
-    // Order 4 x order 21 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a4 * b21[e]; }
-
-    // Order 4 x order 22 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a4 * b22[e]; }
-
-    // Order 4 x order 23 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a4 * b23[e]; }
-
-    // Order 4 x order 24 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a4 * b24[e]; }
-
-    // Order 4 x order 25 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a4 * b25[e]; }
-
-    // Order 4 x order 26 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a4 * b26[e]; }
-
-    // Order 5 x order 0 -> order 5.
-    for (e = 0; e < n; e++) { r5[e] += a5 * b0[e]; }
-
-    // Order 5 x order 1 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a5 * b1[e]; }
-
-    // Order 5 x order 2 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a5 * b2[e]; }
-
-    // Order 5 x order 3 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a5 * b3[e]; }
-
-    // Order 5 x order 4 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a5 * b4[e]; }
-
-    // Order 5 x order 5 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a5 * b5[e]; }
-
-    // Order 5 x order 6 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a5 * b6[e]; }
-
-    // Order 5 x order 7 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a5 * b7[e]; }
-
-    // Order 5 x order 8 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a5 * b8[e]; }
-
-    // Order 5 x order 9 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a5 * b9[e]; }
-
-    // Order 5 x order 10 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a5 * b10[e]; }
-
-    // Order 5 x order 11 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a5 * b11[e]; }
-
-    // Order 5 x order 12 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a5 * b12[e]; }
-
-    // Order 5 x order 13 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a5 * b13[e]; }
-
-    // Order 5 x order 14 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a5 * b14[e]; }
-
-    // Order 5 x order 15 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a5 * b15[e]; }
-
-    // Order 5 x order 16 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a5 * b16[e]; }
-
-    // Order 5 x order 17 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a5 * b17[e]; }
-
-    // Order 5 x order 18 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a5 * b18[e]; }
-
-    // Order 5 x order 19 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a5 * b19[e]; }
-
-    // Order 5 x order 20 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a5 * b20[e]; }
-
-    // Order 5 x order 21 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a5 * b21[e]; }
-
-    // Order 5 x order 22 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a5 * b22[e]; }
-
-    // Order 5 x order 23 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a5 * b23[e]; }
-
-    // Order 5 x order 24 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a5 * b24[e]; }
-
-    // Order 5 x order 25 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a5 * b25[e]; }
-
-    // Order 6 x order 0 -> order 6.
-    for (e = 0; e < n; e++) { r6[e] += a6 * b0[e]; }
-
-    // Order 6 x order 1 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a6 * b1[e]; }
-
-    // Order 6 x order 2 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a6 * b2[e]; }
-
-    // Order 6 x order 3 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a6 * b3[e]; }
-
-    // Order 6 x order 4 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a6 * b4[e]; }
-
-    // Order 6 x order 5 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a6 * b5[e]; }
-
-    // Order 6 x order 6 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a6 * b6[e]; }
-
-    // Order 6 x order 7 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a6 * b7[e]; }
-
-    // Order 6 x order 8 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a6 * b8[e]; }
-
-    // Order 6 x order 9 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a6 * b9[e]; }
-
-    // Order 6 x order 10 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a6 * b10[e]; }
-
-    // Order 6 x order 11 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a6 * b11[e]; }
-
-    // Order 6 x order 12 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a6 * b12[e]; }
-
-    // Order 6 x order 13 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a6 * b13[e]; }
-
-    // Order 6 x order 14 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a6 * b14[e]; }
-
-    // Order 6 x order 15 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a6 * b15[e]; }
-
-    // Order 6 x order 16 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a6 * b16[e]; }
-
-    // Order 6 x order 17 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a6 * b17[e]; }
-
-    // Order 6 x order 18 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a6 * b18[e]; }
-
-    // Order 6 x order 19 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a6 * b19[e]; }
-
-    // Order 6 x order 20 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a6 * b20[e]; }
-
-    // Order 6 x order 21 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a6 * b21[e]; }
-
-    // Order 6 x order 22 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a6 * b22[e]; }
-
-    // Order 6 x order 23 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a6 * b23[e]; }
-
-    // Order 6 x order 24 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a6 * b24[e]; }
-
-    // Order 7 x order 0 -> order 7.
-    for (e = 0; e < n; e++) { r7[e] += a7 * b0[e]; }
-
-    // Order 7 x order 1 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a7 * b1[e]; }
-
-    // Order 7 x order 2 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a7 * b2[e]; }
-
-    // Order 7 x order 3 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a7 * b3[e]; }
-
-    // Order 7 x order 4 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a7 * b4[e]; }
-
-    // Order 7 x order 5 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a7 * b5[e]; }
-
-    // Order 7 x order 6 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a7 * b6[e]; }
-
-    // Order 7 x order 7 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a7 * b7[e]; }
-
-    // Order 7 x order 8 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a7 * b8[e]; }
-
-    // Order 7 x order 9 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a7 * b9[e]; }
-
-    // Order 7 x order 10 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a7 * b10[e]; }
-
-    // Order 7 x order 11 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a7 * b11[e]; }
-
-    // Order 7 x order 12 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a7 * b12[e]; }
-
-    // Order 7 x order 13 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a7 * b13[e]; }
-
-    // Order 7 x order 14 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a7 * b14[e]; }
-
-    // Order 7 x order 15 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a7 * b15[e]; }
-
-    // Order 7 x order 16 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a7 * b16[e]; }
-
-    // Order 7 x order 17 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a7 * b17[e]; }
-
-    // Order 7 x order 18 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a7 * b18[e]; }
-
-    // Order 7 x order 19 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a7 * b19[e]; }
-
-    // Order 7 x order 20 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a7 * b20[e]; }
-
-    // Order 7 x order 21 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a7 * b21[e]; }
-
-    // Order 7 x order 22 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a7 * b22[e]; }
-
-    // Order 7 x order 23 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a7 * b23[e]; }
-
-    // Order 8 x order 0 -> order 8.
-    for (e = 0; e < n; e++) { r8[e] += a8 * b0[e]; }
-
-    // Order 8 x order 1 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a8 * b1[e]; }
-
-    // Order 8 x order 2 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a8 * b2[e]; }
-
-    // Order 8 x order 3 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a8 * b3[e]; }
-
-    // Order 8 x order 4 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a8 * b4[e]; }
-
-    // Order 8 x order 5 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a8 * b5[e]; }
-
-    // Order 8 x order 6 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a8 * b6[e]; }
-
-    // Order 8 x order 7 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a8 * b7[e]; }
-
-    // Order 8 x order 8 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a8 * b8[e]; }
-
-    // Order 8 x order 9 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a8 * b9[e]; }
-
-    // Order 8 x order 10 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a8 * b10[e]; }
-
-    // Order 8 x order 11 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a8 * b11[e]; }
-
-    // Order 8 x order 12 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a8 * b12[e]; }
-
-    // Order 8 x order 13 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a8 * b13[e]; }
-
-    // Order 8 x order 14 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a8 * b14[e]; }
-
-    // Order 8 x order 15 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a8 * b15[e]; }
-
-    // Order 8 x order 16 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a8 * b16[e]; }
-
-    // Order 8 x order 17 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a8 * b17[e]; }
-
-    // Order 8 x order 18 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a8 * b18[e]; }
-
-    // Order 8 x order 19 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a8 * b19[e]; }
-
-    // Order 8 x order 20 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a8 * b20[e]; }
-
-    // Order 8 x order 21 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a8 * b21[e]; }
-
-    // Order 8 x order 22 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a8 * b22[e]; }
-
-    // Order 9 x order 0 -> order 9.
-    for (e = 0; e < n; e++) { r9[e] += a9 * b0[e]; }
-
-    // Order 9 x order 1 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a9 * b1[e]; }
-
-    // Order 9 x order 2 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a9 * b2[e]; }
-
-    // Order 9 x order 3 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a9 * b3[e]; }
-
-    // Order 9 x order 4 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a9 * b4[e]; }
-
-    // Order 9 x order 5 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a9 * b5[e]; }
-
-    // Order 9 x order 6 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a9 * b6[e]; }
-
-    // Order 9 x order 7 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a9 * b7[e]; }
-
-    // Order 9 x order 8 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a9 * b8[e]; }
-
-    // Order 9 x order 9 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a9 * b9[e]; }
-
-    // Order 9 x order 10 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a9 * b10[e]; }
-
-    // Order 9 x order 11 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a9 * b11[e]; }
-
-    // Order 9 x order 12 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a9 * b12[e]; }
-
-    // Order 9 x order 13 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a9 * b13[e]; }
-
-    // Order 9 x order 14 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a9 * b14[e]; }
-
-    // Order 9 x order 15 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a9 * b15[e]; }
-
-    // Order 9 x order 16 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a9 * b16[e]; }
-
-    // Order 9 x order 17 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a9 * b17[e]; }
-
-    // Order 9 x order 18 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a9 * b18[e]; }
-
-    // Order 9 x order 19 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a9 * b19[e]; }
-
-    // Order 9 x order 20 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a9 * b20[e]; }
-
-    // Order 9 x order 21 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a9 * b21[e]; }
-
-    // Order 10 x order 0 -> order 10.
-    for (e = 0; e < n; e++) { r10[e] += a10 * b0[e]; }
-
-    // Order 10 x order 1 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a10 * b1[e]; }
-
-    // Order 10 x order 2 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a10 * b2[e]; }
-
-    // Order 10 x order 3 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a10 * b3[e]; }
-
-    // Order 10 x order 4 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a10 * b4[e]; }
-
-    // Order 10 x order 5 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a10 * b5[e]; }
-
-    // Order 10 x order 6 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a10 * b6[e]; }
-
-    // Order 10 x order 7 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a10 * b7[e]; }
-
-    // Order 10 x order 8 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a10 * b8[e]; }
-
-    // Order 10 x order 9 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a10 * b9[e]; }
-
-    // Order 10 x order 10 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a10 * b10[e]; }
-
-    // Order 10 x order 11 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a10 * b11[e]; }
-
-    // Order 10 x order 12 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a10 * b12[e]; }
-
-    // Order 10 x order 13 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a10 * b13[e]; }
-
-    // Order 10 x order 14 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a10 * b14[e]; }
-
-    // Order 10 x order 15 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a10 * b15[e]; }
-
-    // Order 10 x order 16 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a10 * b16[e]; }
-
-    // Order 10 x order 17 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a10 * b17[e]; }
-
-    // Order 10 x order 18 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a10 * b18[e]; }
-
-    // Order 10 x order 19 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a10 * b19[e]; }
-
-    // Order 10 x order 20 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a10 * b20[e]; }
-
-    // Order 11 x order 0 -> order 11.
-    for (e = 0; e < n; e++) { r11[e] += a11 * b0[e]; }
-
-    // Order 11 x order 1 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a11 * b1[e]; }
-
-    // Order 11 x order 2 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a11 * b2[e]; }
-
-    // Order 11 x order 3 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a11 * b3[e]; }
-
-    // Order 11 x order 4 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a11 * b4[e]; }
-
-    // Order 11 x order 5 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a11 * b5[e]; }
-
-    // Order 11 x order 6 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a11 * b6[e]; }
-
-    // Order 11 x order 7 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a11 * b7[e]; }
-
-    // Order 11 x order 8 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a11 * b8[e]; }
-
-    // Order 11 x order 9 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a11 * b9[e]; }
-
-    // Order 11 x order 10 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a11 * b10[e]; }
-
-    // Order 11 x order 11 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a11 * b11[e]; }
-
-    // Order 11 x order 12 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a11 * b12[e]; }
-
-    // Order 11 x order 13 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a11 * b13[e]; }
-
-    // Order 11 x order 14 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a11 * b14[e]; }
-
-    // Order 11 x order 15 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a11 * b15[e]; }
-
-    // Order 11 x order 16 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a11 * b16[e]; }
-
-    // Order 11 x order 17 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a11 * b17[e]; }
-
-    // Order 11 x order 18 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a11 * b18[e]; }
-
-    // Order 11 x order 19 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a11 * b19[e]; }
-
-    // Order 12 x order 0 -> order 12.
-    for (e = 0; e < n; e++) { r12[e] += a12 * b0[e]; }
-
-    // Order 12 x order 1 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a12 * b1[e]; }
-
-    // Order 12 x order 2 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a12 * b2[e]; }
-
-    // Order 12 x order 3 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a12 * b3[e]; }
-
-    // Order 12 x order 4 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a12 * b4[e]; }
-
-    // Order 12 x order 5 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a12 * b5[e]; }
-
-    // Order 12 x order 6 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a12 * b6[e]; }
-
-    // Order 12 x order 7 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a12 * b7[e]; }
-
-    // Order 12 x order 8 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a12 * b8[e]; }
-
-    // Order 12 x order 9 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a12 * b9[e]; }
-
-    // Order 12 x order 10 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a12 * b10[e]; }
-
-    // Order 12 x order 11 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a12 * b11[e]; }
-
-    // Order 12 x order 12 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a12 * b12[e]; }
-
-    // Order 12 x order 13 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a12 * b13[e]; }
-
-    // Order 12 x order 14 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a12 * b14[e]; }
-
-    // Order 12 x order 15 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a12 * b15[e]; }
-
-    // Order 12 x order 16 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a12 * b16[e]; }
-
-    // Order 12 x order 17 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a12 * b17[e]; }
-
-    // Order 12 x order 18 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a12 * b18[e]; }
-
-    // Order 13 x order 0 -> order 13.
-    for (e = 0; e < n; e++) { r13[e] += a13 * b0[e]; }
-
-    // Order 13 x order 1 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a13 * b1[e]; }
-
-    // Order 13 x order 2 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a13 * b2[e]; }
-
-    // Order 13 x order 3 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a13 * b3[e]; }
-
-    // Order 13 x order 4 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a13 * b4[e]; }
-
-    // Order 13 x order 5 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a13 * b5[e]; }
-
-    // Order 13 x order 6 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a13 * b6[e]; }
-
-    // Order 13 x order 7 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a13 * b7[e]; }
-
-    // Order 13 x order 8 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a13 * b8[e]; }
-
-    // Order 13 x order 9 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a13 * b9[e]; }
-
-    // Order 13 x order 10 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a13 * b10[e]; }
-
-    // Order 13 x order 11 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a13 * b11[e]; }
-
-    // Order 13 x order 12 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a13 * b12[e]; }
-
-    // Order 13 x order 13 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a13 * b13[e]; }
-
-    // Order 13 x order 14 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a13 * b14[e]; }
-
-    // Order 13 x order 15 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a13 * b15[e]; }
-
-    // Order 13 x order 16 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a13 * b16[e]; }
-
-    // Order 13 x order 17 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a13 * b17[e]; }
-
-    // Order 14 x order 0 -> order 14.
-    for (e = 0; e < n; e++) { r14[e] += a14 * b0[e]; }
-
-    // Order 14 x order 1 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a14 * b1[e]; }
-
-    // Order 14 x order 2 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a14 * b2[e]; }
-
-    // Order 14 x order 3 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a14 * b3[e]; }
-
-    // Order 14 x order 4 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a14 * b4[e]; }
-
-    // Order 14 x order 5 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a14 * b5[e]; }
-
-    // Order 14 x order 6 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a14 * b6[e]; }
-
-    // Order 14 x order 7 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a14 * b7[e]; }
-
-    // Order 14 x order 8 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a14 * b8[e]; }
-
-    // Order 14 x order 9 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a14 * b9[e]; }
-
-    // Order 14 x order 10 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a14 * b10[e]; }
-
-    // Order 14 x order 11 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a14 * b11[e]; }
-
-    // Order 14 x order 12 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a14 * b12[e]; }
-
-    // Order 14 x order 13 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a14 * b13[e]; }
-
-    // Order 14 x order 14 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a14 * b14[e]; }
-
-    // Order 14 x order 15 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a14 * b15[e]; }
-
-    // Order 14 x order 16 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a14 * b16[e]; }
-
-    // Order 15 x order 0 -> order 15.
-    for (e = 0; e < n; e++) { r15[e] += a15 * b0[e]; }
-
-    // Order 15 x order 1 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a15 * b1[e]; }
-
-    // Order 15 x order 2 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a15 * b2[e]; }
-
-    // Order 15 x order 3 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a15 * b3[e]; }
-
-    // Order 15 x order 4 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a15 * b4[e]; }
-
-    // Order 15 x order 5 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a15 * b5[e]; }
-
-    // Order 15 x order 6 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a15 * b6[e]; }
-
-    // Order 15 x order 7 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a15 * b7[e]; }
-
-    // Order 15 x order 8 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a15 * b8[e]; }
-
-    // Order 15 x order 9 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a15 * b9[e]; }
-
-    // Order 15 x order 10 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a15 * b10[e]; }
-
-    // Order 15 x order 11 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a15 * b11[e]; }
-
-    // Order 15 x order 12 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a15 * b12[e]; }
-
-    // Order 15 x order 13 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a15 * b13[e]; }
-
-    // Order 15 x order 14 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a15 * b14[e]; }
-
-    // Order 15 x order 15 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a15 * b15[e]; }
-
-    // Order 16 x order 0 -> order 16.
-    for (e = 0; e < n; e++) { r16[e] += a16 * b0[e]; }
-
-    // Order 16 x order 1 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a16 * b1[e]; }
-
-    // Order 16 x order 2 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a16 * b2[e]; }
-
-    // Order 16 x order 3 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a16 * b3[e]; }
-
-    // Order 16 x order 4 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a16 * b4[e]; }
-
-    // Order 16 x order 5 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a16 * b5[e]; }
-
-    // Order 16 x order 6 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a16 * b6[e]; }
-
-    // Order 16 x order 7 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a16 * b7[e]; }
-
-    // Order 16 x order 8 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a16 * b8[e]; }
-
-    // Order 16 x order 9 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a16 * b9[e]; }
-
-    // Order 16 x order 10 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a16 * b10[e]; }
-
-    // Order 16 x order 11 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a16 * b11[e]; }
-
-    // Order 16 x order 12 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a16 * b12[e]; }
-
-    // Order 16 x order 13 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a16 * b13[e]; }
-
-    // Order 16 x order 14 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a16 * b14[e]; }
-
-    // Order 17 x order 0 -> order 17.
-    for (e = 0; e < n; e++) { r17[e] += a17 * b0[e]; }
-
-    // Order 17 x order 1 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a17 * b1[e]; }
-
-    // Order 17 x order 2 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a17 * b2[e]; }
-
-    // Order 17 x order 3 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a17 * b3[e]; }
-
-    // Order 17 x order 4 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a17 * b4[e]; }
-
-    // Order 17 x order 5 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a17 * b5[e]; }
-
-    // Order 17 x order 6 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a17 * b6[e]; }
-
-    // Order 17 x order 7 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a17 * b7[e]; }
-
-    // Order 17 x order 8 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a17 * b8[e]; }
-
-    // Order 17 x order 9 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a17 * b9[e]; }
-
-    // Order 17 x order 10 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a17 * b10[e]; }
-
-    // Order 17 x order 11 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a17 * b11[e]; }
-
-    // Order 17 x order 12 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a17 * b12[e]; }
-
-    // Order 17 x order 13 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a17 * b13[e]; }
-
-    // Order 18 x order 0 -> order 18.
-    for (e = 0; e < n; e++) { r18[e] += a18 * b0[e]; }
-
-    // Order 18 x order 1 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a18 * b1[e]; }
-
-    // Order 18 x order 2 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a18 * b2[e]; }
-
-    // Order 18 x order 3 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a18 * b3[e]; }
-
-    // Order 18 x order 4 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a18 * b4[e]; }
-
-    // Order 18 x order 5 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a18 * b5[e]; }
-
-    // Order 18 x order 6 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a18 * b6[e]; }
-
-    // Order 18 x order 7 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a18 * b7[e]; }
-
-    // Order 18 x order 8 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a18 * b8[e]; }
-
-    // Order 18 x order 9 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a18 * b9[e]; }
-
-    // Order 18 x order 10 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a18 * b10[e]; }
-
-    // Order 18 x order 11 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a18 * b11[e]; }
-
-    // Order 18 x order 12 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a18 * b12[e]; }
-
-    // Order 19 x order 0 -> order 19.
-    for (e = 0; e < n; e++) { r19[e] += a19 * b0[e]; }
-
-    // Order 19 x order 1 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a19 * b1[e]; }
-
-    // Order 19 x order 2 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a19 * b2[e]; }
-
-    // Order 19 x order 3 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a19 * b3[e]; }
-
-    // Order 19 x order 4 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a19 * b4[e]; }
-
-    // Order 19 x order 5 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a19 * b5[e]; }
-
-    // Order 19 x order 6 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a19 * b6[e]; }
-
-    // Order 19 x order 7 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a19 * b7[e]; }
-
-    // Order 19 x order 8 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a19 * b8[e]; }
-
-    // Order 19 x order 9 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a19 * b9[e]; }
-
-    // Order 19 x order 10 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a19 * b10[e]; }
-
-    // Order 19 x order 11 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a19 * b11[e]; }
-
-    // Order 20 x order 0 -> order 20.
-    for (e = 0; e < n; e++) { r20[e] += a20 * b0[e]; }
-
-    // Order 20 x order 1 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a20 * b1[e]; }
-
-    // Order 20 x order 2 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a20 * b2[e]; }
-
-    // Order 20 x order 3 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a20 * b3[e]; }
-
-    // Order 20 x order 4 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a20 * b4[e]; }
-
-    // Order 20 x order 5 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a20 * b5[e]; }
-
-    // Order 20 x order 6 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a20 * b6[e]; }
-
-    // Order 20 x order 7 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a20 * b7[e]; }
-
-    // Order 20 x order 8 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a20 * b8[e]; }
-
-    // Order 20 x order 9 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a20 * b9[e]; }
-
-    // Order 20 x order 10 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a20 * b10[e]; }
-
-    // Order 21 x order 0 -> order 21.
-    for (e = 0; e < n; e++) { r21[e] += a21 * b0[e]; }
-
-    // Order 21 x order 1 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a21 * b1[e]; }
-
-    // Order 21 x order 2 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a21 * b2[e]; }
-
-    // Order 21 x order 3 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a21 * b3[e]; }
-
-    // Order 21 x order 4 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a21 * b4[e]; }
-
-    // Order 21 x order 5 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a21 * b5[e]; }
-
-    // Order 21 x order 6 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a21 * b6[e]; }
-
-    // Order 21 x order 7 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a21 * b7[e]; }
-
-    // Order 21 x order 8 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a21 * b8[e]; }
-
-    // Order 21 x order 9 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a21 * b9[e]; }
-
-    // Order 22 x order 0 -> order 22.
-    for (e = 0; e < n; e++) { r22[e] += a22 * b0[e]; }
-
-    // Order 22 x order 1 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a22 * b1[e]; }
-
-    // Order 22 x order 2 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a22 * b2[e]; }
-
-    // Order 22 x order 3 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a22 * b3[e]; }
-
-    // Order 22 x order 4 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a22 * b4[e]; }
-
-    // Order 22 x order 5 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a22 * b5[e]; }
-
-    // Order 22 x order 6 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a22 * b6[e]; }
-
-    // Order 22 x order 7 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a22 * b7[e]; }
-
-    // Order 22 x order 8 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a22 * b8[e]; }
-
-    // Order 23 x order 0 -> order 23.
-    for (e = 0; e < n; e++) { r23[e] += a23 * b0[e]; }
-
-    // Order 23 x order 1 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a23 * b1[e]; }
-
-    // Order 23 x order 2 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a23 * b2[e]; }
-
-    // Order 23 x order 3 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a23 * b3[e]; }
-
-    // Order 23 x order 4 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a23 * b4[e]; }
-
-    // Order 23 x order 5 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a23 * b5[e]; }
-
-    // Order 23 x order 6 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a23 * b6[e]; }
-
-    // Order 23 x order 7 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a23 * b7[e]; }
-
-    // Order 24 x order 0 -> order 24.
-    for (e = 0; e < n; e++) { r24[e] += a24 * b0[e]; }
-
-    // Order 24 x order 1 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a24 * b1[e]; }
-
-    // Order 24 x order 2 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a24 * b2[e]; }
-
-    // Order 24 x order 3 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a24 * b3[e]; }
-
-    // Order 24 x order 4 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a24 * b4[e]; }
-
-    // Order 24 x order 5 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a24 * b5[e]; }
-
-    // Order 24 x order 6 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a24 * b6[e]; }
-
-    // Order 25 x order 0 -> order 25.
-    for (e = 0; e < n; e++) { r25[e] += a25 * b0[e]; }
-
-    // Order 25 x order 1 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a25 * b1[e]; }
-
-    // Order 25 x order 2 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a25 * b2[e]; }
-
-    // Order 25 x order 3 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a25 * b3[e]; }
-
-    // Order 25 x order 4 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a25 * b4[e]; }
-
-    // Order 25 x order 5 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a25 * b5[e]; }
-
-    // Order 26 x order 0 -> order 26.
-    for (e = 0; e < n; e++) { r26[e] += a26 * b0[e]; }
-
-    // Order 26 x order 1 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a26 * b1[e]; }
-
-    // Order 26 x order 2 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a26 * b2[e]; }
-
-    // Order 26 x order 3 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a26 * b3[e]; }
-
-    // Order 26 x order 4 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a26 * b4[e]; }
-
-    // Order 27 x order 0 -> order 27.
-    for (e = 0; e < n; e++) { r27[e] += a27 * b0[e]; }
-
-    // Order 27 x order 1 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a27 * b1[e]; }
-
-    // Order 27 x order 2 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a27 * b2[e]; }
-
-    // Order 27 x order 3 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a27 * b3[e]; }
-
-    // Order 28 x order 0 -> order 28.
-    for (e = 0; e < n; e++) { r28[e] += a28 * b0[e]; }
-
-    // Order 28 x order 1 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a28 * b1[e]; }
-
-    // Order 28 x order 2 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a28 * b2[e]; }
-
-    // Order 29 x order 0 -> order 29.
-    for (e = 0; e < n; e++) { r29[e] += a29 * b0[e]; }
-
-    // Order 29 x order 1 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a29 * b1[e]; }
-
-    // Order 30 x order 0 -> order 30.
-    for (e = 0; e < n; e++) { r30[e] += a30 * b0[e]; }
+    if (n <= 0) { return; }
+
+    // Avoid L1D set-associativity conflicts on large power-of-2 block strides.
+    if (n >= 512 && (((sb & 511) == 0) || ((sr & 511) == 0))) {
+        for (eb = 0; eb < n; eb += 128) {
+            int64_t end = (n - eb < 128) ? n : eb + 128;
+            for (e = eb; e < end; e++) {
+                r0[e] += a0 * b0[e];
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r1[e];
+                acc += a0 * b1[e];
+                acc += a1 * b0[e];
+                r1[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r2[e];
+                acc += a0 * b2[e];
+                acc += a1 * b1[e];
+                acc += a2 * b0[e];
+                r2[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r3[e];
+                acc += a0 * b3[e];
+                acc += a1 * b2[e];
+                acc += a2 * b1[e];
+                acc += a3 * b0[e];
+                r3[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r4[e];
+                acc += a0 * b4[e];
+                acc += a1 * b3[e];
+                acc += a2 * b2[e];
+                acc += a3 * b1[e];
+                acc += a4 * b0[e];
+                r4[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r5[e];
+                acc += a0 * b5[e];
+                acc += a1 * b4[e];
+                acc += a2 * b3[e];
+                acc += a3 * b2[e];
+                acc += a4 * b1[e];
+                acc += a5 * b0[e];
+                r5[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r6[e];
+                acc += a0 * b6[e];
+                acc += a1 * b5[e];
+                acc += a2 * b4[e];
+                acc += a3 * b3[e];
+                acc += a4 * b2[e];
+                acc += a5 * b1[e];
+                acc += a6 * b0[e];
+                r6[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r7[e];
+                acc += a0 * b7[e];
+                acc += a1 * b6[e];
+                acc += a2 * b5[e];
+                acc += a3 * b4[e];
+                acc += a4 * b3[e];
+                acc += a5 * b2[e];
+                acc += a6 * b1[e];
+                acc += a7 * b0[e];
+                r7[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r8[e];
+                acc += a0 * b8[e];
+                acc += a1 * b7[e];
+                acc += a2 * b6[e];
+                acc += a3 * b5[e];
+                acc += a4 * b4[e];
+                acc += a5 * b3[e];
+                acc += a6 * b2[e];
+                acc += a7 * b1[e];
+                acc += a8 * b0[e];
+                r8[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r9[e];
+                acc += a0 * b9[e];
+                acc += a1 * b8[e];
+                acc += a2 * b7[e];
+                acc += a3 * b6[e];
+                acc += a4 * b5[e];
+                acc += a5 * b4[e];
+                acc += a6 * b3[e];
+                acc += a7 * b2[e];
+                acc += a8 * b1[e];
+                acc += a9 * b0[e];
+                r9[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r10[e];
+                acc += a0 * b10[e];
+                acc += a1 * b9[e];
+                acc += a2 * b8[e];
+                acc += a3 * b7[e];
+                acc += a4 * b6[e];
+                acc += a5 * b5[e];
+                acc += a6 * b4[e];
+                acc += a7 * b3[e];
+                acc += a8 * b2[e];
+                acc += a9 * b1[e];
+                acc += a10 * b0[e];
+                r10[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r11[e];
+                acc += a0 * b11[e];
+                acc += a1 * b10[e];
+                acc += a2 * b9[e];
+                acc += a3 * b8[e];
+                acc += a4 * b7[e];
+                acc += a5 * b6[e];
+                acc += a6 * b5[e];
+                acc += a7 * b4[e];
+                acc += a8 * b3[e];
+                acc += a9 * b2[e];
+                acc += a10 * b1[e];
+                acc += a11 * b0[e];
+                r11[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r12[e];
+                acc += a0 * b12[e];
+                acc += a1 * b11[e];
+                acc += a2 * b10[e];
+                acc += a3 * b9[e];
+                acc += a4 * b8[e];
+                acc += a5 * b7[e];
+                acc += a6 * b6[e];
+                acc += a7 * b5[e];
+                acc += a8 * b4[e];
+                acc += a9 * b3[e];
+                acc += a10 * b2[e];
+                acc += a11 * b1[e];
+                acc += a12 * b0[e];
+                r12[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r13[e];
+                acc += a0 * b13[e];
+                acc += a1 * b12[e];
+                acc += a2 * b11[e];
+                acc += a3 * b10[e];
+                acc += a4 * b9[e];
+                acc += a5 * b8[e];
+                acc += a6 * b7[e];
+                acc += a7 * b6[e];
+                acc += a8 * b5[e];
+                acc += a9 * b4[e];
+                acc += a10 * b3[e];
+                acc += a11 * b2[e];
+                acc += a12 * b1[e];
+                acc += a13 * b0[e];
+                r13[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r14[e];
+                acc += a0 * b14[e];
+                acc += a1 * b13[e];
+                acc += a2 * b12[e];
+                acc += a3 * b11[e];
+                acc += a4 * b10[e];
+                acc += a5 * b9[e];
+                acc += a6 * b8[e];
+                acc += a7 * b7[e];
+                acc += a8 * b6[e];
+                acc += a9 * b5[e];
+                acc += a10 * b4[e];
+                acc += a11 * b3[e];
+                acc += a12 * b2[e];
+                acc += a13 * b1[e];
+                acc += a14 * b0[e];
+                r14[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r15[e];
+                acc += a0 * b15[e];
+                acc += a1 * b14[e];
+                acc += a2 * b13[e];
+                acc += a3 * b12[e];
+                acc += a4 * b11[e];
+                acc += a5 * b10[e];
+                acc += a6 * b9[e];
+                acc += a7 * b8[e];
+                acc += a8 * b7[e];
+                acc += a9 * b6[e];
+                acc += a10 * b5[e];
+                acc += a11 * b4[e];
+                acc += a12 * b3[e];
+                acc += a13 * b2[e];
+                acc += a14 * b1[e];
+                acc += a15 * b0[e];
+                r15[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r16[e];
+                acc += a0 * b16[e];
+                acc += a1 * b15[e];
+                acc += a2 * b14[e];
+                acc += a3 * b13[e];
+                acc += a4 * b12[e];
+                acc += a5 * b11[e];
+                acc += a6 * b10[e];
+                acc += a7 * b9[e];
+                acc += a8 * b8[e];
+                acc += a9 * b7[e];
+                acc += a10 * b6[e];
+                acc += a11 * b5[e];
+                acc += a12 * b4[e];
+                acc += a13 * b3[e];
+                acc += a14 * b2[e];
+                acc += a15 * b1[e];
+                acc += a16 * b0[e];
+                r16[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r17[e];
+                acc += a0 * b17[e];
+                acc += a1 * b16[e];
+                acc += a2 * b15[e];
+                acc += a3 * b14[e];
+                acc += a4 * b13[e];
+                acc += a5 * b12[e];
+                acc += a6 * b11[e];
+                acc += a7 * b10[e];
+                acc += a8 * b9[e];
+                acc += a9 * b8[e];
+                acc += a10 * b7[e];
+                acc += a11 * b6[e];
+                acc += a12 * b5[e];
+                acc += a13 * b4[e];
+                acc += a14 * b3[e];
+                acc += a15 * b2[e];
+                acc += a16 * b1[e];
+                acc += a17 * b0[e];
+                r17[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r18[e];
+                acc += a0 * b18[e];
+                acc += a1 * b17[e];
+                acc += a2 * b16[e];
+                acc += a3 * b15[e];
+                acc += a4 * b14[e];
+                acc += a5 * b13[e];
+                acc += a6 * b12[e];
+                acc += a7 * b11[e];
+                acc += a8 * b10[e];
+                acc += a9 * b9[e];
+                acc += a10 * b8[e];
+                acc += a11 * b7[e];
+                acc += a12 * b6[e];
+                acc += a13 * b5[e];
+                acc += a14 * b4[e];
+                acc += a15 * b3[e];
+                acc += a16 * b2[e];
+                acc += a17 * b1[e];
+                acc += a18 * b0[e];
+                r18[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r19[e];
+                acc += a0 * b19[e];
+                acc += a1 * b18[e];
+                acc += a2 * b17[e];
+                acc += a3 * b16[e];
+                acc += a4 * b15[e];
+                acc += a5 * b14[e];
+                acc += a6 * b13[e];
+                acc += a7 * b12[e];
+                acc += a8 * b11[e];
+                acc += a9 * b10[e];
+                acc += a10 * b9[e];
+                acc += a11 * b8[e];
+                acc += a12 * b7[e];
+                acc += a13 * b6[e];
+                acc += a14 * b5[e];
+                acc += a15 * b4[e];
+                acc += a16 * b3[e];
+                acc += a17 * b2[e];
+                acc += a18 * b1[e];
+                acc += a19 * b0[e];
+                r19[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r20[e];
+                acc += a0 * b20[e];
+                acc += a1 * b19[e];
+                acc += a2 * b18[e];
+                acc += a3 * b17[e];
+                acc += a4 * b16[e];
+                acc += a5 * b15[e];
+                acc += a6 * b14[e];
+                acc += a7 * b13[e];
+                acc += a8 * b12[e];
+                acc += a9 * b11[e];
+                acc += a10 * b10[e];
+                acc += a11 * b9[e];
+                acc += a12 * b8[e];
+                acc += a13 * b7[e];
+                acc += a14 * b6[e];
+                acc += a15 * b5[e];
+                acc += a16 * b4[e];
+                acc += a17 * b3[e];
+                acc += a18 * b2[e];
+                acc += a19 * b1[e];
+                acc += a20 * b0[e];
+                r20[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r21[e];
+                acc += a0 * b21[e];
+                acc += a1 * b20[e];
+                acc += a2 * b19[e];
+                acc += a3 * b18[e];
+                acc += a4 * b17[e];
+                acc += a5 * b16[e];
+                acc += a6 * b15[e];
+                acc += a7 * b14[e];
+                acc += a8 * b13[e];
+                acc += a9 * b12[e];
+                acc += a10 * b11[e];
+                acc += a11 * b10[e];
+                acc += a12 * b9[e];
+                acc += a13 * b8[e];
+                acc += a14 * b7[e];
+                acc += a15 * b6[e];
+                acc += a16 * b5[e];
+                acc += a17 * b4[e];
+                acc += a18 * b3[e];
+                acc += a19 * b2[e];
+                acc += a20 * b1[e];
+                acc += a21 * b0[e];
+                r21[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r22[e];
+                acc += a0 * b22[e];
+                acc += a1 * b21[e];
+                acc += a2 * b20[e];
+                acc += a3 * b19[e];
+                acc += a4 * b18[e];
+                acc += a5 * b17[e];
+                acc += a6 * b16[e];
+                acc += a7 * b15[e];
+                acc += a8 * b14[e];
+                acc += a9 * b13[e];
+                acc += a10 * b12[e];
+                acc += a11 * b11[e];
+                acc += a12 * b10[e];
+                acc += a13 * b9[e];
+                acc += a14 * b8[e];
+                acc += a15 * b7[e];
+                acc += a16 * b6[e];
+                acc += a17 * b5[e];
+                acc += a18 * b4[e];
+                acc += a19 * b3[e];
+                acc += a20 * b2[e];
+                acc += a21 * b1[e];
+                acc += a22 * b0[e];
+                r22[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r23[e];
+                acc += a0 * b23[e];
+                acc += a1 * b22[e];
+                acc += a2 * b21[e];
+                acc += a3 * b20[e];
+                acc += a4 * b19[e];
+                acc += a5 * b18[e];
+                acc += a6 * b17[e];
+                acc += a7 * b16[e];
+                acc += a8 * b15[e];
+                acc += a9 * b14[e];
+                acc += a10 * b13[e];
+                acc += a11 * b12[e];
+                acc += a12 * b11[e];
+                acc += a13 * b10[e];
+                acc += a14 * b9[e];
+                acc += a15 * b8[e];
+                acc += a16 * b7[e];
+                acc += a17 * b6[e];
+                acc += a18 * b5[e];
+                acc += a19 * b4[e];
+                acc += a20 * b3[e];
+                acc += a21 * b2[e];
+                acc += a22 * b1[e];
+                acc += a23 * b0[e];
+                r23[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r24[e];
+                acc += a0 * b24[e];
+                acc += a1 * b23[e];
+                acc += a2 * b22[e];
+                acc += a3 * b21[e];
+                acc += a4 * b20[e];
+                acc += a5 * b19[e];
+                acc += a6 * b18[e];
+                acc += a7 * b17[e];
+                acc += a8 * b16[e];
+                acc += a9 * b15[e];
+                acc += a10 * b14[e];
+                acc += a11 * b13[e];
+                acc += a12 * b12[e];
+                acc += a13 * b11[e];
+                acc += a14 * b10[e];
+                acc += a15 * b9[e];
+                acc += a16 * b8[e];
+                acc += a17 * b7[e];
+                acc += a18 * b6[e];
+                acc += a19 * b5[e];
+                acc += a20 * b4[e];
+                acc += a21 * b3[e];
+                acc += a22 * b2[e];
+                acc += a23 * b1[e];
+                acc += a24 * b0[e];
+                r24[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r25[e];
+                acc += a0 * b25[e];
+                acc += a1 * b24[e];
+                acc += a2 * b23[e];
+                acc += a3 * b22[e];
+                acc += a4 * b21[e];
+                acc += a5 * b20[e];
+                acc += a6 * b19[e];
+                acc += a7 * b18[e];
+                acc += a8 * b17[e];
+                acc += a9 * b16[e];
+                acc += a10 * b15[e];
+                acc += a11 * b14[e];
+                acc += a12 * b13[e];
+                acc += a13 * b12[e];
+                acc += a14 * b11[e];
+                acc += a15 * b10[e];
+                acc += a16 * b9[e];
+                acc += a17 * b8[e];
+                acc += a18 * b7[e];
+                acc += a19 * b6[e];
+                acc += a20 * b5[e];
+                acc += a21 * b4[e];
+                acc += a22 * b3[e];
+                acc += a23 * b2[e];
+                acc += a24 * b1[e];
+                acc += a25 * b0[e];
+                r25[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r26[e];
+                acc += a0 * b26[e];
+                acc += a1 * b25[e];
+                acc += a2 * b24[e];
+                acc += a3 * b23[e];
+                acc += a4 * b22[e];
+                acc += a5 * b21[e];
+                acc += a6 * b20[e];
+                acc += a7 * b19[e];
+                acc += a8 * b18[e];
+                acc += a9 * b17[e];
+                acc += a10 * b16[e];
+                acc += a11 * b15[e];
+                acc += a12 * b14[e];
+                acc += a13 * b13[e];
+                acc += a14 * b12[e];
+                acc += a15 * b11[e];
+                acc += a16 * b10[e];
+                acc += a17 * b9[e];
+                acc += a18 * b8[e];
+                acc += a19 * b7[e];
+                acc += a20 * b6[e];
+                acc += a21 * b5[e];
+                acc += a22 * b4[e];
+                acc += a23 * b3[e];
+                acc += a24 * b2[e];
+                acc += a25 * b1[e];
+                acc += a26 * b0[e];
+                r26[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r27[e];
+                acc += a0 * b27[e];
+                acc += a1 * b26[e];
+                acc += a2 * b25[e];
+                acc += a3 * b24[e];
+                acc += a4 * b23[e];
+                acc += a5 * b22[e];
+                acc += a6 * b21[e];
+                acc += a7 * b20[e];
+                acc += a8 * b19[e];
+                acc += a9 * b18[e];
+                acc += a10 * b17[e];
+                acc += a11 * b16[e];
+                acc += a12 * b15[e];
+                acc += a13 * b14[e];
+                acc += a14 * b13[e];
+                acc += a15 * b12[e];
+                acc += a16 * b11[e];
+                acc += a17 * b10[e];
+                acc += a18 * b9[e];
+                acc += a19 * b8[e];
+                acc += a20 * b7[e];
+                acc += a21 * b6[e];
+                acc += a22 * b5[e];
+                acc += a23 * b4[e];
+                acc += a24 * b3[e];
+                acc += a25 * b2[e];
+                acc += a26 * b1[e];
+                acc += a27 * b0[e];
+                r27[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r28[e];
+                acc += a0 * b28[e];
+                acc += a1 * b27[e];
+                acc += a2 * b26[e];
+                acc += a3 * b25[e];
+                acc += a4 * b24[e];
+                acc += a5 * b23[e];
+                acc += a6 * b22[e];
+                acc += a7 * b21[e];
+                acc += a8 * b20[e];
+                acc += a9 * b19[e];
+                acc += a10 * b18[e];
+                acc += a11 * b17[e];
+                acc += a12 * b16[e];
+                acc += a13 * b15[e];
+                acc += a14 * b14[e];
+                acc += a15 * b13[e];
+                acc += a16 * b12[e];
+                acc += a17 * b11[e];
+                acc += a18 * b10[e];
+                acc += a19 * b9[e];
+                acc += a20 * b8[e];
+                acc += a21 * b7[e];
+                acc += a22 * b6[e];
+                acc += a23 * b5[e];
+                acc += a24 * b4[e];
+                acc += a25 * b3[e];
+                acc += a26 * b2[e];
+                acc += a27 * b1[e];
+                acc += a28 * b0[e];
+                r28[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r29[e];
+                acc += a0 * b29[e];
+                acc += a1 * b28[e];
+                acc += a2 * b27[e];
+                acc += a3 * b26[e];
+                acc += a4 * b25[e];
+                acc += a5 * b24[e];
+                acc += a6 * b23[e];
+                acc += a7 * b22[e];
+                acc += a8 * b21[e];
+                acc += a9 * b20[e];
+                acc += a10 * b19[e];
+                acc += a11 * b18[e];
+                acc += a12 * b17[e];
+                acc += a13 * b16[e];
+                acc += a14 * b15[e];
+                acc += a15 * b14[e];
+                acc += a16 * b13[e];
+                acc += a17 * b12[e];
+                acc += a18 * b11[e];
+                acc += a19 * b10[e];
+                acc += a20 * b9[e];
+                acc += a21 * b8[e];
+                acc += a22 * b7[e];
+                acc += a23 * b6[e];
+                acc += a24 * b5[e];
+                acc += a25 * b4[e];
+                acc += a26 * b3[e];
+                acc += a27 * b2[e];
+                acc += a28 * b1[e];
+                acc += a29 * b0[e];
+                r29[e] = acc;
+            }
+            for (e = eb; e < end; e++) {
+                coeff_t acc;
+                acc = r30[e];
+                acc += a0 * b30[e];
+                acc += a1 * b29[e];
+                acc += a2 * b28[e];
+                acc += a3 * b27[e];
+                acc += a4 * b26[e];
+                acc += a5 * b25[e];
+                acc += a6 * b24[e];
+                acc += a7 * b23[e];
+                acc += a8 * b22[e];
+                acc += a9 * b21[e];
+                acc += a10 * b20[e];
+                acc += a11 * b19[e];
+                acc += a12 * b18[e];
+                acc += a13 * b17[e];
+                acc += a14 * b16[e];
+                acc += a15 * b15[e];
+                acc += a16 * b14[e];
+                acc += a17 * b13[e];
+                acc += a18 * b12[e];
+                acc += a19 * b11[e];
+                acc += a20 * b10[e];
+                acc += a21 * b9[e];
+                acc += a22 * b8[e];
+                acc += a23 * b7[e];
+                acc += a24 * b6[e];
+                acc += a25 * b5[e];
+                acc += a26 * b4[e];
+                acc += a27 * b3[e];
+                acc += a28 * b2[e];
+                acc += a29 * b1[e];
+                acc += a30 * b0[e];
+                r30[e] = acc;
+            }
+        }
+        return;
+    }
+
+    // Balanced multi-output groups inside 128-element tiles.
+    for (eb = 0; eb < n; eb += 128) {
+        int64_t end = (n - eb < 128) ? n : eb + 128;
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            r0[e] += a0 * vb0;
+            acc = r1[e];
+            acc += a0 * vb1;
+            acc += a1 * vb0;
+            r1[e] = acc;
+            acc = r2[e];
+            acc += a0 * vb2;
+            acc += a1 * vb1;
+            acc += a2 * vb0;
+            r2[e] = acc;
+            acc = r3[e];
+            acc += a0 * vb3;
+            acc += a1 * vb2;
+            acc += a2 * vb1;
+            acc += a3 * vb0;
+            r3[e] = acc;
+            acc = r4[e];
+            acc += a0 * vb4;
+            acc += a1 * vb3;
+            acc += a2 * vb2;
+            acc += a3 * vb1;
+            acc += a4 * vb0;
+            r4[e] = acc;
+            acc = r5[e];
+            acc += a0 * vb5;
+            acc += a1 * vb4;
+            acc += a2 * vb3;
+            acc += a3 * vb2;
+            acc += a4 * vb1;
+            acc += a5 * vb0;
+            r5[e] = acc;
+            acc = r6[e];
+            acc += a0 * vb6;
+            acc += a1 * vb5;
+            acc += a2 * vb4;
+            acc += a3 * vb3;
+            acc += a4 * vb2;
+            acc += a5 * vb1;
+            acc += a6 * vb0;
+            r6[e] = acc;
+            acc = r7[e];
+            acc += a0 * vb7;
+            acc += a1 * vb6;
+            acc += a2 * vb5;
+            acc += a3 * vb4;
+            acc += a4 * vb3;
+            acc += a5 * vb2;
+            acc += a6 * vb1;
+            acc += a7 * vb0;
+            r7[e] = acc;
+            acc = r8[e];
+            acc += a0 * vb8;
+            acc += a1 * vb7;
+            acc += a2 * vb6;
+            acc += a3 * vb5;
+            acc += a4 * vb4;
+            acc += a5 * vb3;
+            acc += a6 * vb2;
+            acc += a7 * vb1;
+            acc += a8 * vb0;
+            r8[e] = acc;
+            acc = r9[e];
+            acc += a0 * vb9;
+            acc += a1 * vb8;
+            acc += a2 * vb7;
+            acc += a3 * vb6;
+            acc += a4 * vb5;
+            acc += a5 * vb4;
+            acc += a6 * vb3;
+            acc += a7 * vb2;
+            acc += a8 * vb1;
+            acc += a9 * vb0;
+            r9[e] = acc;
+            acc = r10[e];
+            acc += a0 * b10[e];
+            acc += a1 * vb9;
+            acc += a2 * vb8;
+            acc += a3 * vb7;
+            acc += a4 * vb6;
+            acc += a5 * vb5;
+            acc += a6 * vb4;
+            acc += a7 * vb3;
+            acc += a8 * vb2;
+            acc += a9 * vb1;
+            acc += a10 * vb0;
+            r10[e] = acc;
+        }
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            const coeff_t vb10 = b10[e];
+            const coeff_t vb11 = b11[e];
+            const coeff_t vb12 = b12[e];
+            const coeff_t vb13 = b13[e];
+            const coeff_t vb14 = b14[e];
+            const coeff_t vb15 = b15[e];
+            const coeff_t vb16 = b16[e];
+            const coeff_t vb17 = b17[e];
+            const coeff_t vb18 = b18[e];
+            const coeff_t vb19 = b19[e];
+            acc = r11[e];
+            acc += a0 * vb11;
+            acc += a1 * vb10;
+            acc += a2 * vb9;
+            acc += a3 * vb8;
+            acc += a4 * vb7;
+            acc += a5 * vb6;
+            acc += a6 * vb5;
+            acc += a7 * vb4;
+            acc += a8 * vb3;
+            acc += a9 * vb2;
+            acc += a10 * vb1;
+            acc += a11 * vb0;
+            r11[e] = acc;
+            acc = r12[e];
+            acc += a0 * vb12;
+            acc += a1 * vb11;
+            acc += a2 * vb10;
+            acc += a3 * vb9;
+            acc += a4 * vb8;
+            acc += a5 * vb7;
+            acc += a6 * vb6;
+            acc += a7 * vb5;
+            acc += a8 * vb4;
+            acc += a9 * vb3;
+            acc += a10 * vb2;
+            acc += a11 * vb1;
+            acc += a12 * vb0;
+            r12[e] = acc;
+            acc = r13[e];
+            acc += a0 * vb13;
+            acc += a1 * vb12;
+            acc += a2 * vb11;
+            acc += a3 * vb10;
+            acc += a4 * vb9;
+            acc += a5 * vb8;
+            acc += a6 * vb7;
+            acc += a7 * vb6;
+            acc += a8 * vb5;
+            acc += a9 * vb4;
+            acc += a10 * vb3;
+            acc += a11 * vb2;
+            acc += a12 * vb1;
+            acc += a13 * vb0;
+            r13[e] = acc;
+            acc = r14[e];
+            acc += a0 * vb14;
+            acc += a1 * vb13;
+            acc += a2 * vb12;
+            acc += a3 * vb11;
+            acc += a4 * vb10;
+            acc += a5 * vb9;
+            acc += a6 * vb8;
+            acc += a7 * vb7;
+            acc += a8 * vb6;
+            acc += a9 * vb5;
+            acc += a10 * vb4;
+            acc += a11 * vb3;
+            acc += a12 * vb2;
+            acc += a13 * vb1;
+            acc += a14 * vb0;
+            r14[e] = acc;
+            acc = r15[e];
+            acc += a0 * vb15;
+            acc += a1 * vb14;
+            acc += a2 * vb13;
+            acc += a3 * vb12;
+            acc += a4 * vb11;
+            acc += a5 * vb10;
+            acc += a6 * vb9;
+            acc += a7 * vb8;
+            acc += a8 * vb7;
+            acc += a9 * vb6;
+            acc += a10 * vb5;
+            acc += a11 * vb4;
+            acc += a12 * vb3;
+            acc += a13 * vb2;
+            acc += a14 * vb1;
+            acc += a15 * vb0;
+            r15[e] = acc;
+            acc = r16[e];
+            acc += a0 * vb16;
+            acc += a1 * vb15;
+            acc += a2 * vb14;
+            acc += a3 * vb13;
+            acc += a4 * vb12;
+            acc += a5 * vb11;
+            acc += a6 * vb10;
+            acc += a7 * vb9;
+            acc += a8 * vb8;
+            acc += a9 * vb7;
+            acc += a10 * vb6;
+            acc += a11 * vb5;
+            acc += a12 * vb4;
+            acc += a13 * vb3;
+            acc += a14 * vb2;
+            acc += a15 * vb1;
+            acc += a16 * vb0;
+            r16[e] = acc;
+            acc = r17[e];
+            acc += a0 * vb17;
+            acc += a1 * vb16;
+            acc += a2 * vb15;
+            acc += a3 * vb14;
+            acc += a4 * vb13;
+            acc += a5 * vb12;
+            acc += a6 * vb11;
+            acc += a7 * vb10;
+            acc += a8 * vb9;
+            acc += a9 * vb8;
+            acc += a10 * vb7;
+            acc += a11 * vb6;
+            acc += a12 * vb5;
+            acc += a13 * vb4;
+            acc += a14 * vb3;
+            acc += a15 * vb2;
+            acc += a16 * vb1;
+            acc += a17 * vb0;
+            r17[e] = acc;
+            acc = r18[e];
+            acc += a0 * vb18;
+            acc += a1 * vb17;
+            acc += a2 * vb16;
+            acc += a3 * vb15;
+            acc += a4 * vb14;
+            acc += a5 * vb13;
+            acc += a6 * vb12;
+            acc += a7 * vb11;
+            acc += a8 * vb10;
+            acc += a9 * vb9;
+            acc += a10 * vb8;
+            acc += a11 * vb7;
+            acc += a12 * vb6;
+            acc += a13 * vb5;
+            acc += a14 * vb4;
+            acc += a15 * vb3;
+            acc += a16 * vb2;
+            acc += a17 * vb1;
+            acc += a18 * vb0;
+            r18[e] = acc;
+            acc = r19[e];
+            acc += a0 * vb19;
+            acc += a1 * vb18;
+            acc += a2 * vb17;
+            acc += a3 * vb16;
+            acc += a4 * vb15;
+            acc += a5 * vb14;
+            acc += a6 * vb13;
+            acc += a7 * vb12;
+            acc += a8 * vb11;
+            acc += a9 * vb10;
+            acc += a10 * vb9;
+            acc += a11 * vb8;
+            acc += a12 * vb7;
+            acc += a13 * vb6;
+            acc += a14 * vb5;
+            acc += a15 * vb4;
+            acc += a16 * vb3;
+            acc += a17 * vb2;
+            acc += a18 * vb1;
+            acc += a19 * vb0;
+            r19[e] = acc;
+            acc = r20[e];
+            acc += a0 * b20[e];
+            acc += a1 * vb19;
+            acc += a2 * vb18;
+            acc += a3 * vb17;
+            acc += a4 * vb16;
+            acc += a5 * vb15;
+            acc += a6 * vb14;
+            acc += a7 * vb13;
+            acc += a8 * vb12;
+            acc += a9 * vb11;
+            acc += a10 * vb10;
+            acc += a11 * vb9;
+            acc += a12 * vb8;
+            acc += a13 * vb7;
+            acc += a14 * vb6;
+            acc += a15 * vb5;
+            acc += a16 * vb4;
+            acc += a17 * vb3;
+            acc += a18 * vb2;
+            acc += a19 * vb1;
+            acc += a20 * vb0;
+            r20[e] = acc;
+        }
+        for (e = eb; e < end; e++) {
+            coeff_t acc;
+            const coeff_t vb0 = b0[e];
+            const coeff_t vb1 = b1[e];
+            const coeff_t vb2 = b2[e];
+            const coeff_t vb3 = b3[e];
+            const coeff_t vb4 = b4[e];
+            const coeff_t vb5 = b5[e];
+            const coeff_t vb6 = b6[e];
+            const coeff_t vb7 = b7[e];
+            const coeff_t vb8 = b8[e];
+            const coeff_t vb9 = b9[e];
+            const coeff_t vb10 = b10[e];
+            const coeff_t vb11 = b11[e];
+            const coeff_t vb12 = b12[e];
+            const coeff_t vb13 = b13[e];
+            const coeff_t vb14 = b14[e];
+            const coeff_t vb15 = b15[e];
+            const coeff_t vb16 = b16[e];
+            const coeff_t vb17 = b17[e];
+            const coeff_t vb18 = b18[e];
+            const coeff_t vb19 = b19[e];
+            const coeff_t vb20 = b20[e];
+            const coeff_t vb21 = b21[e];
+            const coeff_t vb22 = b22[e];
+            const coeff_t vb23 = b23[e];
+            const coeff_t vb24 = b24[e];
+            const coeff_t vb25 = b25[e];
+            const coeff_t vb26 = b26[e];
+            const coeff_t vb27 = b27[e];
+            const coeff_t vb28 = b28[e];
+            const coeff_t vb29 = b29[e];
+            acc = r21[e];
+            acc += a0 * vb21;
+            acc += a1 * vb20;
+            acc += a2 * vb19;
+            acc += a3 * vb18;
+            acc += a4 * vb17;
+            acc += a5 * vb16;
+            acc += a6 * vb15;
+            acc += a7 * vb14;
+            acc += a8 * vb13;
+            acc += a9 * vb12;
+            acc += a10 * vb11;
+            acc += a11 * vb10;
+            acc += a12 * vb9;
+            acc += a13 * vb8;
+            acc += a14 * vb7;
+            acc += a15 * vb6;
+            acc += a16 * vb5;
+            acc += a17 * vb4;
+            acc += a18 * vb3;
+            acc += a19 * vb2;
+            acc += a20 * vb1;
+            acc += a21 * vb0;
+            r21[e] = acc;
+            acc = r22[e];
+            acc += a0 * vb22;
+            acc += a1 * vb21;
+            acc += a2 * vb20;
+            acc += a3 * vb19;
+            acc += a4 * vb18;
+            acc += a5 * vb17;
+            acc += a6 * vb16;
+            acc += a7 * vb15;
+            acc += a8 * vb14;
+            acc += a9 * vb13;
+            acc += a10 * vb12;
+            acc += a11 * vb11;
+            acc += a12 * vb10;
+            acc += a13 * vb9;
+            acc += a14 * vb8;
+            acc += a15 * vb7;
+            acc += a16 * vb6;
+            acc += a17 * vb5;
+            acc += a18 * vb4;
+            acc += a19 * vb3;
+            acc += a20 * vb2;
+            acc += a21 * vb1;
+            acc += a22 * vb0;
+            r22[e] = acc;
+            acc = r23[e];
+            acc += a0 * vb23;
+            acc += a1 * vb22;
+            acc += a2 * vb21;
+            acc += a3 * vb20;
+            acc += a4 * vb19;
+            acc += a5 * vb18;
+            acc += a6 * vb17;
+            acc += a7 * vb16;
+            acc += a8 * vb15;
+            acc += a9 * vb14;
+            acc += a10 * vb13;
+            acc += a11 * vb12;
+            acc += a12 * vb11;
+            acc += a13 * vb10;
+            acc += a14 * vb9;
+            acc += a15 * vb8;
+            acc += a16 * vb7;
+            acc += a17 * vb6;
+            acc += a18 * vb5;
+            acc += a19 * vb4;
+            acc += a20 * vb3;
+            acc += a21 * vb2;
+            acc += a22 * vb1;
+            acc += a23 * vb0;
+            r23[e] = acc;
+            acc = r24[e];
+            acc += a0 * vb24;
+            acc += a1 * vb23;
+            acc += a2 * vb22;
+            acc += a3 * vb21;
+            acc += a4 * vb20;
+            acc += a5 * vb19;
+            acc += a6 * vb18;
+            acc += a7 * vb17;
+            acc += a8 * vb16;
+            acc += a9 * vb15;
+            acc += a10 * vb14;
+            acc += a11 * vb13;
+            acc += a12 * vb12;
+            acc += a13 * vb11;
+            acc += a14 * vb10;
+            acc += a15 * vb9;
+            acc += a16 * vb8;
+            acc += a17 * vb7;
+            acc += a18 * vb6;
+            acc += a19 * vb5;
+            acc += a20 * vb4;
+            acc += a21 * vb3;
+            acc += a22 * vb2;
+            acc += a23 * vb1;
+            acc += a24 * vb0;
+            r24[e] = acc;
+            acc = r25[e];
+            acc += a0 * vb25;
+            acc += a1 * vb24;
+            acc += a2 * vb23;
+            acc += a3 * vb22;
+            acc += a4 * vb21;
+            acc += a5 * vb20;
+            acc += a6 * vb19;
+            acc += a7 * vb18;
+            acc += a8 * vb17;
+            acc += a9 * vb16;
+            acc += a10 * vb15;
+            acc += a11 * vb14;
+            acc += a12 * vb13;
+            acc += a13 * vb12;
+            acc += a14 * vb11;
+            acc += a15 * vb10;
+            acc += a16 * vb9;
+            acc += a17 * vb8;
+            acc += a18 * vb7;
+            acc += a19 * vb6;
+            acc += a20 * vb5;
+            acc += a21 * vb4;
+            acc += a22 * vb3;
+            acc += a23 * vb2;
+            acc += a24 * vb1;
+            acc += a25 * vb0;
+            r25[e] = acc;
+            acc = r26[e];
+            acc += a0 * vb26;
+            acc += a1 * vb25;
+            acc += a2 * vb24;
+            acc += a3 * vb23;
+            acc += a4 * vb22;
+            acc += a5 * vb21;
+            acc += a6 * vb20;
+            acc += a7 * vb19;
+            acc += a8 * vb18;
+            acc += a9 * vb17;
+            acc += a10 * vb16;
+            acc += a11 * vb15;
+            acc += a12 * vb14;
+            acc += a13 * vb13;
+            acc += a14 * vb12;
+            acc += a15 * vb11;
+            acc += a16 * vb10;
+            acc += a17 * vb9;
+            acc += a18 * vb8;
+            acc += a19 * vb7;
+            acc += a20 * vb6;
+            acc += a21 * vb5;
+            acc += a22 * vb4;
+            acc += a23 * vb3;
+            acc += a24 * vb2;
+            acc += a25 * vb1;
+            acc += a26 * vb0;
+            r26[e] = acc;
+            acc = r27[e];
+            acc += a0 * vb27;
+            acc += a1 * vb26;
+            acc += a2 * vb25;
+            acc += a3 * vb24;
+            acc += a4 * vb23;
+            acc += a5 * vb22;
+            acc += a6 * vb21;
+            acc += a7 * vb20;
+            acc += a8 * vb19;
+            acc += a9 * vb18;
+            acc += a10 * vb17;
+            acc += a11 * vb16;
+            acc += a12 * vb15;
+            acc += a13 * vb14;
+            acc += a14 * vb13;
+            acc += a15 * vb12;
+            acc += a16 * vb11;
+            acc += a17 * vb10;
+            acc += a18 * vb9;
+            acc += a19 * vb8;
+            acc += a20 * vb7;
+            acc += a21 * vb6;
+            acc += a22 * vb5;
+            acc += a23 * vb4;
+            acc += a24 * vb3;
+            acc += a25 * vb2;
+            acc += a26 * vb1;
+            acc += a27 * vb0;
+            r27[e] = acc;
+            acc = r28[e];
+            acc += a0 * vb28;
+            acc += a1 * vb27;
+            acc += a2 * vb26;
+            acc += a3 * vb25;
+            acc += a4 * vb24;
+            acc += a5 * vb23;
+            acc += a6 * vb22;
+            acc += a7 * vb21;
+            acc += a8 * vb20;
+            acc += a9 * vb19;
+            acc += a10 * vb18;
+            acc += a11 * vb17;
+            acc += a12 * vb16;
+            acc += a13 * vb15;
+            acc += a14 * vb14;
+            acc += a15 * vb13;
+            acc += a16 * vb12;
+            acc += a17 * vb11;
+            acc += a18 * vb10;
+            acc += a19 * vb9;
+            acc += a20 * vb8;
+            acc += a21 * vb7;
+            acc += a22 * vb6;
+            acc += a23 * vb5;
+            acc += a24 * vb4;
+            acc += a25 * vb3;
+            acc += a26 * vb2;
+            acc += a27 * vb1;
+            acc += a28 * vb0;
+            r28[e] = acc;
+            acc = r29[e];
+            acc += a0 * vb29;
+            acc += a1 * vb28;
+            acc += a2 * vb27;
+            acc += a3 * vb26;
+            acc += a4 * vb25;
+            acc += a5 * vb24;
+            acc += a6 * vb23;
+            acc += a7 * vb22;
+            acc += a8 * vb21;
+            acc += a9 * vb20;
+            acc += a10 * vb19;
+            acc += a11 * vb18;
+            acc += a12 * vb17;
+            acc += a13 * vb16;
+            acc += a14 * vb15;
+            acc += a15 * vb14;
+            acc += a16 * vb13;
+            acc += a17 * vb12;
+            acc += a18 * vb11;
+            acc += a19 * vb10;
+            acc += a20 * vb9;
+            acc += a21 * vb8;
+            acc += a22 * vb7;
+            acc += a23 * vb6;
+            acc += a24 * vb5;
+            acc += a25 * vb4;
+            acc += a26 * vb3;
+            acc += a27 * vb2;
+            acc += a28 * vb1;
+            acc += a29 * vb0;
+            r29[e] = acc;
+            acc = r30[e];
+            acc += a0 * b30[e];
+            acc += a1 * vb29;
+            acc += a2 * vb28;
+            acc += a3 * vb27;
+            acc += a4 * vb26;
+            acc += a5 * vb25;
+            acc += a6 * vb24;
+            acc += a7 * vb23;
+            acc += a8 * vb22;
+            acc += a9 * vb21;
+            acc += a10 * vb20;
+            acc += a11 * vb19;
+            acc += a12 * vb18;
+            acc += a13 * vb17;
+            acc += a14 * vb16;
+            acc += a15 * vb15;
+            acc += a16 * vb14;
+            acc += a17 * vb13;
+            acc += a18 * vb12;
+            acc += a19 * vb11;
+            acc += a20 * vb10;
+            acc += a21 * vb9;
+            acc += a22 * vb8;
+            acc += a23 * vb7;
+            acc += a24 * vb6;
+            acc += a25 * vb5;
+            acc += a26 * vb4;
+            acc += a27 * vb3;
+            acc += a28 * vb2;
+            acc += a29 * vb1;
+            acc += a30 * vb0;
+            r30[e] = acc;
+        }
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------

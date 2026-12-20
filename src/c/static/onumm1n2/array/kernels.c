@@ -139,23 +139,24 @@ static void oarrm1n2_kernel_mul(const coeff_t* restrict A, int64_t sa, const coe
     coeff_t* r1 = R + 1 * sr;
     coeff_t* r2 = R + 2 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] = 0.0 + a0[e] * b0[e]; }
+    if (n <= 0) { return; }
 
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] = 0.0 + a0[e] * b1[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] = 0.0 + a0[e] * b2[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1[e] * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a1[e] * b1[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a2[e] * b0[e]; }
+    // All output blocks fused in exact dense accumulation order.
+    for (e = 0; e < n; e++) {
+        coeff_t acc;
+        const coeff_t va0 = a0[e];
+        const coeff_t va1 = a1[e];
+        const coeff_t vb0 = b0[e];
+        const coeff_t vb1 = b1[e];
+        r0[e] = 0.0 + va0 * vb0;
+        acc = 0.0 + va0 * vb1;
+        acc += va1 * vb0;
+        r1[e] = acc;
+        acc = 0.0 + va0 * b2[e];
+        acc += va1 * vb1;
+        acc += a2[e] * vb0;
+        r2[e] = acc;
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -176,23 +177,26 @@ static void oarrm1n2_kernel_mul_acc(const coeff_t* restrict A, int64_t sa, const
     coeff_t* r1 = R + 1 * sr;
     coeff_t* r2 = R + 2 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] += a0[e] * b0[e]; }
+    if (n <= 0) { return; }
 
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a0[e] * b1[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a0[e] * b2[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1[e] * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a1[e] * b1[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a2[e] * b0[e]; }
+    // All output blocks fused in exact dense accumulation order.
+    for (e = 0; e < n; e++) {
+        coeff_t acc;
+        const coeff_t va0 = a0[e];
+        const coeff_t va1 = a1[e];
+        const coeff_t vb0 = b0[e];
+        const coeff_t vb1 = b1[e];
+        r0[e] += va0 * vb0;
+        acc = r1[e];
+        acc += va0 * vb1;
+        acc += va1 * vb0;
+        r1[e] = acc;
+        acc = r2[e];
+        acc += va0 * b2[e];
+        acc += va1 * vb1;
+        acc += a2[e] * vb0;
+        r2[e] = acc;
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -213,23 +217,22 @@ static void oarrm1n2_kernel_mul_o(const coeff_t* restrict a, const coeff_t* rest
     coeff_t* r1 = R + 1 * sr;
     coeff_t* r2 = R + 2 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] = 0.0 + a0 * b0[e]; }
+    if (n <= 0) { return; }
 
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] = 0.0 + a0 * b1[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] = 0.0 + a0 * b2[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1 * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a1 * b1[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a2 * b0[e]; }
+    // All output blocks fused in exact dense accumulation order.
+    for (e = 0; e < n; e++) {
+        coeff_t acc;
+        const coeff_t vb0 = b0[e];
+        const coeff_t vb1 = b1[e];
+        r0[e] = 0.0 + a0 * vb0;
+        acc = 0.0 + a0 * vb1;
+        acc += a1 * vb0;
+        r1[e] = acc;
+        acc = 0.0 + a0 * b2[e];
+        acc += a1 * vb1;
+        acc += a2 * vb0;
+        r2[e] = acc;
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -250,23 +253,24 @@ static void oarrm1n2_kernel_mul_acc_o(const coeff_t* restrict a, const coeff_t* 
     coeff_t* r1 = R + 1 * sr;
     coeff_t* r2 = R + 2 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] += a0 * b0[e]; }
+    if (n <= 0) { return; }
 
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a0 * b1[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a0 * b2[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1 * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a1 * b1[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r2[e] += a2 * b0[e]; }
+    // All output blocks fused in exact dense accumulation order.
+    for (e = 0; e < n; e++) {
+        coeff_t acc;
+        const coeff_t vb0 = b0[e];
+        const coeff_t vb1 = b1[e];
+        r0[e] += a0 * vb0;
+        acc = r1[e];
+        acc += a0 * vb1;
+        acc += a1 * vb0;
+        r1[e] = acc;
+        acc = r2[e];
+        acc += a0 * b2[e];
+        acc += a1 * vb1;
+        acc += a2 * vb0;
+        r2[e] = acc;
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------

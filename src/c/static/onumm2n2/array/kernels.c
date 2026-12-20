@@ -148,32 +148,38 @@ static void oarrm2n2_kernel_mul(const coeff_t* restrict A, int64_t sa, const coe
     coeff_t* r4 = R + 4 * sr;
     coeff_t* r5 = R + 5 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] = 0.0 + a0[e] * b0[e]; }
+    if (n <= 0) { return; }
 
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] = 0.0 + a0[e] * b1[e]; }
-    for (e = 0; e < n; e++) { r2[e] = 0.0 + a0[e] * b2[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] = 0.0 + a0[e] * b3[e]; }
-    for (e = 0; e < n; e++) { r4[e] = 0.0 + a0[e] * b4[e]; }
-    for (e = 0; e < n; e++) { r5[e] = 0.0 + a0[e] * b5[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1[e] * b0[e]; }
-    for (e = 0; e < n; e++) { r2[e] += a2[e] * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] += a1[e] * b1[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a1[e] * b2[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a2[e] * b1[e]; }
-    for (e = 0; e < n; e++) { r5[e] += a2[e] * b2[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] += a3[e] * b0[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a4[e] * b0[e]; }
-    for (e = 0; e < n; e++) { r5[e] += a5[e] * b0[e]; }
+    // All output blocks fused in exact dense accumulation order.
+    for (e = 0; e < n; e++) {
+        coeff_t acc;
+        const coeff_t va0 = a0[e];
+        const coeff_t va1 = a1[e];
+        const coeff_t va2 = a2[e];
+        const coeff_t vb0 = b0[e];
+        const coeff_t vb1 = b1[e];
+        const coeff_t vb2 = b2[e];
+        r0[e] = 0.0 + va0 * vb0;
+        acc = 0.0 + va0 * vb1;
+        acc += va1 * vb0;
+        r1[e] = acc;
+        acc = 0.0 + va0 * vb2;
+        acc += va2 * vb0;
+        r2[e] = acc;
+        acc = 0.0 + va0 * b3[e];
+        acc += va1 * vb1;
+        acc += a3[e] * vb0;
+        r3[e] = acc;
+        acc = 0.0 + va0 * b4[e];
+        acc += va1 * vb2;
+        acc += va2 * vb1;
+        acc += a4[e] * vb0;
+        r4[e] = acc;
+        acc = 0.0 + va0 * b5[e];
+        acc += va2 * vb2;
+        acc += a5[e] * vb0;
+        r5[e] = acc;
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -203,32 +209,43 @@ static void oarrm2n2_kernel_mul_acc(const coeff_t* restrict A, int64_t sa, const
     coeff_t* r4 = R + 4 * sr;
     coeff_t* r5 = R + 5 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] += a0[e] * b0[e]; }
+    if (n <= 0) { return; }
 
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a0[e] * b1[e]; }
-    for (e = 0; e < n; e++) { r2[e] += a0[e] * b2[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] += a0[e] * b3[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a0[e] * b4[e]; }
-    for (e = 0; e < n; e++) { r5[e] += a0[e] * b5[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1[e] * b0[e]; }
-    for (e = 0; e < n; e++) { r2[e] += a2[e] * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] += a1[e] * b1[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a1[e] * b2[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a2[e] * b1[e]; }
-    for (e = 0; e < n; e++) { r5[e] += a2[e] * b2[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] += a3[e] * b0[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a4[e] * b0[e]; }
-    for (e = 0; e < n; e++) { r5[e] += a5[e] * b0[e]; }
+    // All output blocks fused in exact dense accumulation order.
+    for (e = 0; e < n; e++) {
+        coeff_t acc;
+        const coeff_t va0 = a0[e];
+        const coeff_t va1 = a1[e];
+        const coeff_t va2 = a2[e];
+        const coeff_t vb0 = b0[e];
+        const coeff_t vb1 = b1[e];
+        const coeff_t vb2 = b2[e];
+        r0[e] += va0 * vb0;
+        acc = r1[e];
+        acc += va0 * vb1;
+        acc += va1 * vb0;
+        r1[e] = acc;
+        acc = r2[e];
+        acc += va0 * vb2;
+        acc += va2 * vb0;
+        r2[e] = acc;
+        acc = r3[e];
+        acc += va0 * b3[e];
+        acc += va1 * vb1;
+        acc += a3[e] * vb0;
+        r3[e] = acc;
+        acc = r4[e];
+        acc += va0 * b4[e];
+        acc += va1 * vb2;
+        acc += va2 * vb1;
+        acc += a4[e] * vb0;
+        r4[e] = acc;
+        acc = r5[e];
+        acc += va0 * b5[e];
+        acc += va2 * vb2;
+        acc += a5[e] * vb0;
+        r5[e] = acc;
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -258,32 +275,35 @@ static void oarrm2n2_kernel_mul_o(const coeff_t* restrict a, const coeff_t* rest
     coeff_t* r4 = R + 4 * sr;
     coeff_t* r5 = R + 5 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] = 0.0 + a0 * b0[e]; }
+    if (n <= 0) { return; }
 
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] = 0.0 + a0 * b1[e]; }
-    for (e = 0; e < n; e++) { r2[e] = 0.0 + a0 * b2[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] = 0.0 + a0 * b3[e]; }
-    for (e = 0; e < n; e++) { r4[e] = 0.0 + a0 * b4[e]; }
-    for (e = 0; e < n; e++) { r5[e] = 0.0 + a0 * b5[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1 * b0[e]; }
-    for (e = 0; e < n; e++) { r2[e] += a2 * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] += a1 * b1[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a1 * b2[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a2 * b1[e]; }
-    for (e = 0; e < n; e++) { r5[e] += a2 * b2[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] += a3 * b0[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a4 * b0[e]; }
-    for (e = 0; e < n; e++) { r5[e] += a5 * b0[e]; }
+    // All output blocks fused in exact dense accumulation order.
+    for (e = 0; e < n; e++) {
+        coeff_t acc;
+        const coeff_t vb0 = b0[e];
+        const coeff_t vb1 = b1[e];
+        const coeff_t vb2 = b2[e];
+        r0[e] = 0.0 + a0 * vb0;
+        acc = 0.0 + a0 * vb1;
+        acc += a1 * vb0;
+        r1[e] = acc;
+        acc = 0.0 + a0 * vb2;
+        acc += a2 * vb0;
+        r2[e] = acc;
+        acc = 0.0 + a0 * b3[e];
+        acc += a1 * vb1;
+        acc += a3 * vb0;
+        r3[e] = acc;
+        acc = 0.0 + a0 * b4[e];
+        acc += a1 * vb2;
+        acc += a2 * vb1;
+        acc += a4 * vb0;
+        r4[e] = acc;
+        acc = 0.0 + a0 * b5[e];
+        acc += a2 * vb2;
+        acc += a5 * vb0;
+        r5[e] = acc;
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -313,32 +333,40 @@ static void oarrm2n2_kernel_mul_acc_o(const coeff_t* restrict a, const coeff_t* 
     coeff_t* r4 = R + 4 * sr;
     coeff_t* r5 = R + 5 * sr;
 
-    // Order 0 x order 0 -> order 0.
-    for (e = 0; e < n; e++) { r0[e] += a0 * b0[e]; }
+    if (n <= 0) { return; }
 
-    // Order 0 x order 1 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a0 * b1[e]; }
-    for (e = 0; e < n; e++) { r2[e] += a0 * b2[e]; }
-
-    // Order 0 x order 2 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] += a0 * b3[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a0 * b4[e]; }
-    for (e = 0; e < n; e++) { r5[e] += a0 * b5[e]; }
-
-    // Order 1 x order 0 -> order 1.
-    for (e = 0; e < n; e++) { r1[e] += a1 * b0[e]; }
-    for (e = 0; e < n; e++) { r2[e] += a2 * b0[e]; }
-
-    // Order 1 x order 1 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] += a1 * b1[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a1 * b2[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a2 * b1[e]; }
-    for (e = 0; e < n; e++) { r5[e] += a2 * b2[e]; }
-
-    // Order 2 x order 0 -> order 2.
-    for (e = 0; e < n; e++) { r3[e] += a3 * b0[e]; }
-    for (e = 0; e < n; e++) { r4[e] += a4 * b0[e]; }
-    for (e = 0; e < n; e++) { r5[e] += a5 * b0[e]; }
+    // All output blocks fused in exact dense accumulation order.
+    for (e = 0; e < n; e++) {
+        coeff_t acc;
+        const coeff_t vb0 = b0[e];
+        const coeff_t vb1 = b1[e];
+        const coeff_t vb2 = b2[e];
+        r0[e] += a0 * vb0;
+        acc = r1[e];
+        acc += a0 * vb1;
+        acc += a1 * vb0;
+        r1[e] = acc;
+        acc = r2[e];
+        acc += a0 * vb2;
+        acc += a2 * vb0;
+        r2[e] = acc;
+        acc = r3[e];
+        acc += a0 * b3[e];
+        acc += a1 * vb1;
+        acc += a3 * vb0;
+        r3[e] = acc;
+        acc = r4[e];
+        acc += a0 * b4[e];
+        acc += a1 * vb2;
+        acc += a2 * vb1;
+        acc += a4 * vb0;
+        r4[e] = acc;
+        acc = r5[e];
+        acc += a0 * b5[e];
+        acc += a2 * vb2;
+        acc += a5 * vb0;
+        r5[e] = acc;
+    }
 
 }
 // -------------------------------------------------------------------------------------------------------

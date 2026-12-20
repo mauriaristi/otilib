@@ -91,6 +91,24 @@ int oarr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order,
 
 
 /**
+ * @brief Makes an array an uninitialized nrows x ncols array over bases 1..nact.
+ *
+ * Same layout and reuse rules as oarr_zeros_to(), without zero-filling the data buffer.
+ * The caller must write every element of every block before reading.
+ *
+ * @param[in]     nact      Number of active bases.
+ * @param[in]     nrows     Number of rows.
+ * @param[in]     ncols     Number of columns.
+ * @param[in]     trc_order Truncation order.
+ * @param[in,out] res       Array (act_order = 0 on return); its buffer is reused when large enough.
+ *
+ * @return DN_OK, or DN_ERR_MEMORY when the size overflows or the allocation fails.
+ */
+int oarr_empty_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order, oarr_t* res);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
  * @brief Makes an array a real array (nact = 0) from a column-major buffer.
  *
  * @param[in]     data      nrows*ncols reals, column-major. May be NULL for zeros.

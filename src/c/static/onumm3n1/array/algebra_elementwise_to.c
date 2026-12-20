@@ -4,35 +4,24 @@
 // operation of the static scalar). Products run the generated block kernels (array/kernels.c).
 // Divisions gather each element and call the static scalar division.
 
+// 1. Elementwise operations.
+// 1.1. Negation.
 // ****************************************************************************************************
-// res = sa * a + sb * b blockwise, plus ra (real part only) on block 0; sa, sb in {-1, 0, 1}.
-static void oarrm3n1_affine_OO(coeff_t sa, oarrm3n1_t* a, coeff_t sb, oarrm3n1_t* b, coeff_t ra,
-                                 oarrm3n1_t* res){
+void oarrm3n1_neg_to(oarrm3n1_t* arr, oarrm3n1_t* res){
 
     uint64_t n = oarr_size(res), e;
     int64_t d;
-    const coeff_t *pa, *pb;
-    coeff_t* pr;
+
+    // Check first dimensions.
+    oarrm3n1_dimCheck_OO_elementwise(arr,arr,res);
 
     for (d = 0; d < ONUMM3N1_NBLOCKS; d++){
 
-        pa = (a != NULL) ? oarr_data(a) + d * oarr_bstride(a) : NULL;
-        pb = (b != NULL) ? oarr_data(b) + d * oarr_bstride(b) : NULL;
-        pr = oarr_data(res) + d * oarr_bstride(res);
+        const coeff_t* pa = oarr_data(arr) + d * oarr_bstride(arr);
+        coeff_t* pr       = oarr_data(res) + d * oarr_bstride(res);
 
-        // Element by element: pr may be pa or pb (in-place operations).
         for (e = 0; e < n; e++){
-
-            coeff_t va = (pa != NULL) ? ((sa > 0.0) ? pa[e] : -pa[e]) : 0.0;
-
-            if (pb == NULL){
-                pr[e] = (d == 0) ? ra + va : va;
-            } else if (pa == NULL){
-                pr[e] = (sb > 0.0) ? pb[e] : -pb[e];
-            } else {
-                pr[e] = (sb > 0.0) ? pa[e] + pb[e] : pa[e] - pb[e];
-            }
-
+            pr[e] = -pa[e];
         }
 
     }
@@ -42,27 +31,29 @@ static void oarrm3n1_affine_OO(coeff_t sa, oarrm3n1_t* a, coeff_t sb, oarrm3n1_t
 }
 // ----------------------------------------------------------------------------------------------------
 
-// 1. Elementwise operations.
-// 1.1. Negation.
-// ****************************************************************************************************
-void oarrm3n1_neg_to(oarrm3n1_t* arr, oarrm3n1_t* res){
-
-    // Check first dimensions.
-    oarrm3n1_dimCheck_OO_elementwise(arr,arr,res);
-
-    oarrm3n1_affine_OO(-1.0, NULL, -1.0, arr, 0.0, res);
-
-}
-// ----------------------------------------------------------------------------------------------------
-
 // 1.2. Addition.
 // ****************************************************************************************************
 void oarrm3n1_sum_OO_to(oarrm3n1_t* arr1, oarrm3n1_t* arr2, oarrm3n1_t* res){
 
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+
     // Check inputs:
     oarrm3n1_dimCheck_OO_elementwise(arr1,arr2,res);
 
-    oarrm3n1_affine_OO(1.0, arr1, 1.0, arr2, 0.0, res);
+    for (d = 0; d < ONUMM3N1_NBLOCKS; d++){
+
+        const coeff_t* pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        const coeff_t* pb = oarr_data(arr2) + d * oarr_bstride(arr2);
+        coeff_t* pr       = oarr_data(res)  + d * oarr_bstride(res);
+
+        for (e = 0; e < n; e++){
+            pr[e] = pa[e] + pb[e];
+        }
+
+    }
+
+    oarrm3n1_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -122,10 +113,30 @@ void oarrm3n1_sum_oO_to(onumm3n1_t* num, oarrm3n1_t* arr1, oarrm3n1_t* res){
 // ****************************************************************************************************
 void oarrm3n1_sum_rO_to(coeff_t num, oarrm3n1_t* arr1, oarrm3n1_t* res){
 
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+    const coeff_t* pa = oarr_data(arr1);
+    coeff_t* pr       = oarr_data(res);
+
     // Check inputs:
     oarrm3n1_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    oarrm3n1_affine_OO(1.0, arr1, 0.0, NULL, num, res);
+    for (e = 0; e < n; e++){
+        pr[e] = num + pa[e];
+    }
+
+    for (d = 1; d < ONUMM3N1_NBLOCKS; d++){
+
+        pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        pr = oarr_data(res)  + d * oarr_bstride(res);
+
+        if (pr != pa && n > 0){
+            memcpy(pr, pa, n * sizeof(coeff_t));
+        }
+
+    }
+
+    oarrm3n1_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -160,10 +171,25 @@ void oarrm3n1_trunc_sum_OO_to(ord_t order, oarrm3n1_t* arr1, oarrm3n1_t* arr2, o
 // ****************************************************************************************************
 void oarrm3n1_sub_OO_to( oarrm3n1_t* arr1, oarrm3n1_t* arr2, oarrm3n1_t* res){
 
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+
     // Check inputs:
     oarrm3n1_dimCheck_OO_elementwise(arr1,arr2, res);
 
-    oarrm3n1_affine_OO(1.0, arr1, -1.0, arr2, 0.0, res);
+    for (d = 0; d < ONUMM3N1_NBLOCKS; d++){
+
+        const coeff_t* pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        const coeff_t* pb = oarr_data(arr2) + d * oarr_bstride(arr2);
+        coeff_t* pr       = oarr_data(res)  + d * oarr_bstride(res);
+
+        for (e = 0; e < n; e++){
+            pr[e] = pa[e] - pb[e];
+        }
+
+    }
+
+    oarrm3n1_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -275,10 +301,30 @@ void oarrm3n1_sub_oO_to( onumm3n1_t* num, oarrm3n1_t* arr1, oarrm3n1_t* res){
 // ****************************************************************************************************
 void oarrm3n1_sub_Or_to( oarrm3n1_t* arr1, coeff_t num, oarrm3n1_t* res){
 
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+    const coeff_t* pa = oarr_data(arr1);
+    coeff_t* pr       = oarr_data(res);
+
     // Check inputs:
     oarrm3n1_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    oarrm3n1_affine_OO(1.0, arr1, 0.0, NULL, -num, res);
+    for (e = 0; e < n; e++){
+        pr[e] = pa[e] - num;
+    }
+
+    for (d = 1; d < ONUMM3N1_NBLOCKS; d++){
+
+        pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        pr = oarr_data(res)  + d * oarr_bstride(res);
+
+        if (pr != pa && n > 0){
+            memcpy(pr, pa, n * sizeof(coeff_t));
+        }
+
+    }
+
+    oarrm3n1_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -286,10 +332,30 @@ void oarrm3n1_sub_Or_to( oarrm3n1_t* arr1, coeff_t num, oarrm3n1_t* res){
 // ****************************************************************************************************
 void oarrm3n1_sub_rO_to( coeff_t num, oarrm3n1_t* arr1, oarrm3n1_t* res){
 
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+    const coeff_t* pa = oarr_data(arr1);
+    coeff_t* pr       = oarr_data(res);
+
     // Check inputs:
     oarrm3n1_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    oarrm3n1_affine_OO(-1.0, arr1, 0.0, NULL, num, res);
+    for (e = 0; e < n; e++){
+        pr[e] = num - pa[e];
+    }
+
+    for (d = 1; d < ONUMM3N1_NBLOCKS; d++){
+
+        pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        pr = oarr_data(res)  + d * oarr_bstride(res);
+
+        for (e = 0; e < n; e++){
+            pr[e] = -pa[e];
+        }
+
+    }
+
+    oarrm3n1_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -324,7 +390,7 @@ void oarrm3n1_trunc_sub_OO_to(ord_t order, oarrm3n1_t* arr1, oarrm3n1_t* arr2, o
 // ****************************************************************************************************
 void oarrm3n1_mul_OO_to(oarrm3n1_t* arr1, oarrm3n1_t* arr2, oarrm3n1_t* res){
 
-    oarrm3n1_t tmp = oarrm3n1_init();
+    oarrm3n1_t tmp;
     oarrm3n1_t* out = res;
 
     // Check inputs:
@@ -377,7 +443,7 @@ void oarrm3n1_mul_RO_to(darr_t* arr1, oarrm3n1_t* arr2, oarrm3n1_t* res){
 // ****************************************************************************************************
 void oarrm3n1_mul_oO_to(onumm3n1_t* num, oarrm3n1_t* arr2, oarrm3n1_t* res){
 
-    oarrm3n1_t tmp = oarrm3n1_init();
+    oarrm3n1_t tmp;
     oarrm3n1_t* out = res;
     onumm3n1_t a = *num;
 
@@ -430,7 +496,7 @@ void oarrm3n1_mul_rO_to(coeff_t num, oarrm3n1_t* arr2, oarrm3n1_t* res){
 // ****************************************************************************************************
 void oarrm3n1_gem_OO_to(oarrm3n1_t* arr1, oarrm3n1_t* arr2, oarrm3n1_t* arr3, oarrm3n1_t* res){
 
-    oarrm3n1_t tmp = oarrm3n1_init();
+    oarrm3n1_t tmp;
     oarrm3n1_t* out = res;
 
     // Check inputs:
@@ -462,7 +528,7 @@ void oarrm3n1_gem_OO_to(oarrm3n1_t* arr1, oarrm3n1_t* arr2, oarrm3n1_t* arr3, oa
 // ****************************************************************************************************
 void oarrm3n1_gem_oO_to(onumm3n1_t* arr1, oarrm3n1_t* arr2, oarrm3n1_t* arr3, oarrm3n1_t* res){
 
-    oarrm3n1_t tmp = oarrm3n1_init();
+    oarrm3n1_t tmp;
     oarrm3n1_t* out = res;
     onumm3n1_t a = *arr1;
 

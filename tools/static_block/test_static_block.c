@@ -76,6 +76,7 @@ static const blk_scenario_t BLK_SCENARIOS[] = {
     {"zero block, signed zeros", 16, 0, 16, 1, 2, 3, BLK_DATA_ZEROS, 0},
     {"square (B is A)", 23, 2, 21, 4, 4, 2, BLK_DATA_RANDOM, 1},
     {"empty run", 9, 4, 4, 1, 1, 1, BLK_DATA_RANDOM, 0},
+    {"power-of-2 stride, tiled", 512, 0, 512, 0, 0, 0, BLK_DATA_RANDOM, 0},
 };
 
 static uint64_t blk_rng_state = 0x9E3779B97F4A7C15ULL;

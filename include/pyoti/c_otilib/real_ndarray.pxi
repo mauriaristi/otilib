@@ -81,6 +81,8 @@ cdef extern from "oti/real/ndarray.h" nogil:
     int oti_serial_for(int64_t n_chunks, oti_chunk_fn fn, void* arg)
     int oti_parallel_for(oti_ctx* ctx, int64_t n_chunks, oti_chunk_fn fn, void* arg)
     int oti_parallel_for_blas(oti_ctx* ctx, int64_t n_chunks, oti_chunk_fn fn, void* arg)
+    void oti_exec_shutdown()
+    void oti_exec_test_fail_pool_init(int fail)
 
     # real/ndarray/structures.h
     cdef enum:
@@ -214,7 +216,7 @@ cdef extern from "oti/real/ndarray.h" nogil:
                          const int64_t* strides, int32_t alloc_flags, ndarr_t* res)
     int nd_alloc_extra(oti_ctx* ctx, int32_t dtype, int32_t ndim, const int64_t* shape,
                        const int64_t* strides, int32_t layout, int32_t alloc_flags, int64_t extra_bytes,
-                       void** extra, ndarr_t* res)
+                       void* * extra, ndarr_t* res)
     int nd_wrap(oti_ctx* ctx, const ndarr_t* desc, const void* span_lo, int64_t span_nbytes,
                 nd_release_fn release, void* release_ctx, ndarr_t* res)
     int nd_wrap_trusted(void* data, int32_t dtype, int32_t ndim, const int64_t* shape,

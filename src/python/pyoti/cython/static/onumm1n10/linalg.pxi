@@ -462,14 +462,6 @@ cpdef det(object arr, object out = None, object singular = "error"):
   """
   #***************************************************************************************************
 
-  if type(arr) is omatm1n10:
-    if out is not None:
-      _dense.det(arr, out=out, singular=singular)
-      if isinstance(out, omatm1n10) and not oarr_is_view(&(<omatm1n10>out).arr):
-        oarr_set_act_order(&(<omatm1n10>out).arr, 10)
-      return out
-    return _wrap_dense_result(_dense.det(arr, singular=singular))
-
   cdef omatm1n10      O
   cdef dmat       R
   cdef feomatm1n10    F
@@ -478,12 +470,56 @@ cpdef det(object arr, object out = None, object singular = "error"):
   cdef feonumm1n10_t  cfres
   cdef feonumm1n10     fres
   cdef onumm1n10    ores
+  cdef otinum_t cdet
+  cdef coeff_t* dst
+  cdef bases_t k_lim
+  cdef ord_t p_lim, p_idx
+  cdef ndir_t cnt, off_s, off_d
+  cdef int status
 
   cdef uint8_t res_flag = 1
 
   cdef object res
 
   tarr = type(arr)
+
+  if tarr is omatm1n10:
+    if out is None and singular == "error":
+      O = <omatm1n10>arr
+      if oarr_ndim(&O.arr) == 2 and oarr_nrows(&O.arr) == oarr_ncols(&O.arr):
+        cdet = oti_init()
+        with nogil:
+          status = oarr_det_to(&O.arr, &cdet, dhl)
+        if status == 0:
+          dst = <coeff_t*>&cores
+          if (cdet.nact == 1 and cdet.trc_order == 10
+              and (11 == 1 or cdet.p_im != NULL)):
+            dst[0] = cdet.re
+            if 11 > 1:
+              memcpy(dst + 1, cdet.p_im, (11 - 1) * sizeof(coeff_t))
+          else:
+            memset(dst, 0, 11 * sizeof(coeff_t))
+            dst[0] = cdet.re
+            if cdet.p_im != NULL:
+              k_lim = cdet.nact if cdet.nact < 1 else 1
+              p_lim = cdet.act_order if cdet.act_order < 10 else 10
+              if k_lim > 0:
+                for p_idx in range(1, p_lim + 1):
+                  cnt = sshelp_ndir_order(k_lim, p_idx)
+                  off_s = sshelp_order_offset(cdet.nact, p_idx)
+                  off_d = sshelp_order_offset(1, p_idx)
+                  memcpy(dst + 1 + off_d, cdet.p_im + off_s, cnt * sizeof(coeff_t))
+          oti_free(&cdet)
+          return onumm1n10.create(&cores)
+        oti_free(&cdet)
+        if status > 0:
+          raise np.linalg.LinAlgError("Singular matrix")
+    if out is not None:
+      _dense.det(arr, out=out, singular=singular)
+      if isinstance(out, omatm1n10) and not oarr_is_view(&(<omatm1n10>out).arr):
+        oarr_set_act_order(&(<omatm1n10>out).arr, 10)
+      return out
+    return _wrap_dense_result(_dense.det(arr, singular=singular))
 
   if out is None:
     res_flag = 0

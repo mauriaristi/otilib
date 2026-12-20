@@ -4,35 +4,24 @@
 // operation of the static scalar). Products run the generated block kernels (array/kernels.c).
 // Divisions gather each element and call the static scalar division.
 
+// 1. Elementwise operations.
+// 1.1. Negation.
 // ****************************************************************************************************
-// res = sa * a + sb * b blockwise, plus ra (real part only) on block 0; sa, sb in {{-1, 0, 1}}.
-static void {arr_func}_affine_OO(coeff_t sa, {arr_type}* a, coeff_t sb, {arr_type}* b, coeff_t ra,
-                                 {arr_type}* res){{
+void {arr_func}_neg_to({arr_type}* arr, {arr_type}* res){{
 
     uint64_t n = oarr_size(res), e;
     int64_t d;
-    const coeff_t *pa, *pb;
-    coeff_t* pr;
+
+    // Check first dimensions.
+    {arr_func}_dimCheck_OO_elementwise(arr,arr,res);
 
     for (d = 0; d < {module_name_upper}_NBLOCKS; d++){{
 
-        pa = (a != NULL) ? oarr_data(a) + d * oarr_bstride(a) : NULL;
-        pb = (b != NULL) ? oarr_data(b) + d * oarr_bstride(b) : NULL;
-        pr = oarr_data(res) + d * oarr_bstride(res);
+        const coeff_t* pa = oarr_data(arr) + d * oarr_bstride(arr);
+        coeff_t* pr       = oarr_data(res) + d * oarr_bstride(res);
 
-        // Element by element: pr may be pa or pb (in-place operations).
         for (e = 0; e < n; e++){{
-
-            coeff_t va = (pa != NULL) ? ((sa > 0.0) ? pa[e] : -pa[e]) : 0.0;
-
-            if (pb == NULL){{
-                pr[e] = (d == 0) ? ra + va : va;
-            }} else if (pa == NULL){{
-                pr[e] = (sb > 0.0) ? pb[e] : -pb[e];
-            }} else {{
-                pr[e] = (sb > 0.0) ? pa[e] + pb[e] : pa[e] - pb[e];
-            }}
-
+            pr[e] = -pa[e];
         }}
 
     }}
@@ -42,27 +31,29 @@ static void {arr_func}_affine_OO(coeff_t sa, {arr_type}* a, coeff_t sb, {arr_typ
 }}
 // ----------------------------------------------------------------------------------------------------
 
-// 1. Elementwise operations.
-// 1.1. Negation.
-// ****************************************************************************************************
-void {arr_func}_neg_to({arr_type}* arr, {arr_type}* res){{
-
-    // Check first dimensions.
-    {arr_func}_dimCheck_OO_elementwise(arr,arr,res);
-
-    {arr_func}_affine_OO(-1.0, NULL, -1.0, arr, 0.0, res);
-
-}}
-// ----------------------------------------------------------------------------------------------------
-
 // 1.2. Addition.
 // ****************************************************************************************************
 void {arr_func}_sum_OO_to({arr_type}* arr1, {arr_type}* arr2, {arr_type}* res){{
 
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+
     // Check inputs:
     {arr_func}_dimCheck_OO_elementwise(arr1,arr2,res);
 
-    {arr_func}_affine_OO(1.0, arr1, 1.0, arr2, 0.0, res);
+    for (d = 0; d < {module_name_upper}_NBLOCKS; d++){{
+
+        const coeff_t* pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        const coeff_t* pb = oarr_data(arr2) + d * oarr_bstride(arr2);
+        coeff_t* pr       = oarr_data(res)  + d * oarr_bstride(res);
+
+        for (e = 0; e < n; e++){{
+            pr[e] = pa[e] + pb[e];
+        }}
+
+    }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
@@ -122,10 +113,30 @@ void {arr_func}_sum_oO_to({num_type}* num, {arr_type}* arr1, {arr_type}* res){{
 // ****************************************************************************************************
 void {arr_func}_sum_rO_to(coeff_t num, {arr_type}* arr1, {arr_type}* res){{
 
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+    const coeff_t* pa = oarr_data(arr1);
+    coeff_t* pr       = oarr_data(res);
+
     // Check inputs:
     {arr_func}_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    {arr_func}_affine_OO(1.0, arr1, 0.0, NULL, num, res);
+    for (e = 0; e < n; e++){{
+        pr[e] = num + pa[e];
+    }}
+
+    for (d = 1; d < {module_name_upper}_NBLOCKS; d++){{
+
+        pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        pr = oarr_data(res)  + d * oarr_bstride(res);
+
+        if (pr != pa && n > 0){{
+            memcpy(pr, pa, n * sizeof(coeff_t));
+        }}
+
+    }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
@@ -160,10 +171,25 @@ void {arr_func}_trunc_sum_OO_to(ord_t order, {arr_type}* arr1, {arr_type}* arr2,
 // ****************************************************************************************************
 void {arr_func}_sub_OO_to( {arr_type}* arr1, {arr_type}* arr2, {arr_type}* res){{
 
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+
     // Check inputs:
     {arr_func}_dimCheck_OO_elementwise(arr1,arr2, res);
 
-    {arr_func}_affine_OO(1.0, arr1, -1.0, arr2, 0.0, res);
+    for (d = 0; d < {module_name_upper}_NBLOCKS; d++){{
+
+        const coeff_t* pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        const coeff_t* pb = oarr_data(arr2) + d * oarr_bstride(arr2);
+        coeff_t* pr       = oarr_data(res)  + d * oarr_bstride(res);
+
+        for (e = 0; e < n; e++){{
+            pr[e] = pa[e] - pb[e];
+        }}
+
+    }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
@@ -275,10 +301,30 @@ void {arr_func}_sub_oO_to( {num_type}* num, {arr_type}* arr1, {arr_type}* res){{
 // ****************************************************************************************************
 void {arr_func}_sub_Or_to( {arr_type}* arr1, coeff_t num, {arr_type}* res){{
 
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+    const coeff_t* pa = oarr_data(arr1);
+    coeff_t* pr       = oarr_data(res);
+
     // Check inputs:
     {arr_func}_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    {arr_func}_affine_OO(1.0, arr1, 0.0, NULL, -num, res);
+    for (e = 0; e < n; e++){{
+        pr[e] = pa[e] - num;
+    }}
+
+    for (d = 1; d < {module_name_upper}_NBLOCKS; d++){{
+
+        pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        pr = oarr_data(res)  + d * oarr_bstride(res);
+
+        if (pr != pa && n > 0){{
+            memcpy(pr, pa, n * sizeof(coeff_t));
+        }}
+
+    }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
@@ -286,10 +332,30 @@ void {arr_func}_sub_Or_to( {arr_type}* arr1, coeff_t num, {arr_type}* res){{
 // ****************************************************************************************************
 void {arr_func}_sub_rO_to( coeff_t num, {arr_type}* arr1, {arr_type}* res){{
 
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+    const coeff_t* pa = oarr_data(arr1);
+    coeff_t* pr       = oarr_data(res);
+
     // Check inputs:
     {arr_func}_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    {arr_func}_affine_OO(-1.0, arr1, 0.0, NULL, num, res);
+    for (e = 0; e < n; e++){{
+        pr[e] = num - pa[e];
+    }}
+
+    for (d = 1; d < {module_name_upper}_NBLOCKS; d++){{
+
+        pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        pr = oarr_data(res)  + d * oarr_bstride(res);
+
+        for (e = 0; e < n; e++){{
+            pr[e] = -pa[e];
+        }}
+
+    }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
@@ -324,7 +390,7 @@ void {arr_func}_trunc_sub_OO_to(ord_t order, {arr_type}* arr1, {arr_type}* arr2,
 // ****************************************************************************************************
 void {arr_func}_mul_OO_to({arr_type}* arr1, {arr_type}* arr2, {arr_type}* res){{
 
-    {arr_type} tmp = {arr_func}_init();
+    {arr_type} tmp;
     {arr_type}* out = res;
 
     // Check inputs:
@@ -377,7 +443,7 @@ void {arr_func}_mul_RO_to(darr_t* arr1, {arr_type}* arr2, {arr_type}* res){{
 // ****************************************************************************************************
 void {arr_func}_mul_oO_to({num_type}* num, {arr_type}* arr2, {arr_type}* res){{
 
-    {arr_type} tmp = {arr_func}_init();
+    {arr_type} tmp;
     {arr_type}* out = res;
     {num_type} a = *num;
 
@@ -430,7 +496,7 @@ void {arr_func}_mul_rO_to(coeff_t num, {arr_type}* arr2, {arr_type}* res){{
 // ****************************************************************************************************
 void {arr_func}_gem_OO_to({arr_type}* arr1, {arr_type}* arr2, {arr_type}* arr3, {arr_type}* res){{
 
-    {arr_type} tmp = {arr_func}_init();
+    {arr_type} tmp;
     {arr_type}* out = res;
 
     // Check inputs:
@@ -462,7 +528,7 @@ void {arr_func}_gem_OO_to({arr_type}* arr1, {arr_type}* arr2, {arr_type}* arr3, 
 // ****************************************************************************************************
 void {arr_func}_gem_oO_to({num_type}* arr1, {arr_type}* arr2, {arr_type}* arr3, {arr_type}* res){{
 
-    {arr_type} tmp = {arr_func}_init();
+    {arr_type} tmp;
     {arr_type}* out = res;
     {num_type} a = *arr1;
 

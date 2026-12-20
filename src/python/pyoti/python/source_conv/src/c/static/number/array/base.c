@@ -1,26 +1,38 @@
+// Static array base functions on the fixed-(k, p) dense SoA layout (array/kernels.c). Elementwise
+// operations walk the elements in storage order (all operands of one call have the same shape, so the
+// same order); matrix indices go through {arr_func}_at() and the 1.x row-major linear index through
+// {arr_func}_at_rm().
 
 // ****************************************************************************************************
 void {arr_func}_taylor_integrate_to( coeff_t* deltas, {arr_type}* arr, {arr_type}* res){{
-    
+
     uint64_t i;
+    {num_type} x, r;
 
     {arr_func}_dimCheck_OO_elementwise(arr,res,res);
 
-    for (i = 0; i<arr->size; i++ ){{
-        
-        {num_func}_taylor_integrate_to( deltas, &arr->p_data[i], &res->p_data[i]);
+    for (i = 0; i < oarr_size(arr); i++){{
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        {arr_func}_gather(res, i, &r);
+        {arr_func}_gather(arr, i, &x);
+        {num_func}_taylor_integrate_to( deltas, &x, &r);
+        {arr_func}_scatter(&r, i, res);
 
     }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 {arr_type} {arr_func}_taylor_integrate( coeff_t* deltas, {arr_type}* arr){{
-    
+
     {arr_type} res;
 
-    res = {arr_func}_zeros( arr->nrows, arr->ncols);
+    res = {arr_func}_zeros( oarr_nrows(arr), oarr_ncols(arr));
 
     {arr_func}_taylor_integrate_to( deltas, arr, &res);
 
@@ -31,26 +43,34 @@ void {arr_func}_taylor_integrate_to( coeff_t* deltas, {arr_type}* arr, {arr_type
 
 // ****************************************************************************************************
 void {arr_func}_get_order_im_to( ord_t order, {arr_type}* arr, {arr_type}* res){{
-    
+
     uint64_t i;
+    {num_type} x, r;
 
     {arr_func}_dimCheck_OO_elementwise(arr,res,res);
 
-    for (i = 0; i<arr->size; i++ ){{
-        
-        {num_func}_get_order_im_to( order, &arr->p_data[i], &res->p_data[i]);
+    for (i = 0; i < oarr_size(arr); i++){{
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        {arr_func}_gather(res, i, &r);
+        {arr_func}_gather(arr, i, &x);
+        {num_func}_get_order_im_to( order, &x, &r);
+        {arr_func}_scatter(&r, i, res);
 
     }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 {arr_type} {arr_func}_get_order_im( ord_t order, {arr_type}* arr){{
-    
+
     {arr_type} res;
 
-    res = {arr_func}_zeros( arr->nrows, arr->ncols);
+    res = {arr_func}_zeros( oarr_nrows(arr), oarr_ncols(arr));
 
     {arr_func}_get_order_im_to( order, arr, &res);
 
@@ -61,26 +81,34 @@ void {arr_func}_get_order_im_to( ord_t order, {arr_type}* arr, {arr_type}* res){
 
 // ****************************************************************************************************
 void {arr_func}_truncate_im_to( imdir_t idx, ord_t order, {arr_type}* arr, {arr_type}* res){{
-    
+
     uint64_t i;
+    {num_type} x, r;
 
     {arr_func}_dimCheck_OO_elementwise(arr,res,res);
 
-    for (i = 0; i<arr->size; i++ ){{
-        
-        {num_func}_truncate_im_to( idx, order, &arr->p_data[i], &res->p_data[i]);
+    for (i = 0; i < oarr_size(arr); i++){{
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        {arr_func}_gather(res, i, &r);
+        {arr_func}_gather(arr, i, &x);
+        {num_func}_truncate_im_to( idx, order, &x, &r);
+        {arr_func}_scatter(&r, i, res);
 
     }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 {arr_type} {arr_func}_truncate_im( imdir_t idx, ord_t order, {arr_type}* arr){{
-    
+
     {arr_type} res;
 
-    res = {arr_func}_zeros( arr->nrows, arr->ncols);
+    res = {arr_func}_zeros( oarr_nrows(arr), oarr_ncols(arr));
 
     {arr_func}_truncate_im_to( idx, order, arr, &res);
 
@@ -93,18 +121,25 @@ void {arr_func}_truncate_im_to( imdir_t idx, ord_t order, {arr_type}* arr, {arr_
 // ****************************************************************************************************
 void {arr_func}_copy_to({arr_type}* arr, {arr_type}* res){{
 
-    uint64_t i;
-    // TODO: add allocation check.
-    if(res->nrows != arr->nrows || res->ncols != arr->ncols || res->size != arr->size){{
+    uint64_t n = oarr_size(arr), d;
+
+    if (oarr_nrows(res) != oarr_nrows(arr) || oarr_ncols(res) != oarr_ncols(arr)){{
         printf("ERROR: Assignment mismatch in dimensions. Check destination.\n");
         exit(OTI_undetErr);
-    }} 
+    }}
 
-    for (i=0; i<arr->size; i++){{
+    if (n == 0 || {arr_func}_alias(arr, res)){{
+        return;
+    }}
 
-        {num_func}_copy_to(&arr->p_data[i],&res->p_data[i]);
+    for (d = 0; d < {module_name_upper}_NBLOCKS; d++){{
+
+        memcpy(oarr_data(res) + d * oarr_bstride(res), oarr_data(arr) + d * oarr_bstride(arr),
+               n * sizeof(coeff_t));
 
     }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
@@ -125,40 +160,37 @@ void {arr_func}_copy_to({arr_type}* arr, {arr_type}* res){{
 // Setter by one index.
 
 // ****************************************************************************************************
-inline void {arr_func}_set_all_r( coeff_t num, {arr_type}* arr){{
-    
+void {arr_func}_set_all_r( coeff_t num, {arr_type}* arr){{
+
     uint64_t i;
 
-    for (i = 0; i<arr->size; i++ ){{
-        {arr_func}_set_item_i_r( num, i, arr);
+    for (i = 0; i < oarr_size(arr); i++){{
+        {arr_func}_scatter_r(num, i, arr);
     }}
+
+    {arr_func}_pin(arr);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void {arr_func}_set_r( coeff_t num, {arr_type}* arr){{
-    
-    uint64_t i;
+void {arr_func}_set_r( coeff_t num, {arr_type}* arr){{
 
-    for (i = 0; i<arr->size; i++ ){{
-        {arr_func}_set_item_i_r( num, i, arr);
-    }}
+    {arr_func}_set_all_r(num, arr);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void {arr_func}_set_item_i_r( coeff_t num, uint64_t i, {arr_type}* arr){{
-        
-    if( i<arr->size ){{
-        
-        {num_func}_set_r( num, &arr->p_data[i]);
+void {arr_func}_set_item_i_r( coeff_t num, uint64_t i, {arr_type}* arr){{
+
+    if (i < oarr_size(arr)){{
+
+        {arr_func}_scatter_r(num, {arr_func}_at_rm(arr, i), arr);
+        {arr_func}_pin(arr);
 
     }} else {{
 
-        // res = {num_func}_init();
-        
         printf("ERROR: Index out of bounds in {arr_func}_get_item_i(...)\n Exiting...\n");
         exit(OTI_BadIndx);
 
@@ -168,59 +200,61 @@ inline void {arr_func}_set_item_i_r( coeff_t num, uint64_t i, {arr_type}* arr){{
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void {arr_func}_set_item_ij_r( coeff_t num, uint64_t i, uint64_t j, {arr_type}* arr){{
+void {arr_func}_set_item_ij_r( coeff_t num, uint64_t i, uint64_t j, {arr_type}* arr){{
 
-    {arr_func}_set_item_i_r( num, j + i*arr->ncols, arr);
+    {arr_func}_set_item_i_r( num, j + i * oarr_ncols(arr), arr);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void {arr_func}_set_all_o( {num_type}* num, {arr_type}* arr){{
+void {arr_func}_set_all_o( {num_type}* num, {arr_type}* arr){{
 
     uint64_t i;
+    {num_type} x = *num;
 
-    for (i = 0; i<arr->size; i++ ){{
-        {arr_func}_set_item_i_o( num, i, arr);
+    for (i = 0; i < oarr_size(arr); i++){{
+        {arr_func}_scatter(&x, i, arr);
     }}
+
+    {arr_func}_pin(arr);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void {arr_func}_set_o( {num_type}* num, {arr_type}* arr){{
+void {arr_func}_set_o( {num_type}* num, {arr_type}* arr){{
 
-    uint64_t i;
-
-    for (i = 0; i<arr->size; i++ ){{
-        {arr_func}_set_item_i_o( num, i, arr);
-    }}
+    {arr_func}_set_all_o(num, arr);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void {arr_func}_set_item_i_o( {num_type}* src, uint64_t i, {arr_type}* arr){{
-    
-    if (i < arr->size){{
+void {arr_func}_set_item_i_o( {num_type}* src, uint64_t i, {arr_type}* arr){{
 
-        {num_func}_copy_to(src, &arr->p_data[i]);
+    if (i < oarr_size(arr)){{
 
-    }}  else {{
-        
+        {arr_func}_scatter(src, {arr_func}_at_rm(arr, i), arr);
+        {arr_func}_pin(arr);
+
+    }} else {{
+
         printf("ERROR: Index out of bounds in {arr_func}_get_item_i(...)\n Exiting...\n");
         exit(OTI_BadIndx);
 
     }}
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void {arr_func}_set_item_ij_o( {num_type}* num, uint64_t i, uint64_t j, {arr_type}* arr){{
+void {arr_func}_set_item_ij_o( {num_type}* num, uint64_t i, uint64_t j, {arr_type}* arr){{
 
-    if ( i < arr->nrows && j < arr->ncols ){{
+    if ( i < oarr_nrows(arr) && j < oarr_ncols(arr) ){{
 
-        {arr_func}_set_item_i_o( num, j + i*arr->ncols, arr);
+        {arr_func}_scatter(num, {arr_func}_at(arr, i, j), arr);
+        {arr_func}_pin(arr);
 
     }} else {{
 
@@ -233,153 +267,141 @@ inline void {arr_func}_set_item_ij_o( {num_type}* num, uint64_t i, uint64_t j, {
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void {arr_func}_set_slice_O( {arr_type}* arr, 
+void {arr_func}_set_slice_O( {arr_type}* arr,
                         int64_t starti, int64_t stopi, int64_t stepi,
                         int64_t startj, int64_t stopj, int64_t stepj,
                          {arr_type}* res){{
 
     int64_t ncols = 0, nrows = 0; // Resulting number of rows and columns
-    int64_t i, j, ii, jj; 
-
-    // Handle broadcasting?
+    int64_t i, j, ii, jj;
+    {arr_type} src = {arr_func}_init();
+    {num_type} x;
 
     nrows = slice_size(starti, stopi, stepi);
     ncols = slice_size(startj, stopj, stepj);
 
-    // printf("nrows: %lld, ncols %lld \n",nrows, ncols);
-
-    // printf("i: (%lld, %lld, %lld) \n", starti, stopi, stepi);
-    // printf("j: (%lld, %lld, %lld) \n", startj, stopj, stepj);
-
     // Check dimensions:
-    if ( (arr->ncols != ncols) ||
-         (arr->nrows != nrows)    ){{
+    if ( ((int64_t)oarr_ncols(arr) != ncols) || ((int64_t)oarr_nrows(arr) != nrows) ){{
 
         printf("ERROR: Wrong dimensions for input array.\n");
         exit(OTI_BadIndx);
 
     }}
-    
+
+    // A value that is the target itself is read from a copy (1.x read and wrote element by element).
+    if ({arr_func}_alias(arr, res)){{
+        src = {arr_func}_copy(arr);
+        arr = &src;
+    }}
+
     ii = starti;
-    
+
     for ( i = 0; i < nrows; i++){{
 
         jj = startj;
-        
+
         for ( j = 0; j < ncols; j++){{
 
-            // printf("Setting result ( i, j) (%lld,%lld) from source (ii,jj) (%lld,%lld) \n", i, j, ii, jj);
-            // printf("( i, j) (%lld,%lld) equates: %lld\n",  i,  j,  j +  i * res->ncols );
-            // printf("(ii,jj) (%lld,%lld) equates: %lld\n", ii, jj, jj + ii * arr->ncols );
-
-            {num_func}_copy_to( &arr->p_data[  j +  i * arr->ncols ], 
-                          &res->p_data[ jj + ii * res->ncols ]);
+            {arr_func}_gather(arr, {arr_func}_at(arr, (uint64_t)i, (uint64_t)j), &x);
+            {arr_func}_scatter(&x, {arr_func}_at(res, (uint64_t)ii, (uint64_t)jj), res);
 
             jj += stepj;
-        
-        }}   
+
+        }}
 
         ii += stepi;
 
     }}
+
+    {arr_func}_free(&src);
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void {arr_func}_set_slice_o( {num_type}* num, 
+void {arr_func}_set_slice_o( {num_type}* num,
                         int64_t starti, int64_t stopi, int64_t stepi,
                         int64_t startj, int64_t stopj, int64_t stepj,
                          {arr_type}* res){{
 
     int64_t ncols = 0, nrows = 0; // Resulting number of rows and columns
-    int64_t i, j, ii, jj; 
+    int64_t i, j, ii, jj;
+    {num_type} x = *num;
 
-    // Handle broadcasting?
     nrows = slice_size(starti, stopi, stepi);
     ncols = slice_size(startj, stopj, stepj);
 
     // Check dimensions:
-    if ( (res->ncols < ncols) ||
-         (res->nrows < nrows)    ){{
+    if ( ((int64_t)oarr_ncols(res) < ncols) || ((int64_t)oarr_nrows(res) < nrows) ){{
 
         printf("ERROR: Wrong dimensions resulting slicing array.\n");
         exit(OTI_BadIndx);
 
     }}
-    
+
     ii = starti;
-    
+
     for ( i = 0; i < nrows; i++){{
 
         jj = startj;
-        
+
         for ( j = 0; j < ncols; j++){{
 
-            {num_func}_set_o( num, 
-                       &res->p_data[ jj + ii * res->ncols ]);
+            {arr_func}_scatter(&x, {arr_func}_at(res, (uint64_t)ii, (uint64_t)jj), res);
 
             jj += stepj;
-        
-        }}   
+
+        }}
 
         ii += stepi;
 
     }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void {arr_func}_set_slice_r( coeff_t val, 
+void {arr_func}_set_slice_r( coeff_t val,
                         int64_t starti, int64_t stopi, int64_t stepi,
                         int64_t startj, int64_t stopj, int64_t stepj,
                          {arr_type}* res){{
 
     int64_t ncols = 0, nrows = 0; // Resulting number of rows and columns
-    int64_t i, j, ii, jj; 
-
-    // Handle broadcasting?
+    int64_t i, j, ii, jj;
 
     nrows = slice_size(starti, stopi, stepi);
     ncols = slice_size(startj, stopj, stepj);
 
-    // printf("nrows: %lld, ncols %lld \n",nrows, ncols);
-
-    // printf("i: (%lld, %lld, %lld) \n", starti, stopi, stepi);
-    // printf("j: (%lld, %lld, %lld) \n", startj, stopj, stepj);
-
     // Check dimensions:
-    if ( (res->ncols < ncols) ||
-         (res->nrows < nrows)    ){{
+    if ( ((int64_t)oarr_ncols(res) < ncols) || ((int64_t)oarr_nrows(res) < nrows) ){{
 
         printf("ERROR: Wrong dimensions resulting slicing array.\n");
         exit(OTI_BadIndx);
 
     }}
-    
+
     ii = starti;
-    
+
     for ( i = 0; i < nrows; i++){{
 
         jj = startj;
-        
+
         for ( j = 0; j < ncols; j++){{
 
-            // printf("Setting result ( i, j) (%lld,%lld) from source (ii,jj) (%lld,%lld) \n", i, j, ii, jj);
-            // printf("( i, j) (%lld,%lld) equates: %lld\n",  i,  j,  j +  i * res->ncols );
-            // printf("(ii,jj) (%lld,%lld) equates: %lld\n", ii, jj, jj + ii * arr->ncols );
-
-            {num_func}_set_r( val, 
-                        &res->p_data[ jj + ii * res->ncols ]);
+            {arr_func}_scatter_r(val, {arr_func}_at(res, (uint64_t)ii, (uint64_t)jj), res);
 
             jj += stepj;
-        
-        }}   
+
+        }}
 
         ii += stepi;
 
     }}
+
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
@@ -394,187 +416,218 @@ void {arr_func}_set_O( {arr_type}* arrin, {arr_type}* arr){{
 
 // ****************************************************************************************************
 darr_t {arr_func}_get_im(imdir_t idx, ord_t order, {arr_type}* arr){{
-    
-    darr_t res = darr_zeros( arr->nrows, arr->ncols);
+
+    darr_t res = darr_zeros( oarr_nrows(arr), oarr_ncols(arr));
     uint64_t i;
-    
-    for( i = 0; i < arr->size ; i++ ){{
-        
-        darr_set_item_i(  
-            {num_func}_get_item( idx, order, &arr->p_data[i]), 
-            i, &res);
+    {num_type} x;
+
+    // darr_t is row-major: element i of res is the 1.x linear index i.
+    for( i = 0; i < oarr_size(arr) ; i++ ){{
+
+        {arr_func}_gather(arr, {arr_func}_at_rm(arr, i), &x);
+        darr_set_item_i( {num_func}_get_item( idx, order, &x), i, &res);
 
     }}
 
     return res;
-    
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 {arr_type} {arr_func}_extract_im(imdir_t idx, ord_t order, {arr_type}* arr){{
-    
-    {arr_type} res = {arr_func}_zeros( arr->nrows, arr->ncols);
-    
+
+    {arr_type} res = {arr_func}_zeros( oarr_nrows(arr), oarr_ncols(arr));
+
     {arr_func}_extract_im_to( idx, order, arr, &res);
 
     return res;
-    
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void {arr_func}_extract_im_to(imdir_t idx, ord_t order, {arr_type}* arr, {arr_type}* res){{
-    
+
     uint64_t i;
-    
+    {num_type} x, r;
+
     // Check first dimensions.
     {arr_func}_dimCheck_OO_elementwise(arr,arr,res);
 
-    for( i = 0; i < arr->size ; i++ ){{
-                
-        {num_func}_extract_im_to( idx, order, &arr->p_data[i], &res->p_data[i]);
+    for( i = 0; i < oarr_size(arr) ; i++ ){{
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        {arr_func}_gather(res, i, &r);
+        {arr_func}_gather(arr, i, &x);
+        {num_func}_extract_im_to( idx, order, &x, &r);
+        {arr_func}_scatter(&r, i, res);
 
     }}
-    
+
+    {arr_func}_pin(res);
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 darr_t {arr_func}_get_deriv(imdir_t idx, ord_t order, {arr_type}* arr){{
-    
-    darr_t res = darr_zeros( arr->nrows, arr->ncols);
+
+    darr_t res = darr_zeros( oarr_nrows(arr), oarr_ncols(arr));
     uint64_t i;
-    
-    for( i = 0; i < arr->size ; i++ ){{
-        
-        darr_set_item_i(  
-            {num_func}_get_deriv( idx, order, &arr->p_data[i]), 
-            i, &res);
+    {num_type} x;
+
+    for( i = 0; i < oarr_size(arr) ; i++ ){{
+
+        {arr_func}_gather(arr, {arr_func}_at_rm(arr, i), &x);
+        darr_set_item_i( {num_func}_get_deriv( idx, order, &x), i, &res);
 
     }}
 
     return res;
-    
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 {arr_type} {arr_func}_get_im_o(imdir_t idx, ord_t order, {arr_type}* arr){{
-    
-    {arr_type} res = {arr_func}_zeros( arr->nrows, arr->ncols);
-    
+
+    {arr_type} res = {arr_func}_zeros( oarr_nrows(arr), oarr_ncols(arr));
+
     {arr_func}_get_im_to( idx, order, arr, &res);
 
     return res;
-    
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void {arr_func}_get_im_to(imdir_t idx, ord_t order, {arr_type}* arr, {arr_type}* res){{
-    
+
     uint64_t i;
-    
+    {num_type} x, r;
+
     // Check first dimensions.
     {arr_func}_dimCheck_OO_elementwise(arr,arr,res);
 
-    for( i = 0; i < arr->size ; i++ ){{
-        
-        {num_func}_get_im_to_o( idx, order, &arr->p_data[i], &res->p_data[i]);
+    for( i = 0; i < oarr_size(arr) ; i++ ){{
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        {arr_func}_gather(res, i, &r);
+        {arr_func}_gather(arr, i, &x);
+        {num_func}_get_im_to_o( idx, order, &x, &r);
+        {arr_func}_scatter(&r, i, res);
 
     }}
-    
+
+    {arr_func}_pin(res);
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 {arr_type} {arr_func}_get_deriv_o(imdir_t idx, ord_t order, {arr_type}* arr){{
-    
-    {arr_type} res = {arr_func}_zeros( arr->nrows, arr->ncols);
-    
+
+    {arr_type} res = {arr_func}_zeros( oarr_nrows(arr), oarr_ncols(arr));
+
     {arr_func}_get_deriv_to( idx, order, arr, &res);
 
     return res;
-    
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void {arr_func}_get_deriv_to(imdir_t idx, ord_t order, {arr_type}* arr, {arr_type}* res){{
-    
+
     uint64_t i;
-    
+    {num_type} x, r;
+
     // Check first dimensions.
     {arr_func}_dimCheck_OO_elementwise(arr,arr,res);
 
-    for( i = 0; i < arr->size ; i++ ){{
-        
-        {num_func}_get_deriv_to( idx, order, &arr->p_data[i], &res->p_data[i]);
+    for( i = 0; i < oarr_size(arr) ; i++ ){{
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        {arr_func}_gather(res, i, &r);
+        {arr_func}_gather(arr, i, &x);
+        {num_func}_get_deriv_to( idx, order, &x, &r);
+        {arr_func}_scatter(&r, i, res);
 
     }}
-    
+
+    {arr_func}_pin(res);
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 {arr_type} {arr_func}_extract_deriv(imdir_t idx, ord_t order, {arr_type}* arr){{
-    
-    {arr_type} res = {arr_func}_zeros( arr->nrows, arr->ncols);
-    
+
+    {arr_type} res = {arr_func}_zeros( oarr_nrows(arr), oarr_ncols(arr));
+
     {arr_func}_extract_deriv_to( idx, order, arr, &res);
 
     return res;
-    
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void {arr_func}_extract_deriv_to(imdir_t idx, ord_t order, {arr_type}* arr, {arr_type}* res){{
-    
+
     uint64_t i;
-    
+    {num_type} x, r;
+
     // Check first dimensions.
     {arr_func}_dimCheck_OO_elementwise(arr,arr,res);
 
-    for( i = 0; i < arr->size ; i++ ){{
-                
-        {num_func}_extract_deriv_to( idx, order, &arr->p_data[i], &res->p_data[i]);
+    for( i = 0; i < oarr_size(arr) ; i++ ){{
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        {arr_func}_gather(res, i, &r);
+        {arr_func}_gather(arr, i, &x);
+        {num_func}_extract_deriv_to( idx, order, &x, &r);
+        {arr_func}_scatter(&r, i, res);
 
     }}
-    
+
+    {arr_func}_pin(res);
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // Getters.
 // ****************************************************************************************************
-inline {num_type} {arr_func}_get_item_i({arr_type}* arr, uint64_t i){{
-    
+{num_type} {arr_func}_get_item_i({arr_type}* arr, uint64_t i){{
+
     {num_type} res;
 
     // Check boundness
-    if (i < arr->size){{
+    if (i < oarr_size(arr)){{
 
-        res = arr->p_data[i];
-        
+        {arr_func}_gather(arr, {arr_func}_at_rm(arr, i), &res);
+
     }} else {{
 
-        // res = {num_func}_init();
-        
         printf("ERROR: Index out of bounds in {arr_func}_get_item_i(...)\n Exiting...\n");
         exit(OTI_BadIndx);
 
     }}
 
     return res;
-    
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 {num_type} {arr_func}_get_item_ij({arr_type}* arr, uint64_t i, uint64_t j){{
 
-    {num_type} res = {arr_func}_get_item_i(arr, j + i*arr->ncols );
+    {num_type} res = {arr_func}_get_item_i(arr, j + i * oarr_ncols(arr) );
 
     return res;
 
@@ -583,40 +636,41 @@ inline {num_type} {arr_func}_get_item_i({arr_type}* arr, uint64_t i){{
 
 // ****************************************************************************************************
 void {arr_func}_get_item_i_to({arr_type}* arr, uint64_t i, {num_type}* res){{
-    
-    // Check boundness
-    if (i < arr->size){{
 
-        {num_func}_copy_to( &arr->p_data[i], res);
-        
+    // Check boundness
+    if (i < oarr_size(arr)){{
+
+        {arr_func}_gather(arr, {arr_func}_at_rm(arr, i), res);
+
     }} else {{
-        // Raise error?
+
         printf("ERROR: Index out of bounds in {arr_func}_get_item_i_to(...)\n");
         exit(OTI_BadIndx);
+
     }}
-    
+
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void {arr_func}_get_item_ij_to({arr_type}* arr, uint64_t i, uint64_t j, {num_type}* res){{
 
-    {arr_func}_get_item_i_to(arr, j + i*arr->ncols, res);
+    {arr_func}_get_item_i_to(arr, j + i * oarr_ncols(arr), res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-{arr_type} {arr_func}_get_slice( {arr_type}* arr, 
+{arr_type} {arr_func}_get_slice( {arr_type}* arr,
                         int64_t starti, int64_t stopi, int64_t stepi,
                         int64_t startj, int64_t stopj, int64_t stepj){{
 
     uint64_t ncols, nrows; // Resulting number of rows and columns
-    {arr_type} res = {arr_func}_init();
+    {arr_type} res;
 
     nrows = slice_size(starti, stopi, stepi);
     ncols = slice_size(startj, stopj, stepj);
-    
+
     res = {arr_func}_zeros( nrows, ncols);
 
     {arr_func}_get_slice_to( arr, starti, stopi, stepi, startj, stopj, stepj, &res);
@@ -626,49 +680,53 @@ void {arr_func}_get_item_ij_to({arr_type}* arr, uint64_t i, uint64_t j, {num_typ
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void {arr_func}_get_slice_to( {arr_type}* arr, 
+void {arr_func}_get_slice_to( {arr_type}* arr,
                         int64_t starti, int64_t stopi, int64_t stepi,
                         int64_t startj, int64_t stopj, int64_t stepj,
                          {arr_type}* res){{
 
     int64_t ncols = 0, nrows = 0; // Resulting number of rows and columns
-    int64_t i, j, ii, jj; 
-
-    // Handle broadcasting?
+    int64_t i, j, ii, jj;
+    {arr_type} src = {arr_func}_init();
+    {num_type} x;
 
     nrows = slice_size(starti, stopi, stepi);
     ncols = slice_size(startj, stopj, stepj);
 
     // Check dimensions:
-    if ( (res->ncols != ncols) || (res->nrows != nrows) ){{
+    if ( ((int64_t)oarr_ncols(res) != ncols) || ((int64_t)oarr_nrows(res) != nrows) ){{
 
         printf("ERROR: Wrong dimensions resulting slicing array.\n");
         exit(OTI_BadIndx);
 
     }}
-    
+
+    if ({arr_func}_alias(arr, res)){{
+        src = {arr_func}_copy(arr);
+        arr = &src;
+    }}
+
     ii = starti;
-    
+
     for ( i = 0; i < nrows; i++){{
 
         jj = startj;
-        
+
         for ( j = 0; j < ncols; j++){{
 
-            // printf("Setting result ( i, j) (%lld,%lld) from source (ii,jj) (%lld,%lld) \n", i, j, ii, jj);
-            // printf("( i, j) (%lld,%lld) equates: %lld\n",  i,  j,  j +  i * res->ncols );
-            // printf("(ii,jj) (%lld,%lld) equates: %lld\n", ii, jj, jj + ii * arr->ncols );
-
-            {num_func}_copy_to( &arr->p_data[ jj + ii * arr->ncols ], 
-                          &res->p_data[  j +  i * res->ncols ]);
+            {arr_func}_gather(arr, {arr_func}_at(arr, (uint64_t)ii, (uint64_t)jj), &x);
+            {arr_func}_scatter(&x, {arr_func}_at(res, (uint64_t)i, (uint64_t)j), res);
 
             jj += stepj;
-        
-        }}   
+
+        }}
 
         ii += stepi;
 
     }}
+
+    {arr_func}_free(&src);
+    {arr_func}_pin(res);
 
 }}
 // ----------------------------------------------------------------------------------------------------
@@ -681,11 +739,11 @@ void {arr_func}_get_slice_to( {arr_type}* arr,
     uint64_t i;
 
     res = {arr_func}_zeros( nrows, nrows);
-    
-    for (i=0; i<res.nrows; i++ ){{
-        res.p_data[ i + i*res.ncols ].{real_str} = 1.0;
+
+    for (i = 0; i < nrows; i++){{
+        oarr_data(&res)[{arr_func}_at(&res, i, i)] = 1.0;
     }}
-    
+
     return res;
 
 }}
@@ -696,13 +754,13 @@ void {arr_func}_get_slice_to( {arr_type}* arr,
 
     {arr_type}  res;
     uint64_t i;
-    
-    res = {arr_func}_createEmpty(nrows, ncols);
 
-    for (i=0; i<res.size; i++ ){{
-        {num_func}_set_r(1.0,&res.p_data[i]);
+    res = {arr_func}_zeros(nrows, ncols);
+
+    for (i = 0; i < oarr_size(&res); i++){{
+        oarr_data(&res)[i] = 1.0;
     }}
-    
+
     return res;
 
 }}
@@ -710,49 +768,33 @@ void {arr_func}_get_slice_to( {arr_type}* arr,
 
 // ****************************************************************************************************
 {arr_type} {arr_func}_zeros(uint64_t nrows, uint64_t ncols){{
-    
-    {arr_type}  res;
-    uint64_t i;
-    
-    res = {arr_func}_createEmpty(nrows, ncols);
-    
-    for (i=0; i<res.size; i++ ){{
-        {num_func}_set_r(0.0,&res.p_data[i]);
-    }}
-    
-    return res;
+
+    return {arr_func}_createEmpty(nrows, ncols);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline {arr_type} {arr_func}_empty_like({arr_type}* arr){{
+{arr_type} {arr_func}_empty_like({arr_type}* arr){{
 
-    {arr_type}  res;
-    
-    res = {arr_func}_createEmpty(arr->nrows, arr->ncols);    
-
-    return res;
+    return {arr_func}_createEmpty(oarr_nrows(arr), oarr_ncols(arr));
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline {arr_type} {arr_func}_createEmpty(uint64_t nrows, uint64_t ncols){{
+{arr_type} {arr_func}_createEmpty(uint64_t nrows, uint64_t ncols){{
 
-    {arr_type}  res ;
-    uint64_t size = nrows * ncols;
+    {arr_type} res;
+    oarr_init_empty(&res);
 
-    res.p_data = ({num_type}*) malloc( size * sizeof( {num_type} ) );
-
-    if ( res.p_data == NULL ){{
+    // nact = {nbases}, trc_order = {oti_order}, zero-filled; act_order = trc_order (every block live).
+    if (oarr_zeros_to({nbases}, nrows, ncols, {oti_order}, &res) != DN_OK){{
         printf("ERROR: Not enough memory to handle {arr_func}.\n Exiting...\n");
         exit(OTI_OutOfMemory);
     }}
 
-    res.ncols = ncols;
-    res.nrows = nrows;
-    res.size  = size;
+    {arr_func}_pin(&res);
 
     return res;
 
@@ -762,27 +804,16 @@ inline {arr_type} {arr_func}_createEmpty(uint64_t nrows, uint64_t ncols){{
 // ****************************************************************************************************
 void {arr_func}_free({arr_type}* arr){{
 
-    if ( arr->p_data!= NULL ){{
-        free(arr->p_data);
-    }}
-
-    (*arr) = {arr_func}_init();
+    oarr_free(arr);
 
 }}
 // ----------------------------------------------------------------------------------------------------
 
 // Initialization
 // ****************************************************************************************************
-inline {arr_type} {arr_func}_init(void){{
+{arr_type} {arr_func}_init(void){{
 
-    {arr_type} res;
-
-    res.p_data = NULL;
-    res.nrows = 0;
-    res.ncols = 0;
-    res.size  = 0;
-
-    return res;
+    return oarr_init();
 
 }}
 // ----------------------------------------------------------------------------------------------------

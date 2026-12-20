@@ -72,6 +72,12 @@ cpdef truncate(object humdir, object val, object out = None):
 
   tval = type(val)
 
+  if tval is omatm1n30:
+    if out is not None:
+      out[...] = _wrap_dense_result(omat.truncate(val, humdir))
+      return out
+    return _wrap_dense_result(omat.truncate(val, humdir))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -190,6 +196,12 @@ cpdef extract_im(object humdir, object val, object out = None):
 
   tval = type(val)
 
+  if tval is omatm1n30:
+    if out is not None:
+      out[...] = _wrap_dense_result(omat.extract_im(val, humdir))
+      return out
+    return _wrap_dense_result(omat.extract_im(val, humdir))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -306,6 +318,12 @@ cpdef extract_deriv(object humdir, object val, object out = None):
   indx, order = imdir(humdir)
 
   tval = type(val)
+
+  if tval is omatm1n30:
+    if out is not None:
+      out[...] = _wrap_dense_result(omat.extract_deriv(val, humdir))
+      return out
+    return _wrap_dense_result(omat.extract_deriv(val, humdir))
 
   if out is None:
     res_flag = 0
@@ -424,6 +442,9 @@ cpdef get_im(object humdir, object val, object out = None):
 
   tval = type(val)
 
+  if tval is omatm1n30:
+    return omat.get_im(val, humdir)
+
   if out is None:
     res_flag = 0
   # end if 
@@ -540,6 +561,9 @@ cpdef get_deriv(object humdir, object val, object out = None):
   indx, order = imdir(humdir)
 
   tval = type(val)
+
+  if tval is omatm1n30:
+    return omat.get_deriv(val, humdir)
 
   if out is None:
     res_flag = 0
@@ -780,3 +804,20 @@ cdef inline uint64_t binSearch_list(list a, uint64_t x):
 
 #-----------------------------------------------------------------------------------------------------
 
+
+
+#*****************************************************************************************************
+cpdef save(object arr, object filename):
+  """
+  Save a static array in 'OTD' v2 format via pyoti.dense.save.
+  """
+  _dense.save(arr, filename)
+#-----------------------------------------------------------------------------------------------------
+
+#*****************************************************************************************************
+cpdef read(object filename):
+  """
+  Read an 'OTD' file via pyoti.dense.read and project onto fixed (k=1, p=30).
+  """
+  return _wrap_dense_result(_dense.read(filename))
+#-----------------------------------------------------------------------------------------------------

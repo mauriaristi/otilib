@@ -320,26 +320,29 @@ static void test_static(void){
 
     for (i = 0; i < 4; i++){
         for (j = 0; j < 5; j++){
-            a.p_data[j + i * a.ncols].r = (double)(10 * i + j);
+            oarrm2n3_set_item_ij_r((double)(10 * i + j), i, j, &a);
         }
     }
 
     r = oarrm2n3_get_slice(&a, 0, 0, 2, 0, 5, 1);
-    check(r.nrows == 0 && r.ncols == 5, "oarrm2n3_get_slice rows (0, 0, 2): 0 x 5 (was 1 x 5)");
+    check(oarr_nrows(&r) == 0 && oarr_ncols(&r) == 5,
+          "oarrm2n3_get_slice rows (0, 0, 2): 0 x 5 (was 1 x 5)");
     oarrm2n3_free(&r);
     r = oarrm2n3_get_slice(&a, 2, 0, 1, 0, 5, 1);
-    check(r.nrows == 0 && r.ncols == 5, "oarrm2n3_get_slice rows (2, 0, 1), stop < start: 0 x 5");
+    check(oarr_nrows(&r) == 0 && oarr_ncols(&r) == 5,
+          "oarrm2n3_get_slice rows (2, 0, 1), stop < start: 0 x 5");
     oarrm2n3_free(&r);
     r = oarrm2n3_get_slice(&a, 3, -1, -1, 2, 2, -3);
-    check(r.nrows == 4 && r.ncols == 0, "oarrm2n3_get_slice cols (2, 2, -3): 4 x 0");
+    check(oarr_nrows(&r) == 4 && oarr_ncols(&r) == 0,
+          "oarrm2n3_get_slice cols (2, 2, -3): 4 x 0");
     oarrm2n3_free(&r);
 
     // Non-empty: rows 3, 2, 1, 0 and columns 0, 3.
     r = oarrm2n3_get_slice(&a, 3, -1, -1, 0, 5, 3);
-    ok = (r.nrows == 4 && r.ncols == 2);
+    ok = (oarr_nrows(&r) == 4 && oarr_ncols(&r) == 2);
     for (i = 0; ok && i < 4; i++){
         for (j = 0; j < 2; j++){
-            ok = ok && r.p_data[j + i * r.ncols].r == (double)(10 * (3 - i) + 3 * j);
+            ok = ok && oarrm2n3_get_item_ij(&r, i, j).r == (double)(10 * (3 - i) + 3 * j);
         }
     }
     check(ok, "oarrm2n3_get_slice (3, -1, -1) x (0, 5, 3): values");
@@ -347,7 +350,7 @@ static void test_static(void){
 
     // Extreme steps, one element each (post-increments 0 + INT64_MAX and 4 + INT64_MIN representable).
     r = oarrm2n3_get_slice(&a, 0, 4, INT64_MAX, 4, -1, INT64_MIN);
-    check(r.nrows == 1 && r.ncols == 1 && r.p_data[0].r == 4.0,
+    check(oarr_nrows(&r) == 1 && oarr_ncols(&r) == 1 && oarrm2n3_get_item_ij(&r, 0, 0).r == 4.0,
           "oarrm2n3_get_slice (0, 4, INT64_MAX) x (4, -1, INT64_MIN): 1 x 1, value");
     oarrm2n3_free(&r);
     oarrm2n3_free(&a);

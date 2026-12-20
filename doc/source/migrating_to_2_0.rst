@@ -117,8 +117,8 @@ A chained assignment such as ``A[1:3][0] = v`` writes into ``A`` only when the f
 (dense ``omat`` or semi-sparse ``oarrss``); elsewhere it writes into a discarded copy. Use one subscript:
 ``A[1, :] = v``.
 
-Static array classes (``omatmXnY``, ...) keep the 1.x matrix indexing and copies; they are provisional
-in 2.0 and will follow ``pyoti.dense`` in a later 2.x release.
+Static array classes (``omatmXnY``, ...) subclass ``pyoti.dense.omat`` in 2.0 and follow the same
+NumPy indexing, view, and copy rules as ``pyoti.dense``.
 
 5. Read-only exports
 ~~~~~~~~~~~~~~~~~~~~
@@ -142,8 +142,9 @@ taken from ``K.real`` cannot be modified in place: ``K.real.data[:] = ...`` and 
 raise ``ValueError``, and ``sort_indices()`` / ``sum_duplicates()`` do nothing on a canonical matrix
 (SciPy has nothing to change). Take ``K.real.copy()`` first if you need SciPy to modify the matrix.
 
-Unchanged: static arrays, sparse Gauss ``.real`` (a real Gauss ``dmatfe`` object) and
-``dmat.to_numpy()`` (a writable view of a real array).
+Unchanged: sparse Gauss ``.real`` (a real Gauss ``dmatfe`` object) and ``dmat.to_numpy()`` (a writable
+view of a real array). Static arrays (``omatmXnY``) subclass ``pyoti.dense.omat`` and return the same
+read-only views.
 
 6. Growth with live views or exports
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -234,8 +235,11 @@ dimensions and are removed in a later release.
 11. Static arrays
 ~~~~~~~~~~~~~~~~~
 
-The static modules' array classes are provisional in 2.0. Static scalars are unchanged. Static modules
-are not supported by ``pyoti.fem.set_global_algebra`` until they follow ``pyoti.dense``.
+All 17 static array classes (``omatmXnY``) subclass ``pyoti.dense.omat`` backed by fixed-``(k, p)``
+dense SoA ``oarr_t`` storage. They follow the same NumPy indexing, n-D shapes, views, read-only
+``.real`` / ``get_block``, creator rules (including Rule C2), linear algebra, and ``'OTD'`` v2
+``save`` / ``read`` as ``pyoti.dense``. Static scalars (``onummXnY``) remain fixed-size C structs
+and are unchanged.
 
 
 FEM users

@@ -170,3 +170,16 @@ foreach(p9_test sparse_interop real_gauss)
         add_test(NAME c_phase9_${p9_test}_test COMMAND test_c_phase9_${p9_test})
     endif()
 endforeach()
+
+# Static arrays as fixed-(k, p) dense SoA and Fortran cwrap wrappers (PLAN-ndarray.md Phase 10).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_static_array.c")
+    add_executable(test_c_static_array test_static_array.c)
+    target_link_libraries(test_c_static_array oti oticwrap ${LINK_TARGET_OMP_C})
+    add_test(NAME c_static_array_test COMMAND test_c_static_array)
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_static_cwrap.c")
+    add_executable(test_c_static_cwrap test_static_cwrap.c)
+    target_link_libraries(test_c_static_cwrap oti oticwrap ${LINK_TARGET_OMP_C})
+    add_test(NAME c_static_cwrap_test COMMAND test_c_static_cwrap)
+endif()

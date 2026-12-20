@@ -76,6 +76,7 @@ set(_pyoti_copy_files
   auxFunctions.py
   fmod_writer.py
   cmod_writer.py
+  block_kernel_writer.py
   base_derivs_fortran.f90
   core_functions.f90
 )

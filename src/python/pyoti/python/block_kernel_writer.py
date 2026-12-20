@@ -5,12 +5,14 @@ A static array over k bases at truncation order p is a dense SoA array (``oarr_t
 ``nact = k`` and ``trc_order = p``: ``1 + sum_q N_q(k)`` blocks, block 0 the real part and direction
 i of order q the block ``C(k + q - 1, q - 1) + i`` (dense colex order). For every product triple
 (i, j, r) of the truncation's product table, the generated kernels run ``R_r[e] += A_i[e] * B_j[e]``
-over all elements, one loop per triple. Three kernels per (k, p):
+over all elements, one loop per triple. Five kernels per (k, p):
 
 - ``oarrm{k}n{p}_kernel_mul``: ``R = A * B``;
 - ``oarrm{k}n{p}_kernel_trunc_mul``: ``R = A_im * B_im``, the product of the imaginary parts (orders
   >= 1 of both operands, the static ``truncmul``); the real and order-1 blocks of ``R`` are zero;
-- ``oarrm{k}n{p}_kernel_mul_acc``: ``R += A * B``, the in-place accumulate form.
+- ``oarrm{k}n{p}_kernel_mul_acc``: ``R += A * B``, the in-place accumulate form;
+- ``oarrm{k}n{p}_kernel_mul_o`` / ``_mul_acc_o``: the same with a scalar first operand (one
+  coefficient per block, ``a[d]``, broadcast over the elements: the dense ``a_bcast`` path).
 
 Each takes block pointers, one block stride per operand (in elements, ``strides[0]`` of the 7a
 ``(nblocks, *S)`` descriptor) and the element count of a contiguous run: block d of A holds elements
@@ -24,7 +26,10 @@ are bit-identical.
 The product table is computed here from the colex rank of the merged direction tuples (the rank
 fallback of the dense kernels), so the generator needs no compiled ``pyoti``. ``--verify-dhelp``
 cross-checks it against the library's direction helper (``pyoti.core``) when one is importable.
-The output goes to a build directory; nothing is wired into the library yet.
+``write_files`` writes a standalone ``.h`` / ``.c`` pair to a build directory (the opt-in harness
+``tools/static_block``). ``library_source`` returns the kernels the static library uses as
+file-local (``static``) functions; ``cmod_writer.py`` puts them in each combination's
+``array/kernels.c`` (Phase 10 item 3).
 
 Examples
 --------
@@ -45,7 +50,11 @@ STATIC_COMBINATIONS = (
 )
 TOP = '// ' + '*' * 103 + '\n'
 BOTTOM = '// ' + '-' * 103 + '\n'
-KINDS = ('mul', 'trunc_mul', 'mul_acc')
+KINDS = ('mul', 'trunc_mul', 'mul_acc', 'mul_o', 'mul_acc_o')
+# Kernels of the static library (array/kernels.c); the library has no truncated array product.
+LIBRARY_KINDS = ('mul', 'mul_acc', 'mul_o', 'mul_acc_o')
+# Scalar-operand kernels and the array kernel whose terms they share.
+SCALAR_KINDS = {'mul_o': 'mul', 'mul_acc_o': 'mul_acc'}
 
 
 # ********************************************************************************************************
@@ -303,7 +312,7 @@ def kernel_name(nbases, trc, kind):
     nbases, trc : int
         Static truncation (k, p).
     kind : str
-        'mul', 'trunc_mul' or 'mul_acc'.
+        One of KINDS.
 
     Returns
     -------
@@ -322,7 +331,7 @@ def kernel_name(nbases, trc, kind):
 
 
 # ********************************************************************************************************
-def prototype(nbases, trc, kind):
+def prototype(nbases, trc, kind, storage=''):
     """
     C prototype of one kernel, without the terminating semicolon or brace.
 
@@ -331,16 +340,32 @@ def prototype(nbases, trc, kind):
     nbases, trc : int
         Static truncation (k, p).
     kind : str
-        'mul', 'trunc_mul' or 'mul_acc'.
+        One of KINDS.
+    storage : str, optional
+        Storage-class prefix (``'static '`` for the library's file-local kernels).
 
     Returns
     -------
     str
         Prototype, wrapped to 106 columns.
+
+    Examples
+    --------
+    >>> print(prototype(1, 1, 'mul_o'))
+    void oarrm1n1_kernel_mul_o(const coeff_t* restrict a, const coeff_t* restrict B, int64_t sb,
+                               coeff_t* restrict R, int64_t sr, int64_t n)
     """
     name = kernel_name(nbases, trc, kind)
-    head = f'void {name}('
+    head = f'{storage}void {name}('
     pad = ' ' * len(head)
+
+    if kind in SCALAR_KINDS:
+
+        return (head + 'const coeff_t* restrict a, const coeff_t* restrict B, int64_t sb,\n'
+                + pad + 'coeff_t* restrict R, int64_t sr, int64_t n)')
+
+    # end if
+
     return (head + 'const coeff_t* restrict A, int64_t sa, const coeff_t* restrict B,\n'
             + pad + 'int64_t sb, coeff_t* restrict R, int64_t sr, int64_t n)')
 
@@ -358,7 +383,7 @@ def kernel_terms(nbases, trc, kind):
     nbases, trc : int
         Static truncation (k, p).
     kind : str
-        'mul', 'trunc_mul' or 'mul_acc'.
+        One of KINDS (a scalar kind has the terms of its array kind).
 
     Returns
     -------
@@ -367,6 +392,7 @@ def kernel_terms(nbases, trc, kind):
         zero (no term reaches them), and whether the first term of each result block assigns.
     """
     nblocks = binomial(nbases + trc, trc)
+    kind = SCALAR_KINDS.get(kind, kind)
 
     if kind == 'trunc_mul':
 
@@ -387,7 +413,7 @@ def kernel_terms(nbases, trc, kind):
 
 
 # ********************************************************************************************************
-def write_kernel(nbases, trc, kind):
+def write_kernel(nbases, trc, kind, storage=''):
     """
     C source of one kernel.
 
@@ -400,7 +426,9 @@ def write_kernel(nbases, trc, kind):
     nbases, trc : int
         Static truncation (k, p).
     kind : str
-        'mul', 'trunc_mul' or 'mul_acc'.
+        One of KINDS.
+    storage : str, optional
+        Storage-class prefix (``'static '`` for the library's file-local kernels).
 
     Returns
     -------
@@ -408,16 +436,34 @@ def write_kernel(nbases, trc, kind):
         Function definition framed by the 106-column dividers.
     """
     terms, zeroed, assign = kernel_terms(nbases, trc, kind)
+    scalar = kind in SCALAR_KINDS
     used_a = sorted({term[0] for term in terms})
     used_b = sorted({term[1] for term in terms})
     used_r = sorted({term[2] for term in terms} | set(zeroed))
-    out = TOP + prototype(nbases, trc, kind) + '{\n\n'
+    out = TOP + prototype(nbases, trc, kind, storage) + '{\n\n'
     out += '    int64_t e;\n'
+
+    if scalar:
+
+        # One coefficient per block of the scalar operand, broadcast over the run.
+        for block in used_a:
+
+            out += f'    const coeff_t a{block} = a[{block}];\n'
+
+        # end for
+
+    # end if
 
     for label, base, stride, blocks in (('a', 'A', 'sa', used_a), ('b', 'B', 'sb', used_b),
                                         ('r', 'R', 'sr', used_r)):
 
         const = 'const ' if label != 'r' else ''
+
+        if label == 'a' and scalar:
+
+            continue
+
+        # end if
 
         for block in blocks:
 
@@ -458,13 +504,15 @@ def write_kernel(nbases, trc, kind):
 
         # end if
 
+        lhs = f'a{a}' if scalar else f'a{a}[e]'
+
         if assign and r not in seen:
 
-            out += f'    for (e = 0; e < n; e++) {{ r{r}[e] = 0.0 + a{a}[e] * b{b}[e]; }}\n'
+            out += f'    for (e = 0; e < n; e++) {{ r{r}[e] = 0.0 + {lhs} * b{b}[e]; }}\n'
 
         else:
 
-            out += f'    for (e = 0; e < n; e++) {{ r{r}[e] += a{a}[e] * b{b}[e]; }}\n'
+            out += f'    for (e = 0; e < n; e++) {{ r{r}[e] += {lhs} * b{b}[e]; }}\n'
 
         # end if
 
@@ -489,7 +537,7 @@ def write_doc(nbases, trc, kind):
     nbases, trc : int
         Static truncation (k, p).
     kind : str
-        'mul', 'trunc_mul' or 'mul_acc'.
+        One of KINDS.
 
     Returns
     -------
@@ -504,6 +552,8 @@ def write_doc(nbases, trc, kind):
                       ' * Products of the imaginary parts only (orders >= 1 of both operands, the\n'
                       ' * static truncmul); the real and order-1 blocks of R are set to zero.\n *\n'),
         'mul_acc': ('in-place accumulate R += A * B.', ''),
+        'mul_o': ('product R = a * B, a scalar.', ''),
+        'mul_acc_o': ('in-place accumulate R += a * B, a scalar.', ''),
     }[kind]
     out = '/**\n'
     out += f' * @brief Static block kernel, k = {nbases}, p = {trc}: {brief}\n'
@@ -513,9 +563,18 @@ def write_doc(nbases, trc, kind):
     out += ' * in the term order of the dense kernel (bit-identical to it under the same FMA\n'
     out += ' * contraction).\n'
     out += ' *\n'
-    out += ' * @param[in]     A  First operand blocks.\n'
-    out += ' * @param[in]     sa Block stride of @p A, in elements.\n'
-    out += ' * @param[in]     B  Second operand blocks; may be @p A.\n'
+    if kind in SCALAR_KINDS:
+
+        out += f' * @param[in]     a  Scalar operand: its {nblocks} coefficients, a[d] for block d.\n'
+
+    else:
+
+        out += ' * @param[in]     A  First operand blocks.\n'
+        out += ' * @param[in]     sa Block stride of @p A, in elements.\n'
+
+    # end if
+
+    out += ' * @param[in]     B  Second operand blocks; may be @p A (not for a scalar kind).\n'
     out += ' * @param[in]     sb Block stride of @p B, in elements.\n'
     out += ' * @param[in,out] R  Result blocks; must not overlap @p A or @p B, nor each other.\n'
     out += ' * @param[in]     sr Block stride of @p R, in elements.\n'
@@ -523,6 +582,44 @@ def write_doc(nbases, trc, kind):
     out += ' */\n'
     out += prototype(nbases, trc, kind) + ';\n' + BOTTOM
     return out
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def library_source(nbases, trc):
+    """
+    The kernels of one static combination, as file-local functions of its translation unit.
+
+    ``cmod_writer.py`` writes this into ``src/c/static/onumm{k}n{p}/array/kernels.c``, which the
+    combination's unity file includes before the array code that calls the kernels.
+
+    Parameters
+    ----------
+    nbases, trc : int
+        Static truncation (k, p).
+
+    Returns
+    -------
+    str
+        Definitions of LIBRARY_KINDS, ``static``, framed by the 106-column dividers.
+
+    Examples
+    --------
+    >>> source = library_source(1, 1)
+    >>> source.count('static void oarrm1n1_kernel_'), 'trunc_mul' in source
+    (4, False)
+    """
+    out = ''
+
+    for kind in LIBRARY_KINDS:
+
+        out += write_kernel(nbases, trc, kind, 'static ') + '\n\n'
+
+    # end for
+
+    return out.rstrip('\n') + '\n'
 
 # end function
 # --------------------------------------------------------------------------------------------------------

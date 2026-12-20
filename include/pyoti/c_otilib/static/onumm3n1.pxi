@@ -12,14 +12,7 @@ cdef extern from "oti/oti.h" nogil:
   
   
   # From ../../../include/oti/static/onumm3n1/array/structures.h
-  
-  ctypedef struct  oarrm3n1_t : # {
-      onumm3n1_t*    p_data;
-      uint64_t       nrows;
-      uint64_t       ncols;
-      uint64_t        size;
-  # } oarrm3n1_t;
-  
+  ctypedef oarr_t oarrm3n1_t
   
   # From ../../../include/oti/static/onumm3n1/scalar/gauss/structures.h
   

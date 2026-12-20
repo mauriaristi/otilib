@@ -247,14 +247,7 @@ cdef object __add__RX__(dmat Rlhs, object rhs, object out = None):
       res = {fearr_pytype}.create( &cFres )
     # end if
   elif trhs == {arr_pytype}:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      {arr_func}_sum_RO_to( &Rlhs.arr, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = {arr_func}_sum_RO( &Rlhs.arr, &Orhs.arr )
-      res = {arr_pytype}.create( &cOres )
-    # end if
+    return _static_binary("sum", Rlhs, rhs, out=out)
   elif trhs == dmat:
     Rrhs = rhs
     Rrhs._sync()
@@ -353,14 +346,7 @@ cdef object __add__oX__({num_pytype} olhs, object rhs, object out = None):
       res = {fearr_pytype}.create( &cFres )
     # end if
   elif trhs == {arr_pytype}:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      {arr_func}_sum_oO_to( &olhs.num, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = {arr_func}_sum_oO( &olhs.num, &Orhs.arr )
-      res = {arr_pytype}.create( &cOres )
-    # end if
+    return _static_binary("sum", olhs, rhs, out=out)
   elif trhs in number_types:
     rrhs = rhs
     if res_flag:
@@ -532,14 +518,7 @@ cdef object __add__rX__(coeff_t rlhs, object rhs, object out = None):
       res = {fearr_pytype}.create( &cFres )
     # end if
   elif trhs == {arr_pytype}:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      {arr_func}_sum_rO_to( rlhs, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = {arr_func}_sum_rO( rlhs, &Orhs.arr )
-      res = {arr_pytype}.create( &cOres )
-    # end if
+    return _static_binary("sum", rlhs, rhs, out=out)
   elif trhs == dmat:
     Rrhs = rhs
     Rrhs._sync()

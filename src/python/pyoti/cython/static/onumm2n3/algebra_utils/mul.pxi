@@ -247,14 +247,7 @@ cdef object __mul__RX__(dmat Rlhs, object rhs, object out = None):
       res = feomatm2n3.create( &cFres )
     # end if
   elif trhs == omatm2n3:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm2n3_mul_RO_to( &Rlhs.arr, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm2n3_mul_RO( &Rlhs.arr, &Orhs.arr )
-      res = omatm2n3.create( &cOres )
-    # end if
+    return _static_binary("mul", Rlhs, rhs, out=out)
   elif trhs == dmat:
     Rrhs = rhs
     Rrhs._sync()
@@ -353,14 +346,7 @@ cdef object __mul__oX__(onumm2n3 olhs, object rhs, object out = None):
       res = feomatm2n3.create( &cFres )
     # end if
   elif trhs == omatm2n3:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm2n3_mul_oO_to( &olhs.num, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm2n3_mul_oO( &olhs.num, &Orhs.arr )
-      res = omatm2n3.create( &cOres )
-    # end if
+    return _static_binary("mul", olhs, rhs, out=out)
   elif trhs in number_types:
     rrhs = rhs
     if res_flag:
@@ -532,14 +518,7 @@ cdef object __mul__rX__(coeff_t rlhs, object rhs, object out = None):
       res = feomatm2n3.create( &cFres )
     # end if
   elif trhs == omatm2n3:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm2n3_mul_rO_to( rlhs, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm2n3_mul_rO( rlhs, &Orhs.arr )
-      res = omatm2n3.create( &cOres )
-    # end if
+    return _static_binary("mul", rlhs, rhs, out=out)
   elif trhs == dmat:
     Rrhs = rhs
     Rrhs._sync()

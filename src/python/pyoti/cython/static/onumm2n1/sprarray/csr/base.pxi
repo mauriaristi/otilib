@@ -80,7 +80,7 @@ cdef class csr_matrix:
           self.p_indices[k] = lilrowsi[j]
           onum = lildatai[j]
           
-          onumm2n1_copy_to( &onum.num, &self.arr.p_data[k])
+          oarrm2n1_set_item_i_o( &onum.num, k, &self.arr)
           
           k+=1
 
@@ -144,11 +144,11 @@ cdef class csr_matrix:
           if type(data[i]) == onumm2n1:
 
             onum = data[i]
-            onumm2n1_copy_to( &onum.num, &self.arr.p_data[i])
+            oarrm2n1_set_item_i_o( &onum.num, i, &self.arr)
 
           else:
             
-            self.arr.p_data[i] = onumm2n1_create_r( data[i] )
+            oarrm2n1_set_item_i_r( data[i], i, &self.arr)
 
           # end if   
 
@@ -208,7 +208,7 @@ cdef class csr_matrix:
     """
     #************************************************************************************************* 
 
-    return self.arr.nrows
+    return oarr_nrows(&self.arr)
 
   #---------------------------------------------------------------------------------------------------
 
@@ -302,9 +302,10 @@ cdef class csr_matrix:
     cdef uint64_t i,j,k = 0
     data = np.empty( (self.nnz,), dtype=np.float64 )
 
-    for i in range( self.arr.size ):
+    # Block 0 (the real part) of the (nnz, 1) data array.
+    for i in range( oarr_size(&self.arr) ):
 
-      data[i] = self.arr.p_data[i].r
+      data[i] = oarr_data(&self.arr)[i]
 
     # end for
 
@@ -342,7 +343,7 @@ cdef class csr_matrix:
     for i in range( self.nrows ):
 
       for j in range(self.p_indptr[i], self.p_indptr[i+1] ):
-        onum.num = self.arr.p_data[j]
+        onum.num = oarrm2n1_get_item_i(&self.arr, j)
 
         out += "({0:3d},{1:3d}) {2}\n".format( i, self.p_indices[j], str(onum) )
         
@@ -595,7 +596,7 @@ cdef void csrmatrix_matmul_SO_to(csr_matrix lhs, omatm2n1 rhs, omatm2n1 res):
 
   cdef uint64_t i, j, k, l;
   cdef ord_t order;
-  cdef onumm2n1_t tmp;
+  cdef onumm2n1_t tmp, xa, xb;
   cdef onumm2n1 olhs;
 
   # check for dimensions.
@@ -619,9 +620,9 @@ cdef void csrmatrix_matmul_SO_to(csr_matrix lhs, omatm2n1 rhs, omatm2n1 res):
         k = lhs.p_indices[l]
         
 
-        onumm2n1_gem_oo_to( &lhs.arr.p_data[l],
-                        &rhs.arr.p_data[ j + k * rhs.ncols ],
-                        &tmp, &tmp)
+        xa = oarrm2n1_get_item_i(&lhs.arr, l)
+        xb = oarrm2n1_get_item_i(&rhs.arr, j + k * rhs.ncols)
+        onumm2n1_gem_oo_to( &xa, &xb, &tmp, &tmp)
 
       # end for
 
@@ -662,7 +663,7 @@ cdef void csrmatrix_trunc_matmul_SO_to(ord_t ord_lhs, csr_matrix lhs, ord_t ord_
 
   cdef uint64_t i, j, k, l;
   cdef ord_t order;
-  cdef onumm2n1_t tmp;
+  cdef onumm2n1_t tmp, xa, xb;
   cdef onumm2n1 olhs;
 
   # check for dimensions.
@@ -685,9 +686,9 @@ cdef void csrmatrix_trunc_matmul_SO_to(ord_t ord_lhs, csr_matrix lhs, ord_t ord_
         # tmp = arr1[i,k] * arr2[k,j] + tmp
         k = lhs.p_indices[l]
 
-        onumm2n1_trunc_gem_oo_to( ord_lhs, &lhs.arr.p_data[l], 
-                              ord_rhs, &rhs.arr.p_data[ j + k * rhs.ncols ],
-                              &tmp, &tmp)
+        xa = oarrm2n1_get_item_i(&lhs.arr, l)
+        xb = oarrm2n1_get_item_i(&rhs.arr, j + k * rhs.ncols)
+        onumm2n1_trunc_gem_oo_to( ord_lhs, &xa, ord_rhs, &xb, &tmp, &tmp)
 
       # end for
 

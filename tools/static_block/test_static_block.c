@@ -2,11 +2,13 @@
 // (src/python/pyoti/python/block_kernel_writer.py) against the dense SoA product, bit for bit.
 //
 // For each (k, p) in {(1, 1), (1, 10), (2, 4), (3, 3), (10, 2)} and each kernel (mul, trunc_mul,
-// mul_acc), the reference is oarr_kernel_mul_acc() (src/c/dense/soa/kernels.c) on the same blocks:
-// mul over orders [0, p] x [0, p] into a zeroed result, trunc_mul over [1, p] x [1, p] into a zeroed
-// result, mul_acc over [0, p] x [0, p] into a filled result. The generated kernel runs on copies with
-// their own block strides (padding between blocks) and an element sub-range, and must leave every
-// element outside that range untouched. Exit status: 0 when every comparison is bit-identical.
+// mul_acc, mul_o, mul_acc_o), the reference is oarr_kernel_mul_acc() (src/c/dense/soa/kernels.c) on
+// the same blocks: mul over orders [0, p] x [0, p] into a zeroed result, trunc_mul over [1, p] x [1, p]
+// into a zeroed result, mul_acc over [0, p] x [0, p] into a filled result; the scalar kinds as mul and
+// mul_acc with every block of A constant over the elements (the scalar broadcast). The generated
+// kernel runs on copies with their own block strides (padding between blocks) and an element
+// sub-range, and must leave every element outside that range untouched. Exit status: 0 when every
+// comparison is bit-identical.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,21 +23,32 @@
 
 typedef void (*blk_kernel_t)(const coeff_t* restrict A, int64_t sa, const coeff_t* restrict B,
                              int64_t sb, coeff_t* restrict R, int64_t sr, int64_t n);
+typedef void (*blk_kernel_o_t)(const coeff_t* restrict a, const coeff_t* restrict B, int64_t sb,
+                               coeff_t* restrict R, int64_t sr, int64_t n);
 
 typedef struct {
-    bases_t      k;     ///< Number of bases.
-    ord_t        p;     ///< Truncation order.
-    blk_kernel_t fn[3]; ///< mul, trunc_mul, mul_acc.
+    bases_t        k;     ///< Number of bases.
+    ord_t          p;     ///< Truncation order.
+    blk_kernel_t   fn[3]; ///< mul, trunc_mul, mul_acc.
+    blk_kernel_o_t fo[2]; ///< mul_o, mul_acc_o (scalar first operand).
 } blk_case_t;
 
-static const char* const BLK_KIND[3] = {"mul", "trunc_mul", "mul_acc"};
+/// Kernel kinds: 0-2 the array kernels (fn), 3-4 the scalar ones (fo).
+#define BLK_NKIND 5
+
+static const char* const BLK_KIND[BLK_NKIND] = {"mul", "trunc_mul", "mul_acc", "mul_o", "mul_acc_o"};
 
 static const blk_case_t BLK_CASES[] = {
-    {1, 1, {oarrm1n1_kernel_mul, oarrm1n1_kernel_trunc_mul, oarrm1n1_kernel_mul_acc}},
-    {1, 10, {oarrm1n10_kernel_mul, oarrm1n10_kernel_trunc_mul, oarrm1n10_kernel_mul_acc}},
-    {2, 4, {oarrm2n4_kernel_mul, oarrm2n4_kernel_trunc_mul, oarrm2n4_kernel_mul_acc}},
-    {3, 3, {oarrm3n3_kernel_mul, oarrm3n3_kernel_trunc_mul, oarrm3n3_kernel_mul_acc}},
-    {10, 2, {oarrm10n2_kernel_mul, oarrm10n2_kernel_trunc_mul, oarrm10n2_kernel_mul_acc}},
+    {1, 1, {oarrm1n1_kernel_mul, oarrm1n1_kernel_trunc_mul, oarrm1n1_kernel_mul_acc},
+     {oarrm1n1_kernel_mul_o, oarrm1n1_kernel_mul_acc_o}},
+    {1, 10, {oarrm1n10_kernel_mul, oarrm1n10_kernel_trunc_mul, oarrm1n10_kernel_mul_acc},
+     {oarrm1n10_kernel_mul_o, oarrm1n10_kernel_mul_acc_o}},
+    {2, 4, {oarrm2n4_kernel_mul, oarrm2n4_kernel_trunc_mul, oarrm2n4_kernel_mul_acc},
+     {oarrm2n4_kernel_mul_o, oarrm2n4_kernel_mul_acc_o}},
+    {3, 3, {oarrm3n3_kernel_mul, oarrm3n3_kernel_trunc_mul, oarrm3n3_kernel_mul_acc},
+     {oarrm3n3_kernel_mul_o, oarrm3n3_kernel_mul_acc_o}},
+    {10, 2, {oarrm10n2_kernel_mul, oarrm10n2_kernel_trunc_mul, oarrm10n2_kernel_mul_acc},
+     {oarrm10n2_kernel_mul_o, oarrm10n2_kernel_mul_acc_o}},
 };
 
 /// Value of the padding and of the untouched elements of the generated kernel's result.
@@ -166,8 +179,10 @@ static int64_t blk_run(const blk_case_t* c, int kind, const blk_scenario_t* sc, 
     int64_t nblocks = (int64_t)sshelp_ndir_total(c->k, c->p) + 1;
     int64_t m = sc->m, sa = m + sc->pad_a, sb = m + sc->pad_b, sr = m + sc->pad_r;
     int64_t d, e, bad = 0;
+    int scalar = (kind >= 3);
+    int acc = (kind == 2 || kind == 4);
     ord_t lo = (kind == 1) ? 1 : 0;
-    coeff_t *A, *B, *R, *A2, *B2, *R2, *R2init;
+    coeff_t *A, *B, *R, *A2, *B2, *R2, *R2init, *acoef;
 
     A = malloc((size_t)(nblocks * m) * sizeof(coeff_t));
     B = malloc((size_t)(nblocks * m) * sizeof(coeff_t));
@@ -176,8 +191,9 @@ static int64_t blk_run(const blk_case_t* c, int kind, const blk_scenario_t* sc, 
     B2 = malloc((size_t)(nblocks * sb) * sizeof(coeff_t));
     R2 = malloc((size_t)(nblocks * sr) * sizeof(coeff_t));
     R2init = malloc((size_t)(nblocks * sr) * sizeof(coeff_t));
+    acoef = malloc((size_t)nblocks * sizeof(coeff_t));
 
-    if (!A || !B || !R || !A2 || !B2 || !R2 || !R2init){
+    if (!A || !B || !R || !A2 || !B2 || !R2 || !R2init || !acoef){
         fprintf(stderr, "allocation failed\n");
         exit(2);
     }
@@ -186,7 +202,22 @@ static int64_t blk_run(const blk_case_t* c, int kind, const blk_scenario_t* sc, 
     blk_fill(B, nblocks, m, sc->data, 0);
     blk_fill(R, nblocks, m, sc->data, 1);
 
-    if (sc->same){
+    // A scalar operand: one coefficient per block, broadcast (the reference sees constant blocks).
+    if (scalar){
+
+        for (d = 0; d < nblocks; d++){
+
+            acoef[d] = A[d * m];
+
+            for (e = 0; e < m; e++){
+                A[d * m + e] = acoef[d];
+            }
+
+        }
+
+    }
+
+    if (sc->same && !scalar){
         memcpy(B, A, (size_t)(nblocks * m) * sizeof(coeff_t));
     }
 
@@ -196,7 +227,7 @@ static int64_t blk_run(const blk_case_t* c, int kind, const blk_scenario_t* sc, 
     // The accumulating kernel starts from R; the assigning ones from the sentinel everywhere.
     blk_spread(R, nblocks, m, sr, R2);
 
-    if (kind != 2){
+    if (!acc){
 
         for (d = 0; d < nblocks; d++){
 
@@ -212,12 +243,16 @@ static int64_t blk_run(const blk_case_t* c, int kind, const blk_scenario_t* sc, 
     memcpy(R2init, R2, (size_t)(nblocks * sr) * sizeof(coeff_t));
 
     // Reference: the dense kernel on the packed blocks, elements [e0, e1).
-    oarr_kernel_mul_acc(A, lo, c->p, sc->same ? A : B, lo, c->p, c->k, c->p, (uint64_t)m,
+    oarr_kernel_mul_acc(A, lo, c->p, (sc->same && !scalar) ? A : B, lo, c->p, c->k, c->p, (uint64_t)m,
                         (uint64_t)sc->e0, (uint64_t)sc->e1, R, dhl);
 
     // Generated kernel: its own strides, pointers at the first element of the run.
-    c->fn[kind](A2 + sc->e0, sa, (sc->same ? A2 : B2) + sc->e0, sc->same ? sa : sb, R2 + sc->e0, sr,
-                sc->e1 - sc->e0);
+    if (scalar){
+        c->fo[kind - 3](acoef, B2 + sc->e0, sb, R2 + sc->e0, sr, sc->e1 - sc->e0);
+    } else {
+        c->fn[kind](A2 + sc->e0, sa, (sc->same ? A2 : B2) + sc->e0, sc->same ? sa : sb, R2 + sc->e0,
+                    sr, sc->e1 - sc->e0);
+    }
 
     for (d = 0; d < nblocks; d++){
 
@@ -250,6 +285,7 @@ static int64_t blk_run(const blk_case_t* c, int kind, const blk_scenario_t* sc, 
     free(B2);
     free(R2);
     free(R2init);
+    free(acoef);
 
     return bad;
 
@@ -271,7 +307,7 @@ int main(void){
 
         int64_t case_bad = 0;
 
-        for (kind = 0; kind < 3; kind++){
+        for (kind = 0; kind < BLK_NKIND; kind++){
 
             for (s = 0; s < sizeof(BLK_SCENARIOS) / sizeof(BLK_SCENARIOS[0]); s++){
 
@@ -285,7 +321,7 @@ int main(void){
 
         printf("k=%-2d p=%-2d blocks=%-3lld %s\n", (int)BLK_CASES[c].k, (int)BLK_CASES[c].p,
                (long long)(sshelp_ndir_total(BLK_CASES[c].k, BLK_CASES[c].p) + 1),
-               case_bad ? "MISMATCH" : "bit-identical (mul, trunc_mul, mul_acc; 6 scenarios)");
+               case_bad ? "MISMATCH" : "bit-identical (5 kernels; 6 scenarios)");
         total += case_bad;
 
     }

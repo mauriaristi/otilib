@@ -1,25 +1,56 @@
 
-// typedef struct {
-//     onumm1n4_t*    p_data; ///< Pointer to array of Sparse otinums.
-//     uint64_t       nrows; ///< Number of rows.
-//     uint64_t       ncols; ///< Number of cols.
-//     uint64_t        size; ///< Size of array.
-//     flag_t          flag; ///< Memory flag.
-// } oarrm1n4_t;                ///< Array of OTIs type.
+// Elementwise array algebra. Additions, subtractions, negation and real scalings are block loops
+// (each block of the result is the same operation on the same blocks of the operands: the per-field
+// operation of the static scalar). Products run the generated block kernels (array/kernels.c).
+// Divisions gather each element and call the static scalar division.
+
+// ****************************************************************************************************
+// res = sa * a + sb * b blockwise, plus ra (real part only) on block 0; sa, sb in {-1, 0, 1}.
+static void oarrm1n4_affine_OO(coeff_t sa, oarrm1n4_t* a, coeff_t sb, oarrm1n4_t* b, coeff_t ra,
+                                 oarrm1n4_t* res){
+
+    uint64_t n = oarr_size(res), e;
+    int64_t d;
+    const coeff_t *pa, *pb;
+    coeff_t* pr;
+
+    for (d = 0; d < ONUMM1N4_NBLOCKS; d++){
+
+        pa = (a != NULL) ? oarr_data(a) + d * oarr_bstride(a) : NULL;
+        pb = (b != NULL) ? oarr_data(b) + d * oarr_bstride(b) : NULL;
+        pr = oarr_data(res) + d * oarr_bstride(res);
+
+        // Element by element: pr may be pa or pb (in-place operations).
+        for (e = 0; e < n; e++){
+
+            coeff_t va = (pa != NULL) ? ((sa > 0.0) ? pa[e] : -pa[e]) : 0.0;
+
+            if (pb == NULL){
+                pr[e] = (d == 0) ? ra + va : va;
+            } else if (pa == NULL){
+                pr[e] = (sb > 0.0) ? pb[e] : -pb[e];
+            } else {
+                pr[e] = (sb > 0.0) ? pa[e] + pb[e] : pa[e] - pb[e];
+            }
+
+        }
+
+    }
+
+    oarrm1n4_pin(res);
+
+}
+// ----------------------------------------------------------------------------------------------------
 
 // 1. Elementwise operations.
 // 1.1. Negation.
 // ****************************************************************************************************
 void oarrm1n4_neg_to(oarrm1n4_t* arr, oarrm1n4_t* res){
 
-    uint64_t i;
     // Check first dimensions.
     oarrm1n4_dimCheck_OO_elementwise(arr,arr,res);
 
-    // The loop for every element in arr.
-    for (i = 0; i<arr->size; i++){
-        onumm1n4_neg_to( &arr->p_data[i], &res->p_data[i]);
-    }
+    oarrm1n4_affine_OO(-1.0, NULL, -1.0, arr, 0.0, res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -27,50 +58,63 @@ void oarrm1n4_neg_to(oarrm1n4_t* arr, oarrm1n4_t* res){
 // 1.2. Addition.
 // ****************************************************************************************************
 void oarrm1n4_sum_OO_to(oarrm1n4_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform O + O.
-    uint64_t i;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sum_oo_to(&arr1->p_data[i], &arr2->p_data[i], &res->p_data[i]);
-    }
+    oarrm1n4_affine_OO(1.0, arr1, 1.0, arr2, 0.0, res);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_sum_RO_to(darr_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    
-    // Perform R + O.
 
     uint64_t i;
+    onumm1n4_t x, r;
 
     // Check inputs:
     oarrm1n4_dimCheck_RO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sum_ro_to(arr1->p_data[i], &arr2->p_data[i], &res->p_data[i]);        
+    for ( i = 0; i < oarr_size(arr2); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr2, i, &x);
+        onumm1n4_sum_ro_to(arr1->p_data[oarrm1n4_darr_at(arr2, arr1, i)], &x, &r);
+        oarrm1n4_scatter(&r, i, res);
+
     }
+
+    oarrm1n4_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_sum_oO_to(onumm1n4_t* num, oarrm1n4_t* arr1, oarrm1n4_t* res){
-    // Perform o + O.
-    uint64_t i;
+
+    uint64_t n = oarr_size(arr1), e;
+    int64_t d;
+    const coeff_t* c = (const coeff_t*)num;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sum_oo_to( num, &arr1->p_data[i], &res->p_data[i]);
+    for (d = 0; d < ONUMM1N4_NBLOCKS; d++){
+
+        const coeff_t* pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        coeff_t* pr = oarr_data(res) + d * oarr_bstride(res);
+        coeff_t v = c[d];
+
+        for (e = 0; e < n; e++){
+            pr[e] = v + pa[e];
+        }
+
     }
+
+    oarrm1n4_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -78,32 +122,36 @@ void oarrm1n4_sum_oO_to(onumm1n4_t* num, oarrm1n4_t* arr1, oarrm1n4_t* res){
 // ****************************************************************************************************
 void oarrm1n4_sum_rO_to(coeff_t num, oarrm1n4_t* arr1, oarrm1n4_t* res){
 
-    // Perform r + O.
-    uint64_t i;
-
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sum_ro_to(num, &arr1->p_data[i], &res->p_data[i]);        
-    }
+    oarrm1n4_affine_OO(1.0, arr1, 0.0, NULL, num, res);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_trunc_sum_OO_to(ord_t order, oarrm1n4_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform O + O.
+
     uint64_t i;
+    onumm1n4_t x, y, r;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_trunc_sum_oo_to(order, &arr1->p_data[i], &arr2->p_data[i], &res->p_data[i]);
+    for ( i = 0; i < oarr_size(arr1); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr1, i, &x);
+        oarrm1n4_gather(arr2, i, &y);
+        onumm1n4_trunc_sum_oo_to(order, &x, &y, &r);
+        oarrm1n4_scatter(&r, i, res);
+
     }
+
+    oarrm1n4_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -111,121 +159,163 @@ void oarrm1n4_trunc_sum_OO_to(ord_t order, oarrm1n4_t* arr1, oarrm1n4_t* arr2, o
 // 1.3. Subtraction.
 // ****************************************************************************************************
 void oarrm1n4_sub_OO_to( oarrm1n4_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform O - O
-    uint64_t i;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr2, res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sub_oo_to(&arr1->p_data[i], &arr2->p_data[i], &res->p_data[i]);
-    }
+    oarrm1n4_affine_OO(1.0, arr1, -1.0, arr2, 0.0, res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_sub_OR_to( oarrm1n4_t* arr1, darr_t* arr2, oarrm1n4_t* res){
-    // Perform O - R
+
     uint64_t i;
+    onumm1n4_t x, r;
 
     // Check inputs:
     oarrm1n4_dimCheck_RO_elementwise(arr2,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sub_or_to(&arr1->p_data[i], arr2->p_data[i], &res->p_data[i]);
+    for ( i = 0; i < oarr_size(arr1); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr1, i, &x);
+        onumm1n4_sub_or_to(&x, arr2->p_data[oarrm1n4_darr_at(arr1, arr2, i)], &r);
+        oarrm1n4_scatter(&r, i, res);
+
     }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_sub_RO_to( darr_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform R - O
+
     uint64_t i;
+    onumm1n4_t x, r;
 
     // Check inputs:
     oarrm1n4_dimCheck_RO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sub_ro_to( arr1->p_data[i], &arr2->p_data[i], &res->p_data[i]);
+    for ( i = 0; i < oarr_size(arr2); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr2, i, &x);
+        onumm1n4_sub_ro_to(arr1->p_data[oarrm1n4_darr_at(arr2, arr1, i)], &x, &r);
+        oarrm1n4_scatter(&r, i, res);
+
     }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_sub_Oo_to( oarrm1n4_t* arr1, onumm1n4_t* num, oarrm1n4_t* res){
-    // Perform O - o
-    uint64_t i;
+
+    uint64_t n = oarr_size(arr1), e;
+    int64_t d;
+    const coeff_t* c = (const coeff_t*)num;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sub_oo_to( &arr1->p_data[i], num, &res->p_data[i]);
+    for (d = 0; d < ONUMM1N4_NBLOCKS; d++){
+
+        const coeff_t* pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        coeff_t* pr = oarr_data(res) + d * oarr_bstride(res);
+        coeff_t v = c[d];
+
+        for (e = 0; e < n; e++){
+            pr[e] = pa[e] - v;
+        }
+
     }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_sub_oO_to( onumm1n4_t* num, oarrm1n4_t* arr1, oarrm1n4_t* res){
-    // Prrform o - O
-    uint64_t i;
+
+    uint64_t n = oarr_size(arr1), e;
+    int64_t d;
+    const coeff_t* c = (const coeff_t*)num;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sub_oo_to( num, &arr1->p_data[i], &res->p_data[i]);
+    for (d = 0; d < ONUMM1N4_NBLOCKS; d++){
+
+        const coeff_t* pa = oarr_data(arr1) + d * oarr_bstride(arr1);
+        coeff_t* pr = oarr_data(res) + d * oarr_bstride(res);
+        coeff_t v = c[d];
+
+        for (e = 0; e < n; e++){
+            pr[e] = v - pa[e];
+        }
+
     }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_sub_Or_to( oarrm1n4_t* arr1, coeff_t num, oarrm1n4_t* res){
-    // Prrform O - r
-    uint64_t i;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sub_or_to( &arr1->p_data[i], num, &res->p_data[i]);
-    }
+    oarrm1n4_affine_OO(1.0, arr1, 0.0, NULL, -num, res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_sub_rO_to( coeff_t num, oarrm1n4_t* arr1, oarrm1n4_t* res){
-    // Prrform r - O
-    uint64_t i;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_sub_ro_to( num, &arr1->p_data[i], &res->p_data[i]);
-    }
+    oarrm1n4_affine_OO(-1.0, arr1, 0.0, NULL, num, res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_trunc_sub_OO_to(ord_t order, oarrm1n4_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform O + O.
+
     uint64_t i;
+    onumm1n4_t x, y, r;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_trunc_sub_oo_to(order, &arr1->p_data[i], &arr2->p_data[i], &res->p_data[i]);
+    for ( i = 0; i < oarr_size(arr1); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr1, i, &x);
+        oarrm1n4_gather(arr2, i, &y);
+        onumm1n4_trunc_sub_oo_to(order, &x, &y, &r);
+        oarrm1n4_scatter(&r, i, res);
+
     }
+
+    oarrm1n4_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -233,208 +323,345 @@ void oarrm1n4_trunc_sub_OO_to(ord_t order, oarrm1n4_t* arr1, oarrm1n4_t* arr2, o
 // 1.4. Multiplication.
 // ****************************************************************************************************
 void oarrm1n4_mul_OO_to(oarrm1n4_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform O * O
-    uint64_t i;
+
+    oarrm1n4_t tmp = oarrm1n4_init();
+    oarrm1n4_t* out = res;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_mul_oo_to(&arr1->p_data[i], &arr2->p_data[i], &res->p_data[i]);
+    // The kernel's result must not overlap its operands (restrict): in place goes through a buffer.
+    if (oarrm1n4_alias(res, arr1) || oarrm1n4_alias(res, arr2)){
+        tmp = oarrm1n4_empty_like(res);
+        out = &tmp;
     }
+
+    oarrm1n4_kernel_mul(oarr_data(arr1), oarr_bstride(arr1), oarr_data(arr2), oarr_bstride(arr2),
+                          oarr_data(out), oarr_bstride(out), (int64_t)oarr_size(res));
+
+    if (out != res){
+        oarrm1n4_copy_to(out, res);
+        oarrm1n4_free(&tmp);
+    }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_mul_RO_to(darr_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform R * O
-    uint64_t i;
+
+    uint64_t n = oarr_size(arr2), e;
+    int64_t d;
 
     // Check inputs:
     oarrm1n4_dimCheck_RO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_mul_ro_to(arr1->p_data[i], &arr2->p_data[i], &res->p_data[i]);
+    for (d = 0; d < ONUMM1N4_NBLOCKS; d++){
+
+        const coeff_t* pa = oarr_data(arr2) + d * oarr_bstride(arr2);
+        coeff_t* pr = oarr_data(res) + d * oarr_bstride(res);
+
+        for (e = 0; e < n; e++){
+            pr[e] = arr1->p_data[oarrm1n4_darr_at(arr2, arr1, e)] * pa[e];
+        }
+
     }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_mul_oO_to(onumm1n4_t* num, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform o * O
-    uint64_t i;
+
+    oarrm1n4_t tmp = oarrm1n4_init();
+    oarrm1n4_t* out = res;
+    onumm1n4_t a = *num;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr2,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr2->size; i++){
-        onumm1n4_mul_oo_to(num, &arr2->p_data[i], &res->p_data[i]);
+    if (oarrm1n4_alias(res, arr2)){
+        tmp = oarrm1n4_empty_like(res);
+        out = &tmp;
     }
+
+    oarrm1n4_kernel_mul_o((const coeff_t*)&a, oarr_data(arr2), oarr_bstride(arr2), oarr_data(out),
+                            oarr_bstride(out), (int64_t)oarr_size(res));
+
+    if (out != res){
+        oarrm1n4_copy_to(out, res);
+        oarrm1n4_free(&tmp);
+    }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_mul_rO_to(coeff_t num, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform r * O
-    uint64_t i;
+
+    uint64_t n = oarr_size(arr2), e;
+    int64_t d;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr2,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr2->size; i++){
-        onumm1n4_mul_ro_to(num, &arr2->p_data[i], &res->p_data[i]);
+    for (d = 0; d < ONUMM1N4_NBLOCKS; d++){
+
+        const coeff_t* pa = oarr_data(arr2) + d * oarr_bstride(arr2);
+        coeff_t* pr = oarr_data(res) + d * oarr_bstride(res);
+
+        for (e = 0; e < n; e++){
+            pr[e] = num * pa[e];
+        }
+
     }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_gem_OO_to(oarrm1n4_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* arr3, oarrm1n4_t* res){
-    // This function does GEM (GEneral Multiplication): RES = ARR1*ARR2 + ARR3
-    // Allows to do the following RES = ARR1*ARR2 + RES
-    uint64_t i;
+
+    oarrm1n4_t tmp = oarrm1n4_init();
+    oarrm1n4_t* out = res;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr2,res);
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr3,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < res->size; i++){
-
-        onumm1n4_gem_oo_to(&arr1->p_data[i], &arr2->p_data[i], &arr3->p_data[i], &res->p_data[i]);
-
+    // res = arr3, then res += arr1 * arr2 (arr3 may be res; arr1 / arr2 may not be the kernel's R).
+    if (oarrm1n4_alias(res, arr1) || oarrm1n4_alias(res, arr2)){
+        tmp = oarrm1n4_copy(arr3);
+        out = &tmp;
+    } else {
+        oarrm1n4_copy_to(arr3, res);
     }
+
+    oarrm1n4_kernel_mul_acc(oarr_data(arr1), oarr_bstride(arr1), oarr_data(arr2),
+                              oarr_bstride(arr2), oarr_data(out), oarr_bstride(out),
+                              (int64_t)oarr_size(res));
+
+    if (out != res){
+        oarrm1n4_copy_to(out, res);
+        oarrm1n4_free(&tmp);
+    }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_gem_oO_to(onumm1n4_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* arr3, oarrm1n4_t* res){
-    // This function does GEM (GEneral Multiplication): RES = ARR1*ARR2 + ARR3
-    // Allows to do the following RES = ARR1*ARR2 + RES
-    uint64_t i;
+
+    oarrm1n4_t tmp = oarrm1n4_init();
+    oarrm1n4_t* out = res;
+    onumm1n4_t a = *arr1;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr2,arr3,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < res->size; i++){
-
-        onumm1n4_gem_oo_to( arr1 , &arr2->p_data[i], &arr3->p_data[i], &res->p_data[i]);
-
+    if (oarrm1n4_alias(res, arr2)){
+        tmp = oarrm1n4_copy(arr3);
+        out = &tmp;
+    } else {
+        oarrm1n4_copy_to(arr3, res);
     }
+
+    oarrm1n4_kernel_mul_acc_o((const coeff_t*)&a, oarr_data(arr2), oarr_bstride(arr2),
+                                oarr_data(out), oarr_bstride(out), (int64_t)oarr_size(res));
+
+    if (out != res){
+        oarrm1n4_copy_to(out, res);
+        oarrm1n4_free(&tmp);
+    }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // 1.5. Division
-extern void oarrm1n4_div_aa_f(oarrm1n4_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res);
 // ****************************************************************************************************
 void oarrm1n4_div_OO_to(oarrm1n4_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform O/O
+
     uint64_t i;
+    onumm1n4_t x, y, r;
 
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr2,res);
-    oarrm1n4_div_aa_f(arr1,arr2,res);
-    // // Loop for every element and add real to the oti number.
-    // for ( i = 0; i < arr1->size; i++){
-    //     onumm1n4_div_oo_to(&arr1->p_data[i], &arr2->p_data[i], &res->p_data[i]);
-    // }
+
+    for ( i = 0; i < oarr_size(arr1); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr1, i, &x);
+        oarrm1n4_gather(arr2, i, &y);
+        onumm1n4_div_oo_to(&x, &y, &r);
+        oarrm1n4_scatter(&r, i, res);
+
+    }
+
+    oarrm1n4_pin(res);
+
 }
-//----------------------------------------------------------------------------------------------------
-//-------------------------------------------------------
+// ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_div_OR_to(oarrm1n4_t* arr1, darr_t* arr2, oarrm1n4_t* res){
-    // Perform O/R
+
     uint64_t i;
+    onumm1n4_t x, r;
 
     // Check inputs:
     oarrm1n4_dimCheck_RO_elementwise(arr2,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_div_or_to(&arr1->p_data[i], arr2->p_data[i], &res->p_data[i]);
+    for ( i = 0; i < oarr_size(arr1); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr1, i, &x);
+        onumm1n4_div_or_to(&x, arr2->p_data[oarrm1n4_darr_at(arr1, arr2, i)], &r);
+        oarrm1n4_scatter(&r, i, res);
+
     }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_div_RO_to(darr_t* arr1, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform R/O
 
     uint64_t i;
+    onumm1n4_t x, r;
 
     // Check inputs:
     oarrm1n4_dimCheck_RO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr2->size; i++){
-        onumm1n4_div_ro_to( arr1->p_data[i], &arr2->p_data[i], &res->p_data[i]);
+    for ( i = 0; i < oarr_size(arr2); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr2, i, &x);
+        onumm1n4_div_ro_to(arr1->p_data[oarrm1n4_darr_at(arr2, arr1, i)], &x, &r);
+        oarrm1n4_scatter(&r, i, res);
+
     }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_div_oO_to(onumm1n4_t* num, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform o/O
+
     uint64_t i;
-    
-        // Check inputs:
+    onumm1n4_t x, r, a = *num;
+
+    // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr2,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr2->size; i++){
-        onumm1n4_div_oo_to( num, &arr2->p_data[i], &res->p_data[i]);
+    for ( i = 0; i < oarr_size(arr2); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr2, i, &x);
+        onumm1n4_div_oo_to(&a, &x, &r);
+        oarrm1n4_scatter(&r, i, res);
+
     }
+
+    oarrm1n4_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm1n4_div_Oo_to(oarrm1n4_t* arr1, onumm1n4_t* num, oarrm1n4_t* res){
-    // Perform O/o
+
     uint64_t i;
-    
+    onumm1n4_t x, r, a = *num;
+
     // Check inputs:
     oarrm1n4_dimCheck_OO_elementwise(arr1,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_div_oo_to(&arr1->p_data[i], num, &res->p_data[i]);
+    for ( i = 0; i < oarr_size(arr1); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr1, i, &x);
+        onumm1n4_div_oo_to(&x, &a, &r);
+        oarrm1n4_scatter(&r, i, res);
+
     }
-}   
-// ----------------------------------------------------------------------------------------------------
 
-// ****************************************************************************************************
-void oarrm1n4_div_rO_to(coeff_t num, oarrm1n4_t* arr2, oarrm1n4_t* res){
-    // Perform r/O
-    uint64_t i;
-    
-    // Check inputs:
-    oarrm1n4_dimCheck_OO_elementwise(arr2,arr2,res);
-
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr2->size; i++){
-        onumm1n4_div_ro_to( num, &arr2->p_data[i], &res->p_data[i]);
-    }
-} 
-// ----------------------------------------------------------------------------------------------------
-
-// ****************************************************************************************************
-void oarrm1n4_div_Or_to(oarrm1n4_t* arr1, coeff_t num, oarrm1n4_t* res){
-    // Perform O/r
-    uint64_t i;
-    
-    // Check inputs:
-    oarrm1n4_dimCheck_OO_elementwise(arr1,arr1,res);
-
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        onumm1n4_div_or_to(&arr1->p_data[i], num, &res->p_data[i]);
-    }
+    oarrm1n4_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
+// ****************************************************************************************************
+void oarrm1n4_div_rO_to(coeff_t num, oarrm1n4_t* arr2, oarrm1n4_t* res){
+
+    uint64_t i;
+    onumm1n4_t x, r;
+
+    // Check inputs:
+    oarrm1n4_dimCheck_OO_elementwise(arr2,arr2,res);
+
+    for ( i = 0; i < oarr_size(arr2); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr2, i, &x);
+        onumm1n4_div_ro_to(num, &x, &r);
+        oarrm1n4_scatter(&r, i, res);
+
+    }
+
+    oarrm1n4_pin(res);
+
+}
+// ----------------------------------------------------------------------------------------------------
+
+// ****************************************************************************************************
+void oarrm1n4_div_Or_to(oarrm1n4_t* arr1, coeff_t num, oarrm1n4_t* res){
+
+    uint64_t i;
+    onumm1n4_t x, r;
+
+    // Check inputs:
+    oarrm1n4_dimCheck_OO_elementwise(arr1,arr1,res);
+
+    for ( i = 0; i < oarr_size(arr1); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm1n4_gather(res, i, &r);
+        oarrm1n4_gather(arr1, i, &x);
+        onumm1n4_div_or_to(&x, num, &r);
+        oarrm1n4_scatter(&r, i, res);
+
+    }
+
+    oarrm1n4_pin(res);
+
+}
+// ----------------------------------------------------------------------------------------------------

@@ -1,4 +1,3 @@
-
 #-----------------------------------------------------------------------------------------------------
 #---------------------------------   EXTERNAL LIBRARIES IMPORTS     ----------------------------------
 #-----------------------------------------------------------------------------------------------------
@@ -18,7 +17,7 @@ from libc.string cimport memset, memcpy
 
 from pyoti.core import   number_types, dHelp, imdir, print_capabilities
 from pyoti.core cimport  ZERO, ONE, get_cython_dHelp, dHelp, imdir, is_integer
-from pyoti.core cimport  c_ptr_to_np_1darray_double, c_ptr_to_np_1darray_uint64 
+from pyoti.core cimport  c_ptr_to_np_1darray_double, c_ptr_to_np_1darray_uint64
 from pyoti.core cimport  c_ptr_to_np_1darray_uint8, error_function
 
 import  pyoti.real as r
@@ -26,6 +25,9 @@ cimport pyoti.real as r
 
 from pyoti.real import  dmat
 from pyoti.real cimport dmat
+
+import  pyoti.dense as _dense
+from pyoti.dense cimport omat, otinum
 
 #-----------------------------------------------------------------------------------------------------
 #---------------------------------   EXTERNAL LIBRARIES IMPORTS     ----------------------------------

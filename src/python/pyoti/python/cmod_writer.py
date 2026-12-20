@@ -8,6 +8,7 @@ import errno
 
 import re
 import json
+import importlib.util
 from pathlib import Path
 
 getpath = coti.whereotilib.getpath
@@ -3159,6 +3160,15 @@ class writer:
     layout_asserts = _layout_asserts(self) if not self.mdual else {
       'num': '', 'fenum': '', 'fearr': ''}
 
+    # Static arrays are fixed-(k, p) dense SoA arrays (Phase 10 item 3): their products run the
+    # generated block kernels, whose product table is the OTI one (not the multidual one).
+    if self.mdual:
+      raise NotImplementedError('Static arrays need the OTI block kernels; multidual modules have none')
+    # end if
+    kernels = _block_kernel_writer()
+    nblocks = kernels.binomial(self.nbases + self.order, self.order)
+    block_kernels_src = kernels.library_source(self.nbases, self.order).rstrip('\n')
+
     for file in files:
       # Write the header file
 
@@ -3186,7 +3196,8 @@ class writer:
         base_include = base_include, algebra_include = algebra_include, 
         utils_include = "",  num_struct = num_struct, nbases = self.nbases,
         num_layout_asserts = layout_asserts['num'], fenum_layout_asserts = layout_asserts['fenum'],
-        fearr_layout_asserts = layout_asserts['fearr'])
+        fearr_layout_asserts = layout_asserts['fearr'], nblocks = nblocks,
+        block_kernels_src = block_kernels_src)
 
       if self.checked_in:
         f_exp = _checked_in_template(self, file, f_exp)
@@ -3710,6 +3721,12 @@ class writer:
           string = string.replace("{",": # {")
           header_out += string
           header_out += "\n"
+        elif "structures" in file and "}" not in remove_annotations(string):
+          # A typedef alias (the static array: typedef oarr_t oarrmXnY_t;), declared by pyoti.c_otilib's
+          # dense declarations, which come before the static ones.
+          val_key = 'fearr' if 'gauss' in file else 'arr'
+          alias = remove_annotations(string).strip().replace("typedef", "ctypedef").rstrip(";")
+          structures[val_key] = "\n# From "+file+"\n" + alias + "\n"
         elif "structures" in file:
           struct = "\n# From "+file+"\n"
           string =  remove_annotations(string).replace("enum", "cdef enum")
@@ -3867,52 +3884,9 @@ def _checked_in_template(writer, filename, contents):
         Implementation including the original hand edits and their exact formatting.
     """
     combo = (writer.nbases, writer.order)
+    # The twelve combinations that have Fortran wrappers (the array functions and division no longer
+    # call them: Phase 10 item 3 runs them on the dense SoA layout).
     wrapped = writer.nbases in (1, 2, 3) and writer.order in (1, 2, 3, 4)
-    profile = writer.source_dir / 'baseline'
-    values = dict(num_type=writer.type_name, num_func=writer.func_name,
-                  arr_type=writer.type_name_arr, arr_func=writer.func_name_arr)
-
-    if wrapped and filename == 'src/c/static/number/array/functions_to.c':
-
-        # Five modules retained this copied name in a disabled line of code.
-        values['pow_comment_func'] = (
-            'onumm2n2' if writer.nbases == 1 or combo == (2, 1) else writer.func_name
-        )
-        return (profile / 'array_functions_to.c.in').read_text().format(**values)
-
-    # end if
-
-    if wrapped and filename == 'src/c/static/number/array/algebra_elementwise_to.c':
-
-        values['div_arg'] = 'arr' if combo == (2, 2) else 'arr1'
-        values['div_call_before'] = (
-            '\n' if combo == (2, 2) else f'    {writer.func_name_arr}_div_aa_f(arr1,arr2,res);\n'
-        )
-        values['div_call_after'] = (
-            f'    {writer.func_name_arr}_div_aa_f( arr1,arr2,res);\n' if combo == (2, 2) else ''
-        )
-        values['div_footer'] = '//'+ '-' * 100 + '\n'
-
-        if combo in ((1, 1), (2, 2)):
-
-            values['div_footer'] = '// ' + '-' * 100 + '\n'
-
-        elif combo == (1, 2):
-
-            values['div_footer'] += '//' + '-' * 98 + '\n'
-
-        elif combo in ((1, 3), (1, 4)):
-
-            values['div_footer'] += '//' + '-' * 55 + '\n'
-
-        # end if
-
-        start = contents.index('// 1.5. Division\n')
-        end = contents.index('// ' + '*' * 100 + '\nvoid ' + writer.func_name_arr + '_div_OR_to', start)
-        fragment = (profile / 'array_div_oo_to.c.in').read_text().format(**values)
-        return contents[:start] + fragment + contents[end:]
-
-    # end if
 
     if wrapped and filename == 'src/python/pyoti/cython/static/number/utils.pxi':
 
@@ -3959,6 +3933,26 @@ def _checked_in_template(writer, filename, contents):
     # end if
 
     return contents
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _block_kernel_writer():
+    """
+    Load block_kernel_writer.py from beside this file (source checkout or built package).
+
+    Returns
+    -------
+    module
+        The block-kernel generator (library_source(), binomial()).
+    """
+    path = Path(__file__).resolve().parent / 'block_kernel_writer.py'
+    spec = importlib.util.spec_from_file_location('_oti_block_kernel_writer', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 # end function
 # --------------------------------------------------------------------------------------------------------

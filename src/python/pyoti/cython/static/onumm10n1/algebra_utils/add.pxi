@@ -247,14 +247,7 @@ cdef object __add__RX__(dmat Rlhs, object rhs, object out = None):
       res = feomatm10n1.create( &cFres )
     # end if
   elif trhs == omatm10n1:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm10n1_sum_RO_to( &Rlhs.arr, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm10n1_sum_RO( &Rlhs.arr, &Orhs.arr )
-      res = omatm10n1.create( &cOres )
-    # end if
+    return _static_binary("sum", Rlhs, rhs, out=out)
   elif trhs == dmat:
     Rrhs = rhs
     Rrhs._sync()
@@ -353,14 +346,7 @@ cdef object __add__oX__(onumm10n1 olhs, object rhs, object out = None):
       res = feomatm10n1.create( &cFres )
     # end if
   elif trhs == omatm10n1:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm10n1_sum_oO_to( &olhs.num, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm10n1_sum_oO( &olhs.num, &Orhs.arr )
-      res = omatm10n1.create( &cOres )
-    # end if
+    return _static_binary("sum", olhs, rhs, out=out)
   elif trhs in number_types:
     rrhs = rhs
     if res_flag:
@@ -532,14 +518,7 @@ cdef object __add__rX__(coeff_t rlhs, object rhs, object out = None):
       res = feomatm10n1.create( &cFres )
     # end if
   elif trhs == omatm10n1:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm10n1_sum_rO_to( rlhs, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm10n1_sum_rO( rlhs, &Orhs.arr )
-      res = omatm10n1.create( &cOres )
-    # end if
+    return _static_binary("sum", rlhs, rhs, out=out)
   elif trhs == dmat:
     Rrhs = rhs
     Rrhs._sync()

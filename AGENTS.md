@@ -223,14 +223,27 @@ these local documents and are for context only.
     code that still takes a `darr_t` (live when contiguous, a snapshot refreshed by `_sync()`
     otherwise). Call `D._sync()` before reading `D.arr` of a possibly strided `dmat`, and
     `D._check_out()` before writing through it.
-  - `src/python/pyoti/python/block_kernel_writer.py` generates the fixed-(k, p) static block kernels
-    (Phase 10), into a build directory only. The opt-in harness `tools/static_block/` is built only
-    with `cmake -DOTI_BUILD_STATIC_BLOCK=ON ..` and `make test_static_block`, never by ctest.
-    `./tools/static_block/test_static_block` checks the kernels bit for bit against
-    `oarr_kernel_mul_acc` (the same FMA contraction as `dense.c` is required).
-  - The static `structures.h` headers carry generated layout asserts (`sizeof`, every `offsetof`;
-    colex order). They come from `_layout_asserts` in `cmod_writer.py`, so change the struct emission
-    and they fail at compile time; never edit them in the output.
+  - **Static library as fixed-`(k, p)` dense SoA (Phase 10):**
+    - `oarrmXnY_t` is `typedef oarr_t oarrmXnY_t;` across all 17 static combinations; the C static
+      array implementations pin `nact = k`, `trc_order = p`, and `act_order = p` over `oarr_t`.
+    - `src/python/pyoti/python/block_kernel_writer.py` generates all 5 fixed-`(k, p)` block kernels
+      (`mul`, `trunc_mul`, `mul_acc`, `mul_o`, `mul_acc_o`) both into the generated static C files
+      and into the opt-in harness `tools/static_block/` (built only with
+      `cmake -DOTI_BUILD_STATIC_BLOCK=ON ..` and `make test_static_block`, never by ctest).
+      `./tools/static_block/test_static_block` checks the kernels bit for bit against
+      `oarr_kernel_mul_acc` (the same FMA contraction as `dense.c` is required).
+    - All 17 Python static array classes `omatmXnY` subclass `pyoti.dense.omat` (inheriting n-D
+      shapes, NumPy indexing, tracked views, read-only `.real` / `get_block`, `reserve`, and `'OTD'`
+      v2 I/O), with a fast path calling `{arr_func}_mul_{OO,oO}_to` on canonical 2-D equal-shape
+      operands and base-class `omat.__*__` dunder delegation (never `_dense.sum/sub/mul/div/neg/abs/pow`,
+      which would recurse through `omatmXnY`'s own operators).
+    - The Fortran `cwrap` mirror (`src/fortran/static/templates/cwrapmtemplate.f90` and
+      `tests/fortran/test_static_cwrap.f90`) matches `ndarr_t`/`oarr_t` via C-probed
+      `sizeof`/`offsetof` constants generated and verified by
+      `python tools/gen_cwrap_layout.py --build-dir <dir> --check` (never edit those blocks by hand).
+    - The static `structures.h` headers carry generated layout asserts (`sizeof`, every `offsetof`;
+      colex order). They come from `_layout_asserts` in `cmod_writer.py`, so change the struct emission
+      and they fail at compile time; never edit them in the output.
 
 ## Semi-sparse gotchas
 - **Order limit.** Truncation orders and direction orders are limited to `_MAXORDER_OTI` (150) in

@@ -30,6 +30,9 @@
 // ----------------------------------------------------------------------------------------------------
 
 // Array of OTIs support:
+// Element helpers and the generated block kernels (fixed-(k, p) dense SoA layout).
+#include "onumm1n4/array/kernels.c"
+
 // Base functions to support memory manipulation.
 #include "onumm1n4/array/base.c"
 

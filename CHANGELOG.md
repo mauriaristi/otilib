@@ -30,8 +30,8 @@ Details, before/after recipes and a checklist: [Migrating to OTIlib 2.0](doc/sou
    algebra-dependent; do not rely on either.
 5. **Read-only exports**: `.real` (all algebras), `get_block` and `csr_matrix.real` (all three
    algebras) are read-only. Use `.copy()`, `get_block(d, writeable=True)` or
-   `csr_matrix.get_real(writeable=True)`. Unchanged: static arrays (provisional), sparse Gauss
-   `.real` (a `dmatfe` object) and `dmat.to_numpy()`.
+   `csr_matrix.get_real(writeable=True)`. Unchanged: sparse Gauss `.real` (a `dmatfe` object) and
+   `dmat.to_numpy()`.
 6. **Growth with live views or exports raises `BufferError`** (dense, and now semi-sparse). Size
    arrays up front with `reserve`, `nbases=` / `bases=` / `order=`.
 7. **`nbases=` reserves the layout** of dense arrays (`active_bases` reports `1..nbases`; `nbases=0`,
@@ -40,7 +40,9 @@ Details, before/after recipes and a checklist: [Migrating to OTIlib 2.0](doc/sou
 8. **1-D products follow NumPy**: `dot(x, y)` of 1-D arrays is a scalar, and `A @ x` is 1-D.
 9. **Saved files are version 2**: 1.x cannot read them; 2.0 reads 1.x files.
 10. **`nrows` / `ncols` are deprecated**; use `shape`.
-11. **Static array classes are provisional** and will follow `pyoti.dense` in a later 2.x.
+11. **Static array classes follow `pyoti.dense`** (Phase 10): all 17 `omatmXnY` classes now
+    subclass `pyoti.dense.omat` and share its NumPy indexing, n-D shapes, views, read-only exports,
+    broadcasting, linear algebra, and `'OTD'` v2 `save`/`read`. Static scalars are unchanged.
 
 New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in the creators, and
 `reserve()`.
@@ -265,6 +267,24 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   - Fixed `dhelp_load()` (`src/c/core/base.c`) to stop calling `start_python_error_function()`,
     which previously cleared `pyoti.core`'s registered Python error handler (`is_python_error_def`)
     whenever another `dHelp()` was instantiated in the shared `liboti` image.
+- **Static library migrated to fixed-`(k, p)` dense SoA (Phase 10):**
+  - Migrated `oarrmXnY_t` across all 17 static combinations onto `typedef oarr_t oarrmXnY_t;` with
+    5 generated fixed-`(k, p)` block kernels (`block_kernel_writer.py`: `mul`, `trunc_mul`,
+    `mul_acc`, `mul_o`, `mul_acc_o`), verified bit-identical to `oarr_kernel_mul_acc` across 150
+    runs in `tools/static_block/test_static_block`.
+  - Updated Fortran `cwrap` (`src/fortran/static/templates/cwrapmtemplate.f90`, 12 `cwrapm*.f90`) to
+    mirror `ndarr_t`/`oarr_t` using C-probed `sizeof`/`offsetof` constants maintained by
+    `tools/gen_cwrap_layout.py --check`.
+  - Converted all 17 Python static array classes `omatmXnY` into thin subclasses of
+    `pyoti.dense.omat` (NumPy indexing, n-D shapes, tracked views, `layout=`, read-only
+    `.real`/`get_block`, `det(..., singular='error'|'exact')`, `inv`, `solve`, `lu_factor`/
+    `lu_solve`, batched linalg, Rule C2, `'OTD'` v2 `save`/`read`, mixed `dmat`/real `np.ndarray`),
+    with canonical 2-D fast-path products using the generated block kernels. Added
+    `tests/c/test_static_array.c`, `tests/c/test_static_cwrap.c`,
+    `tests/fortran/test_static_cwrap.f90`, and `tests/python/test_static_phase10.py`.
+  - Removed obsolete `source_conv/baseline/array_{div_oo_to,functions_to}.c.in` and dead
+    `algebra_utils/add_old.pxi` templates and generated copies; updated `tests/c/test_core_slice.c`
+    to use `oarr_t` accessors.
 - `A.set(rhs)` is `A[...] = rhs` in every algebra (NumPy broadcasting; sparse was strict).
 - `out=` returns the `out` it was given (1.x returned `None`), also when `out` has extra leading axes
   of extent 1.

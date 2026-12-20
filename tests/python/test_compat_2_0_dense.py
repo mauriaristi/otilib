@@ -1621,19 +1621,20 @@ def test_layout_keyword_selects_c_or_f():
 
 
 # ********************************************************************************************************
-def test_static_arrays_keep_matrix_indexing():
+def test_static_arrays_follow_numpy_indexing():
     """
-    Row 11 / A3: static array classes are provisional and keep the 1.x matrix indexing and copies:
-    ``A[i]`` is a ``(1, ncols)`` matrix and ``A[:, j]`` an ``(nrows, 1)`` matrix. (No marker: this is
-    behaviour that does not change in 2.0.0.)
+    Phase 10 (formerly Row 11 / A3): static array classes subclass ``pyoti.dense.omat`` and follow
+    NumPy indexing: ``A[i]`` drops axis 0 to ``(ncols,)``, ``A[:, j]`` drops axis 1 to ``(nrows,)``,
+    and ``A[i, j]`` returns the static scalar.
     """
 
     import pyoti.static.onumm1n2 as static
 
     array = static.zeros((2, 3))
 
-    assert array[0].shape == (1, 3)
-    assert array[:, 1].shape == (2, 1)
+    assert isinstance(array, dn.omat)
+    assert array[0].shape == (3,)
+    assert array[:, 1].shape == (2,)
     assert isinstance(array[1, 2], static.onumm1n2)
 
 # end function

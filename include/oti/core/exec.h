@@ -29,14 +29,12 @@
 //     is thread-local. A ctx equal to oti_ctx_default() is treated exactly like NULL everywhere: the
 //     default is never written. A user context is initialized with oti_ctx_init(), may be used by
 //     one host thread at a time, and holds its own last error.
-//   - Until the shared liboti exists (PLAN-pip-install.md), liboti is linked statically into every
-//     Cython module, so each module has its own default context, budgets, last-error slots, LAPACK
-//     provider table and capability probe. An error recorded by one module is not visible from
-//     another; budgets apply per module. Only the serial and OpenMP backends are supported in Python
-//     until then (decision 17).
+//   - With the shared liboti, all Cython extension modules share one default context, budgets,
+//     last-error slots, LAPACK provider table, capability probe, and (in -DOTI_PARALLEL=pthreads
+//     builds) worker pool.
 //
-// Implemented in src/c/core/exec.c (Phase X), with the __atomic_* builtins, _Thread_local and
-// pthread_once already used by the core (no <stdatomic.h>: release builds use -std=c99).
+// Implemented in src/c/core/exec.c (Phase X / Phase P), with the __atomic_* builtins, _Thread_local
+// and pthread_once / pthread_mutex / pthread_cond (no <stdatomic.h>: release builds use -std=c99).
 // -------------------------------------------------------------------------------------------------------
 
 #include <stdint.h>
@@ -60,7 +58,7 @@ extern "C" {
 #define OTI_BACKEND_DEFAULT   (-1) ///< The build's default backend.
 #define OTI_BACKEND_SERIAL      0  ///< Chunks run inline, in order.
 #define OTI_BACKEND_OPENMP      1  ///< One OpenMP parallel region per call.
-#define OTI_BACKEND_PTHREADS    2  ///< The library pool (Phase P; gated on the shared liboti).
+#define OTI_BACKEND_PTHREADS    2  ///< The library pthreads worker pool (Phase P).
 /** @} */
 // -------------------------------------------------------------------------------------------------------
 
@@ -430,6 +428,24 @@ int oti_parallel_for(oti_ctx* ctx, int64_t n_chunks, oti_chunk_fn fn, void* arg)
  * @return As oti_parallel_for().
  */
 int oti_parallel_for_blas(oti_ctx* ctx, int64_t n_chunks, oti_chunk_fn fn, void* arg);
+
+/**
+ * @brief Shuts down the pthreads worker pool (Phase P), waiting for all running jobs to finish.
+ *
+ * Safe to call multiple times; lazy re-initialization occurs on the next parallel call.
+ * No-op on serial and OpenMP builds, and when called from inside a library worker.
+ */
+void oti_exec_shutdown(void);
+
+/**
+ * @brief Test hook: when @p fail is nonzero, subsequent pthreads pool creation spawns zero worker
+ *        threads so calls deterministically exercise the init-failure serial fallback.
+ *
+ * No-op on serial and OpenMP builds.
+ *
+ * @param[in] fail Nonzero to simulate pool-init failure, 0 to restore normal creation.
+ */
+void oti_exec_test_fail_pool_init(int fail);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------

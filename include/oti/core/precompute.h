@@ -38,6 +38,17 @@ imdir_t* dhelp_fill_multtabl(ord_t order, ord_t table, dhelpl_t dhl);
 // ----------------------------------------------------------------------------------------------------
 
 /**************************************************************************************************//**
+@brief Ensure a multiplication table has been built and published, serialized by a process-wide
+pthread mutex (safe across OpenMP, pthreads, and arbitrary host threads).
+
+@param ord_res: Order of the resulting directions.
+@param ord_small: Order of the row directions, with 1 <= ord_small <= ord_res/2.
+@param dhl: Direction helper list.
+******************************************************************************************************/
+void dhelp_ensure_multtabl(ord_t ord_res, ord_t ord_small, dhelpl_t dhl);
+// ----------------------------------------------------------------------------------------------------
+
+/**************************************************************************************************//**
 @brief Precompute full directions (after precomputing ndirs)
 
 @param order: Truncation order to be loaded.

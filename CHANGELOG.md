@@ -285,6 +285,26 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   - Removed obsolete `source_conv/baseline/array_{div_oo_to,functions_to}.c.in` and dead
     `algebra_utils/add_old.pxi` templates and generated copies; updated `tests/c/test_core_slice.c`
     to use `oarr_t` accessors.
+- **Pthreads parallel backend and lock-free/mutex core caches (Phase P):**
+  - Added `-DOTI_PARALLEL=openmp|pthreads|serial` in `CMakeLists.txt` and linked
+    `Threads::Threads` into `oti` and execution tests (`pthreads` and `serial` builds never search
+    or link `libomp`/`libgomp`). Removed dead `openmp`/`prange` imports and `omp_get_num_procs()`
+    from `pyoti.experimental` so all Python modules build cleanly without OpenMP.
+  - Replaced `#pragma omp critical` in `dhelp_get_multtabl()` (`include/oti/core/dhelp_inline.h`,
+    `src/c/core/generation.c`) and `sshelp_cache_get_or_build()` (`src/c/core/semisparse_helper.c`)
+    with `pthread_mutex_t` and strict acquire/release atomics; added a `pthread_key_t` destructor
+    for `ssoti_ws` (`src/c/semisparse/scalar/memory.c`).
+  - Implemented the pthreads worker pool in `src/c/core/exec.c` (lazy init, bounded 64-slot job
+    queue, worker-0 participation, inline fallback on saturation/nesting/init-failure,
+    `pthread_atfork` child re-creation, `oti_exec_shutdown()` + `atexit` drain/join, and
+    `oti_exec_test_fail_pool_init()` test hook), plus region-cost probing on both OpenMP and
+    pthreads backends.
+  - Added `tests/c/test_pthreads.c` (`c_pthreads_test`) covering multi-host submission, queue
+    saturation, nested workers, bit-identical determinism, concurrent cache init, CAS
+    retain/release vs `nd_grow`, BLAS scopes, shutdown/re-init, init-failure fallback, and
+    `pthread_atfork`; updated `tests/c/test_exec.c` and `tests/c/test_lapack.c` for pthreads and
+    serial builds. Verified under OpenMP, pthreads (zero OpenMP linkage + Python), serial, TSan
+    (0 data races), ASan+UBSan, and Accelerate.
 - `A.set(rhs)` is `A[...] = rhs` in every algebra (NumPy broadcasting; sparse was strict).
 - `out=` returns the `out` it was given (1.x returned `None`), also when `out` has extra leading axes
   of extent 1.

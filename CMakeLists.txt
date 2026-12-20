@@ -61,6 +61,8 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 # Build options
 # -------------------------------------------------------------------------------------------------
 option(USE_OPENMP "Use OpenMP to enable <omp.h>" ON)
+set(OTI_PARALLEL "" CACHE STRING
+  "Parallel execution backend: openmp, pthreads, or serial (empty: auto from USE_OPENMP)")
 
 # Backward-compatible replacement for GENERATE_CYTHON_OTI.
 set(_oti_build_python_default ON)
@@ -85,16 +87,40 @@ message(STATUS "OTI_BUILD_PYTHON: ${OTI_BUILD_PYTHON}")
 message(STATUS "OTI_BUILD_EXAMPLES: ${OTI_BUILD_EXAMPLES}")
 
 # -------------------------------------------------------------------------------------------------
-# OpenMP detection
+# Parallel backend detection (PLAN-ndarray-contracts.md 5.6)
 #
-# Try CMake's standard search first so conda (llvm-openmp via CONDA_PREFIX/CMAKE_PREFIX_PATH), an
-# explicit -DOpenMP_ROOT=..., or system OpenMP wins. Only fall back to Homebrew libomp on macOS when
-# nothing else matched and OpenMP_ROOT was not explicitly set.
+# -DOTI_PARALLEL=openmp|pthreads|serial (empty: auto from USE_OPENMP).
+# When OTI_PARALLEL is pthreads or serial, OpenMP is never searched or linked.
+# Try CMake's standard OpenMP search first so conda (llvm-openmp via CONDA_PREFIX/CMAKE_PREFIX_PATH),
+# an explicit -DOpenMP_ROOT=..., or system OpenMP wins. Only fall back to Homebrew libomp on macOS
+# when nothing else matched and OpenMP_ROOT was not explicitly set.
 # -------------------------------------------------------------------------------------------------
+find_package(Threads REQUIRED)
+
 set(LINK_TARGET_OMP_C "")
 set(LINK_TARGET_OMP_Fortran "")
+string(TOLOWER "${OTI_PARALLEL}" _oti_parallel_req)
 
-if(USE_OPENMP)
+if(_oti_parallel_req STREQUAL "")
+  if(USE_OPENMP)
+    set(_oti_probe_omp ON)
+    set(_oti_require_omp OFF)
+  else()
+    set(_oti_probe_omp OFF)
+    set(_oti_require_omp OFF)
+  endif()
+elseif(_oti_parallel_req STREQUAL "openmp")
+  set(_oti_probe_omp ON)
+  set(_oti_require_omp ON)
+elseif(_oti_parallel_req STREQUAL "pthreads" OR _oti_parallel_req STREQUAL "serial")
+  set(_oti_probe_omp OFF)
+  set(_oti_require_omp OFF)
+else()
+  message(FATAL_ERROR
+    "Invalid OTI_PARALLEL='${OTI_PARALLEL}'. Expected openmp, pthreads, serial, or empty.")
+endif()
+
+if(_oti_probe_omp)
   message(STATUS "OPENMP compilation - Enabled. Checking for OpenMP.")
   find_package(OpenMP QUIET)
 
@@ -114,6 +140,8 @@ if(USE_OPENMP)
   if(OpenMP_C_FOUND)
     message(STATUS "OpenMP-C found (${OpenMP_C_VERSION}); enabling for C compilation.")
     set(LINK_TARGET_OMP_C OpenMP::OpenMP_C)
+  elseif(_oti_require_omp)
+    message(FATAL_ERROR "OTI_PARALLEL=openmp requested, but OpenMP-C was not found.")
   else()
     message(STATUS "OpenMP-C not found; C will compile without OpenMP.")
   endif()
@@ -123,7 +151,7 @@ if(USE_OPENMP)
     set(LINK_TARGET_OMP_Fortran OpenMP::OpenMP_Fortran)
   endif()
 else()
-  message(STATUS "OPENMP compilation - Disabled")
+  message(STATUS "OPENMP compilation - Disabled (OTI_PARALLEL=${OTI_PARALLEL})")
 endif()
 
 # Determinism (PLAN-ndarray-contracts.md 5.4): no fast-math and no vector math library, which would
@@ -134,13 +162,18 @@ foreach(_oti_v CMAKE_C_FLAGS CMAKE_C_FLAGS_RELEASE CMAKE_C_FLAGS_DEBUG CMAKE_C_F
   endif()
 endforeach()
 
-# Execution-layer backend (PLAN-ndarray-contracts.md 5.6): OpenMP when it was found, otherwise
-# serial. A pthreads backend (Phase P) will add a third value.
-if(LINK_TARGET_OMP_C)
+# Execution-layer backend (PLAN-ndarray-contracts.md 5.6).
+if(_oti_parallel_req STREQUAL "pthreads")
+  set(_oti_parallel_resolved "pthreads")
+  add_compile_definitions(OTI_PARALLEL_PTHREADS)
+elseif(LINK_TARGET_OMP_C)
+  set(_oti_parallel_resolved "openmp")
   add_compile_definitions(OTI_PARALLEL_OPENMP)
 else()
+  set(_oti_parallel_resolved "serial")
   add_compile_definitions(OTI_PARALLEL_SERIAL)
 endif()
+message(STATUS "OTI_PARALLEL: ${_oti_parallel_resolved}")
 
 # -------------------------------------------------------------------------------------------------
 # LAPACK / BLAS.

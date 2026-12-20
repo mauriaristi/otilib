@@ -2,7 +2,54 @@
 
 
 // Scratch workspace of each thread (zero-initialized equals sshelp_ws_init()).
-static _Thread_local sshelp_ws_t ssoti_tls_ws;
+// Mirrors dnsm_ws_* in src/c/dense/scalar/memory.c: a pthread destructor frees the workspace when
+// a worker or host pthread exits.
+static _Thread_local sshelp_ws_t* ssoti_tls_wsp;
+static _Thread_local sshelp_ws_t  ssoti_tls_ws;
+static pthread_once_t             ssoti_ws_once = PTHREAD_ONCE_INIT;
+static pthread_key_t              ssoti_ws_key;
+static int                        ssoti_ws_key_ok;
+
+
+// *******************************************************************************************************
+static void ssoti_ws_destroy(void* p_ws){
+
+    sshelp_ws_free((sshelp_ws_t*)p_ws);
+    free(p_ws);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void ssoti_ws_key_create(void){
+
+    ssoti_ws_key_ok = (pthread_key_create(&ssoti_ws_key, ssoti_ws_destroy) == 0);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static sshelp_ws_t* ssoti_ws_register(void){
+
+    sshelp_ws_t* p_ws = (sshelp_ws_t*)calloc(1, sizeof(sshelp_ws_t));
+
+    (void)pthread_once(&ssoti_ws_once, ssoti_ws_key_create);
+
+    if (p_ws == NULL || !ssoti_ws_key_ok || pthread_setspecific(ssoti_ws_key, p_ws) != 0){
+
+        free(p_ws);
+        p_ws = &ssoti_tls_ws;
+
+    }
+
+    ssoti_tls_wsp = p_ws;
+
+    return p_ws;
+
+}
+// -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
@@ -50,7 +97,7 @@ static ssotinum_t ssoti_nan(void){
 // *******************************************************************************************************
 sshelp_ws_t* ssoti_ws(void){
 
-    return &ssoti_tls_ws;
+    return (ssoti_tls_wsp != NULL) ? ssoti_tls_wsp : ssoti_ws_register();
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -59,7 +106,7 @@ sshelp_ws_t* ssoti_ws(void){
 // *******************************************************************************************************
 void ssoti_ws_release(void){
 
-    sshelp_ws_free(&ssoti_tls_ws);
+    sshelp_ws_free((ssoti_tls_wsp != NULL) ? ssoti_tls_wsp : &ssoti_tls_ws);
 
 }
 // -------------------------------------------------------------------------------------------------------

@@ -88,8 +88,15 @@ endforeach()
 # Execution layer: oti_ctx, oti_parallel_for, determinism (Phase X).
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_exec.c")
     add_executable(test_c_exec test_exec.c)
-    target_link_libraries(test_c_exec oti oticwrap ${LINK_TARGET_OMP_C})
+    target_link_libraries(test_c_exec oti oticwrap Threads::Threads ${LINK_TARGET_OMP_C})
     add_test(NAME c_exec_test COMMAND test_c_exec)
+endif()
+
+# Pthreads backend and concurrency stress tests (Phase P).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_pthreads.c")
+    add_executable(test_c_pthreads test_pthreads.c)
+    target_link_libraries(test_c_pthreads oti oticwrap Threads::Threads ${LINK_TARGET_OMP_C})
+    add_test(NAME c_pthreads_test COMMAND test_c_pthreads)
 endif()
 
 # OTI layout metadata oti_meta_t (Phase 7a, contracts section 7), written by the oracle agent.

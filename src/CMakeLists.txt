@@ -177,7 +177,7 @@ if(OTI_SHARED_LIB)
   # caches, oti_ctx, LAPACK provider probe) for every Cython extension module.
   target_link_libraries(oti
     PUBLIC
-      m ${CMAKE_DL_LIBS} ${LINK_TARGET_OMP_C}
+      m ${CMAKE_DL_LIBS} Threads::Threads ${LINK_TARGET_OMP_C}
     PRIVATE
       oticwrap otistatic LAPACK::LAPACK ${ISOCBIND_Fortran_LFLAG}
   )
@@ -213,6 +213,6 @@ if(OTI_SHARED_LIB)
 else()
   target_link_libraries(oti PUBLIC
     m oticwrap otistatic LAPACK::LAPACK ${CMAKE_DL_LIBS} ${ISOCBIND_Fortran_LFLAG}
-    ${LINK_TARGET_OMP_C}
+    Threads::Threads ${LINK_TARGET_OMP_C}
   )
 endif()

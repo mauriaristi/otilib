@@ -26,6 +26,10 @@
 #include <sys/sysctl.h>
 #endif
 
+#if defined(OTI_PARALLEL_OPENMP) && defined(OTI_PARALLEL_PTHREADS)
+#error "OTI_PARALLEL_OPENMP and OTI_PARALLEL_PTHREADS are mutually exclusive"
+#endif
+
 #if defined(OTI_PARALLEL_OPENMP)
 #if !defined(_OPENMP)
 #error "OTI_PARALLEL_OPENMP is defined but this translation unit is not compiled with OpenMP"
@@ -34,6 +38,12 @@
 #define OE_HAVE_OPENMP 1
 #else
 #define OE_HAVE_OPENMP 0
+#endif
+
+#if defined(OTI_PARALLEL_PTHREADS)
+#define OE_HAVE_PTHREADS 1
+#else
+#define OE_HAVE_PTHREADS 0
 #endif
 
 // Determinism build rule (contracts 5.4): no fast-math in the execution layer. The configure-time
@@ -301,8 +311,10 @@ int oti_exec_backend_available(int32_t backend){
         return 1;
     case OTI_BACKEND_OPENMP:
         return OE_HAVE_OPENMP;
+    case OTI_BACKEND_PTHREADS:
+        return OE_HAVE_PTHREADS;
     default:
-        return 0;       // OTI_BACKEND_PTHREADS is Phase P; any other value is unknown.
+        return 0;
     }
 
 }
@@ -310,7 +322,7 @@ int oti_exec_backend_available(int32_t backend){
 
 
 // *******************************************************************************************************
-// The concrete backend of a policy: DEFAULT resolves to the build's (OpenMP when compiled in, else
+// The concrete backend of a policy: DEFAULT resolves to the build's (OpenMP, then pthreads, else
 // serial). OTI_ERR_BACKEND when the requested backend is not compiled in or unknown (contracts 5.6).
 static int oe_backend(const oti_exec_t* exec, int32_t* p_backend){
 
@@ -321,7 +333,13 @@ static int oe_backend(const oti_exec_t* exec, int32_t* p_backend){
     }
 
     if (backend == OTI_BACKEND_DEFAULT){
-        backend = OE_HAVE_OPENMP ? OTI_BACKEND_OPENMP : OTI_BACKEND_SERIAL;
+        if (OE_HAVE_OPENMP){
+            backend = OTI_BACKEND_OPENMP;
+        } else if (OE_HAVE_PTHREADS){
+            backend = OTI_BACKEND_PTHREADS;
+        } else {
+            backend = OTI_BACKEND_SERIAL;
+        }
     }
 
     *p_backend = backend;
@@ -494,6 +512,53 @@ int oti_exec_in_parallel(void){
 
 
 // *******************************************************************************************************
+#if OE_HAVE_PTHREADS
+#define OE_POOL_QUEUE_CAP   64
+#define OE_POOL_MAX_THREADS 64
+
+static int32_t        oe_pthreads_nproc = 1;
+static pthread_once_t oe_pthreads_nproc_once = PTHREAD_ONCE_INIT;
+
+static void oe_pthreads_nproc_init(void){
+
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+
+    if (n < 1){
+        n = 1;
+    } else if (n > OE_POOL_MAX_THREADS){
+        n = OE_POOL_MAX_THREADS;
+    }
+
+    oe_pthreads_nproc = (int32_t)n;
+
+}
+
+static int32_t oe_pthreads_default_nthreads(void){
+
+    (void)pthread_once(&oe_pthreads_nproc_once, oe_pthreads_nproc_init);
+
+    return oe_pthreads_nproc;
+
+}
+#endif
+
+
+// *******************************************************************************************************
+// Default worker count of the active threaded backend (OpenMP or pthreads).
+#if OE_HAVE_OPENMP || OE_HAVE_PTHREADS
+static int32_t oe_default_max_workers(void){
+
+#if OE_HAVE_OPENMP
+    return (int32_t)omp_get_max_threads();
+#else
+    return oe_pthreads_default_nthreads();
+#endif
+
+}
+#endif
+
+
+// *******************************************************************************************************
 // Workers of a valid, resolved context (the body of oti_exec_max_workers()).
 static int32_t oe_max_workers(const oti_ctx* c){
 
@@ -504,9 +569,9 @@ static int32_t oe_max_workers(const oti_ctx* c){
         return 1;
     }
 
-#if OE_HAVE_OPENMP
+#if OE_HAVE_OPENMP || OE_HAVE_PTHREADS
     {
-        int32_t n = (c->exec.nthreads > 0) ? c->exec.nthreads : (int32_t)omp_get_max_threads();
+        int32_t n = (c->exec.nthreads > 0) ? c->exec.nthreads : oe_default_max_workers();
         return (n > 1) ? n : 1;
     }
 #else
@@ -689,9 +754,432 @@ static void oe_omp_worker(oe_loop_t* loop){
 #endif
 
 
+#if OE_HAVE_PTHREADS
+// -------------------------------------------------------------------------------------------------------
+// ----------------------------------   PTHREADS WORKER POOL (Phase P)   ---------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+typedef struct {
+    int            in_use;          // 0 free, 1 active/joinable, 2 draining (no new joins)
+    oe_loop_t*     loop;
+    int32_t        max_workers;
+    int32_t        joined;
+    int32_t        active_workers;
+    pthread_cond_t done_cv;
+} oe_job_slot_t;
+
+typedef struct {
+    pthread_mutex_t lock;
+    pthread_cond_t  work_cv;
+    pthread_cond_t  drain_cv;
+    int             initialized;
+    int             shutting_down;
+    int             stop;
+    int             nthreads;
+    int             rr;
+    int             test_fail_init;
+    pthread_t       threads[OE_POOL_MAX_THREADS];
+    oe_job_slot_t   jobs[OE_POOL_QUEUE_CAP];
+} oe_pool_t;
+
+static oe_pool_t oe_pool = {
+    .lock     = PTHREAD_MUTEX_INITIALIZER,
+    .work_cv  = PTHREAD_COND_INITIALIZER,
+    .drain_cv = PTHREAD_COND_INITIALIZER,
+};
+
+static pthread_once_t oe_pool_hooks_once = PTHREAD_ONCE_INIT;
+
+
+// *******************************************************************************************************
+static void oe_pthreads_run_worker(oe_loop_t* loop, int32_t worker){
+
+    int saved = oe_tls_in_worker;
+    oe_blas_scope_t scope;
+
+    oe_tls_in_worker = 1;
+
+    if (loop->blas_scope){
+        oe_blas_enter(&scope);
+    }
+
+    oe_dispense(loop, worker, &loop->slots[worker].fail, &loop->slots[worker].status);
+
+    if (loop->blas_scope){
+        oe_blas_exit(&scope);
+    }
+
+    oe_tls_in_worker = saved;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oe_pool_any_in_use(void){
+
+    int i;
+
+    for (i = 0; i < OE_POOL_QUEUE_CAP; i++){
+        if (oe_pool.jobs[i].in_use != 0){
+            return 1;
+        }
+    }
+
+    return 0;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void* oe_pool_worker_main(void* unused){
+
+    (void)unused;
+
+    pthread_mutex_lock(&oe_pool.lock);
+
+    for (;;){
+
+        int found = -1;
+        int32_t worker = 0;
+        oe_loop_t* my_loop = NULL;
+        int k;
+
+        for (k = 0; k < OE_POOL_QUEUE_CAP; k++){
+
+            int idx = (oe_pool.rr + k) % OE_POOL_QUEUE_CAP;
+            oe_job_slot_t* s = &oe_pool.jobs[idx];
+
+            if (s->in_use == 1 && s->joined < s->max_workers
+                && (uint64_t)__atomic_load_n(&s->loop->next, __ATOMIC_RELAXED)
+                       < (uint64_t)s->loop->n_chunks
+                && __atomic_load_n(&s->loop->first_fail, __ATOMIC_RELAXED) == INT64_MAX){
+
+                found = idx;
+                oe_pool.rr = (idx + 1) % OE_POOL_QUEUE_CAP;
+                worker = s->joined++;
+                s->active_workers++;
+                my_loop = s->loop;
+                break;
+
+            }
+
+        }
+
+        if (found >= 0){
+
+            oe_job_slot_t* s = &oe_pool.jobs[found];
+
+            pthread_mutex_unlock(&oe_pool.lock);
+            oe_pthreads_run_worker(my_loop, worker);
+            pthread_mutex_lock(&oe_pool.lock);
+
+            s->active_workers--;
+            if (s->active_workers == 0){
+                pthread_cond_signal(&s->done_cv);
+            }
+
+            continue;
+
+        }
+
+        if (oe_pool.stop){
+            pthread_mutex_unlock(&oe_pool.lock);
+            return NULL;
+        }
+
+        pthread_cond_wait(&oe_pool.work_cv, &oe_pool.lock);
+
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void oe_atfork_prepare(void){
+
+    pthread_mutex_lock(&oe_pool.lock);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void oe_atfork_parent(void){
+
+    pthread_mutex_unlock(&oe_pool.lock);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void oe_atfork_child(void){
+
+    int i;
+
+    pthread_mutex_init(&oe_pool.lock, NULL);
+    pthread_cond_init(&oe_pool.work_cv, NULL);
+    pthread_cond_init(&oe_pool.drain_cv, NULL);
+
+    oe_pool.initialized   = 0;
+    oe_pool.shutting_down = 0;
+    oe_pool.stop          = 0;
+    oe_pool.nthreads      = 0;
+    oe_pool.rr            = 0;
+
+    for (i = 0; i < OE_POOL_QUEUE_CAP; i++){
+        oe_pool.jobs[i].in_use         = 0;
+        oe_pool.jobs[i].loop           = NULL;
+        oe_pool.jobs[i].max_workers    = 0;
+        oe_pool.jobs[i].joined         = 0;
+        oe_pool.jobs[i].active_workers = 0;
+    }
+
+    oe_tls_in_worker = 0;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void oe_pool_register_hooks(void){
+
+    (void)pthread_atfork(oe_atfork_prepare, oe_atfork_parent, oe_atfork_child);
+    (void)atexit(oti_exec_shutdown);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Ensures the pool is initialized and has up to max(default-1, need_bg) background threads.
+// Called with oe_pool.lock held. Returns the number of live background threads (0 -> run inline).
+static int oe_pool_ensure_locked(int32_t need_bg){
+
+    int32_t want;
+    int i;
+
+    if (oe_pool.shutting_down){
+        return 0;
+    }
+
+    if (!oe_pool.initialized){
+
+        for (i = 0; i < OE_POOL_QUEUE_CAP; i++){
+            if (pthread_cond_init(&oe_pool.jobs[i].done_cv, NULL) != 0){
+                int j;
+                for (j = 0; j < i; j++){
+                    pthread_cond_destroy(&oe_pool.jobs[j].done_cv);
+                }
+                return 0;
+            }
+            oe_pool.jobs[i].in_use         = 0;
+            oe_pool.jobs[i].loop           = NULL;
+            oe_pool.jobs[i].max_workers    = 0;
+            oe_pool.jobs[i].joined         = 0;
+            oe_pool.jobs[i].active_workers = 0;
+        }
+
+        oe_pool.initialized = 1;
+        oe_pool.stop        = 0;
+        oe_pool.rr          = 0;
+
+    }
+
+    if (oe_pool.test_fail_init){
+        return 0;
+    }
+
+    want = oe_pthreads_default_nthreads() - 1;
+    if (need_bg > want){
+        want = need_bg;
+    }
+    if (want > OE_POOL_MAX_THREADS){
+        want = OE_POOL_MAX_THREADS;
+    }
+
+    while (oe_pool.nthreads < want){
+
+        if (pthread_create(&oe_pool.threads[oe_pool.nthreads], NULL, oe_pool_worker_main, NULL)
+            != 0){
+            break;
+        }
+
+        oe_pool.nthreads++;
+
+    }
+
+    return oe_pool.nthreads;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Submits `loop` to the pthreads pool with the calling thread serving as worker 0.
+static void oe_pthreads_run(oe_loop_t* loop, int32_t workers){
+
+    int slot_idx = -1;
+    int bg;
+    int i;
+
+    (void)pthread_once(&oe_pool_hooks_once, oe_pool_register_hooks);
+
+    pthread_mutex_lock(&oe_pool.lock);
+
+    bg = oe_pool_ensure_locked(workers - 1);
+
+    if (bg > 0 && !oe_pool.shutting_down){
+
+        for (i = 0; i < OE_POOL_QUEUE_CAP; i++){
+            if (oe_pool.jobs[i].in_use == 0){
+                slot_idx = i;
+                break;
+            }
+        }
+
+    }
+
+    if (slot_idx < 0){
+        pthread_mutex_unlock(&oe_pool.lock);
+        oe_pthreads_run_worker(loop, 0);
+        return;
+    }
+
+    {
+        oe_job_slot_t* s = &oe_pool.jobs[slot_idx];
+        s->in_use         = 1;
+        s->loop           = loop;
+        s->max_workers    = workers;
+        s->joined         = 1;      // calling thread is worker 0
+        s->active_workers = 1;
+    }
+
+    if (workers == 2){
+        pthread_cond_signal(&oe_pool.work_cv);
+    } else {
+        pthread_cond_broadcast(&oe_pool.work_cv);
+    }
+
+    pthread_mutex_unlock(&oe_pool.lock);
+
+    oe_pthreads_run_worker(loop, 0);
+
+    pthread_mutex_lock(&oe_pool.lock);
+
+    {
+        oe_job_slot_t* s = &oe_pool.jobs[slot_idx];
+        s->in_use = 2;              // draining: prevent any more workers from joining
+        s->active_workers--;
+        while (s->active_workers > 0){
+            pthread_cond_wait(&s->done_cv, &oe_pool.lock);
+        }
+        s->loop           = NULL;
+        s->max_workers    = 0;
+        s->joined         = 0;
+        s->in_use         = 0;
+    }
+
+    if (oe_pool.shutting_down && !oe_pool_any_in_use()){
+        pthread_cond_broadcast(&oe_pool.drain_cv);
+    }
+
+    pthread_mutex_unlock(&oe_pool.lock);
+
+}
+// -------------------------------------------------------------------------------------------------------
+#endif
+
+
+// *******************************************************************************************************
+void oti_exec_shutdown(void){
+
+#if OE_HAVE_PTHREADS
+    pthread_t to_join[OE_POOL_MAX_THREADS];
+    int n_join;
+    int i;
+
+    if (oti_exec_in_parallel()){
+        return;
+    }
+
+    pthread_mutex_lock(&oe_pool.lock);
+
+    while (oe_pool.shutting_down){
+        pthread_cond_wait(&oe_pool.drain_cv, &oe_pool.lock);
+    }
+
+    if (!oe_pool.initialized){
+        pthread_mutex_unlock(&oe_pool.lock);
+        return;
+    }
+
+    oe_pool.shutting_down = 1;
+
+    while (oe_pool_any_in_use()){
+        pthread_cond_wait(&oe_pool.drain_cv, &oe_pool.lock);
+    }
+
+    oe_pool.stop = 1;
+    pthread_cond_broadcast(&oe_pool.work_cv);
+
+    n_join = oe_pool.nthreads;
+    for (i = 0; i < n_join; i++){
+        to_join[i] = oe_pool.threads[i];
+    }
+    oe_pool.nthreads = 0;
+
+    pthread_mutex_unlock(&oe_pool.lock);
+
+    for (i = 0; i < n_join; i++){
+        (void)pthread_join(to_join[i], NULL);
+    }
+
+    pthread_mutex_lock(&oe_pool.lock);
+
+    for (i = 0; i < OE_POOL_QUEUE_CAP; i++){
+        pthread_cond_destroy(&oe_pool.jobs[i].done_cv);
+        oe_pool.jobs[i].in_use         = 0;
+        oe_pool.jobs[i].loop           = NULL;
+        oe_pool.jobs[i].max_workers    = 0;
+        oe_pool.jobs[i].joined         = 0;
+        oe_pool.jobs[i].active_workers = 0;
+    }
+
+    oe_pool.stop          = 0;
+    oe_pool.initialized   = 0;
+    oe_pool.shutting_down = 0;
+    oe_pool.rr            = 0;
+
+    pthread_cond_broadcast(&oe_pool.drain_cv);
+    pthread_mutex_unlock(&oe_pool.lock);
+#endif
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+void oti_exec_test_fail_pool_init(int fail){
+
+#if OE_HAVE_PTHREADS
+    pthread_mutex_lock(&oe_pool.lock);
+    oe_pool.test_fail_init = (fail != 0);
+    pthread_mutex_unlock(&oe_pool.lock);
+#else
+    (void)fail;
+#endif
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
 // *******************************************************************************************************
 // Shared body of oti_parallel_for() and oti_parallel_for_blas(): validates, then runs inline or on the
-// OpenMP backend. blas_scope is nonzero only when the BLAS capabilities allow parallel batch loops.
+// configured threaded backend. blas_scope is nonzero only when BLAS capabilities allow parallel loops.
 static int oe_parallel_for(oti_ctx* ctx, int64_t n_chunks, oti_chunk_fn fn, void* arg,
                            int blas_scope){
 
@@ -719,7 +1207,7 @@ static int oe_parallel_for(oti_ctx* ctx, int64_t n_chunks, oti_chunk_fn fn, void
         return oti_serial_for(n_chunks, fn, arg);
     }
 
-#if OE_HAVE_OPENMP
+#if OE_HAVE_OPENMP || OE_HAVE_PTHREADS
     {
         oe_loop_t loop;
         oe_slot_t stack_slots[OE_STACK_SLOTS];
@@ -732,7 +1220,13 @@ static int oe_parallel_for(oti_ctx* ctx, int64_t n_chunks, oti_chunk_fn fn, void
             workers = (int32_t)n_chunks;
         }
 
-        // The team is at most the num_threads value, so `workers` slots cover every worker index.
+#if OE_HAVE_PTHREADS
+        if (workers > OE_POOL_MAX_THREADS + 1){
+            workers = OE_POOL_MAX_THREADS + 1;
+        }
+#endif
+
+        // The team is at most the worker limit, so `workers` slots cover every worker index.
         // Without memory for a larger team, run with the stack slots' worth of workers.
         if (workers > OE_STACK_SLOTS){
             slots = (oe_slot_t*)malloc((size_t)workers * sizeof(oe_slot_t));
@@ -755,9 +1249,13 @@ static int oe_parallel_for(oti_ctx* ctx, int64_t n_chunks, oti_chunk_fn fn, void
         loop.next       = 0;
         loop.first_fail = INT64_MAX;
 
+#if OE_HAVE_OPENMP
         // A clause, never omp_set_num_threads(): the caller's settings stay as they were.
 #pragma omp parallel num_threads(workers)
         oe_omp_worker(&loop);
+#else
+        oe_pthreads_run(&loop, workers);
+#endif
 
         // Lowest failing chunk over the workers; its status is the result ([cH1]).
         for (w = 0; w < workers; w++){
@@ -841,13 +1339,13 @@ int oti_parallel_for_blas(oti_ctx* ctx, int64_t n_chunks, oti_chunk_fn fn, void*
 // Region-cost model, written once by oe_probe_regions() and read-only afterwards.
 static double oe_region_a = OE_REGION_FALLBACK_A;
 static double oe_region_b = OE_REGION_FALLBACK_B;
-#if OE_HAVE_OPENMP
+#if OE_HAVE_OPENMP || OE_HAVE_PTHREADS
 static int    oe_region_probed;         // 1 when a and b were measured on this machine.
 #endif
 static pthread_once_t oe_region_once = PTHREAD_ONCE_INIT;
 
 
-#if OE_HAVE_OPENMP
+#if OE_HAVE_OPENMP || OE_HAVE_PTHREADS
 // *******************************************************************************************************
 // Chunk function of the probe: nothing to do.
 static int oe_probe_noop(void* arg, int64_t chunk, int32_t worker){
@@ -925,11 +1423,11 @@ static double oe_time_region(int32_t workers){
 
 // *******************************************************************************************************
 // Measures the region-cost line once per process (through pthread_once): regions of 2 workers and of
-// omp_get_max_threads() workers. Keeps the fallback constants when it cannot measure.
+// oe_default_max_workers() workers. Keeps the fallback constants when it cannot measure.
 static void oe_probe_regions(void){
 
-#if OE_HAVE_OPENMP
-    int32_t m = (int32_t)omp_get_max_threads();
+#if OE_HAVE_OPENMP || OE_HAVE_PTHREADS
+    int32_t m = oe_default_max_workers();
     double c2, cm, a, b;
 
     c2 = oe_time_region(2);

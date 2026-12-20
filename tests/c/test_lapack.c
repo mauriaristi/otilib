@@ -1312,7 +1312,11 @@ static void test_parallel_for_blas_scopes(void){
     ctx.exec.nthreads = 2;
     check_int("pfb scopes provider", oti_lapack_provider_set(&t), OTI_OK);
     check_int("pfb scopes status", oti_parallel_for_blas(&ctx, 64, fk_tl_chunk, NULL), OTI_ERR_SIZE);
-    check_int("pfb scopes chunks at 1 thread", fk_tl_bad, 0);
+    if (oti_exec_max_workers(&ctx) > 1){
+        check_int("pfb scopes chunks at 1 thread", fk_tl_bad, 0);
+    } else {
+        check_int("pfb scopes serial skips throttling", fk_tl_ones, 0);
+    }
     check_int("pfb scopes enter == exit", fk_tl_restores, fk_tl_ones);
     check_int("pfb scopes caller restored", fk_tl_value, 5);
     oti_ctx_clear_error(&ctx);

@@ -5,6 +5,8 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include <pthread.h>
+
 #include "oti/semisparse.h"
 #include "oti/dense/soa/kernels.h"
 

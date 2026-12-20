@@ -79,9 +79,10 @@ conda develop .
 ### Critical Steps & Gotchas
 1. **Direction-helper tables are lazy, in-memory:** `ndirs` and `fulldir` are computed at
    `dhelp_load` (import time); each order's `multtabl` is built the first time a multiplication
-   needs it and cached for the rest of the process. The first build of an order's table is
-   thread-safe (an OpenMP critical section), since sparse array multiplications may call it from
-   inside `omp parallel`.
+   needs it and cached for the rest of the process. Both `dhelp_get_multtabl()` and
+   `sshelp_get_pair()` are thread-safe across OpenMP, pthreads, and arbitrary host threads using
+   lock-free acquire/release fast paths and `pthread_mutex_t` on cache misses (no
+   `#pragma omp critical` remains in `src/c/`).
 2. **`conda develop .` (from `build/`):** Links `build/pyoti` to the conda environment site-packages so `import pyoti` works repository-wide.
 3. **Shared `liboti` and Cython targets (`cmake/OTICython.cmake`, `oticython`):** By default
    (`OTI_SHARED_LIB=ON`, `OTI_BUILD_PYTHON=ON`), CMake builds a single shared `liboti.{dylib,so}`
@@ -108,6 +109,14 @@ conda develop .
    the compiler explicitly on a new build directory:
    `cmake -DCMAKE_Fortran_COMPILER=gfortran ..`. An existing `build/` keeps the compiler in its
    cache.
+6. **Parallel backend (`-DOTI_PARALLEL=openmp|pthreads|serial`, Phase P):** empty (default) follows
+   `USE_OPENMP` (OpenMP when found, else serial). `pthreads` and `serial` never search or link
+   OpenMP (`libomp`/`libgomp`). In `pthreads` builds, `src/c/core/exec.c` runs a lazily initialized
+   bounded-queue worker pool (`OE_POOL_QUEUE_CAP = 64`, caller participates as worker 0, nested
+   calls run inline, `pthread_atfork` re-creates the pool in forked children, `atexit` /
+   `oti_exec_shutdown()` drains and joins workers cleanly, and init failure falls back to serial).
+   `ssoti_ws` registers a `pthread_key_t` destructor matching `dnsm_ws_*`. C concurrency stress
+   tests live in `tests/c/test_pthreads.c` (`c_pthreads_test`).
 
 ## Plan Documents
 

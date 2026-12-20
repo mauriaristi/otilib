@@ -534,7 +534,7 @@ int sshelp_global_to_local(imdir_t idx, ord_t p, const bases_t* bases, bases_t k
  * p_tab stays NULL (the caller falls back to sshelp_prod_rank() per pair, as before), once the
  * cache's total size would exceed its memory budget (SSHELP_CACHE_DEFAULT_MB, overridden by the
  * OTI_SS_TABLE_CACHE_MB environment variable, in MiB). Thread-safe: double-checked, atomic
- * acquire/release per cache entry, building under a named omp critical section, like
+ * acquire/release per cache entry, building under a pthread mutex, like
  * dhelp_get_multtabl() (include/oti/core/dhelp_inline.h).
  *
  * @param[in] k   Number of local bases.

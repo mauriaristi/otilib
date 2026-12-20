@@ -653,14 +653,21 @@ static void test_max_workers_and_parallel_ok(void){
 
     check(oti_exec_max_workers(NULL) >= 1, "max_workers(NULL) >= 1");
 
-#if TEST_HAVE_OMP && BUILD_HAS_OPENMP
+#if (TEST_HAVE_OMP && BUILD_HAS_OPENMP) || BUILD_HAS_PTHREADS
     make_ctx(&ctx, OTI_BACKEND_DEFAULT, 3);
     check(oti_exec_max_workers(&ctx) == 3, "max_workers: nthreads 3 -> 3");
     make_ctx(&ctx, OTI_BACKEND_DEFAULT, 0);
+#if TEST_HAVE_OMP && BUILD_HAS_OPENMP
     check(oti_exec_max_workers(&ctx) == omp_get_max_threads(),
             "max_workers: nthreads 0 -> omp_get_max_threads()");
     check(oti_exec_max_workers(NULL) == omp_get_max_threads(),
             "max_workers(NULL) -> omp_get_max_threads()");
+#else
+    check(oti_exec_max_workers(&ctx) >= 1,
+            "max_workers: nthreads 0 -> pthreads default (>= 1)");
+    check(oti_exec_max_workers(NULL) == oti_exec_max_workers(&ctx),
+            "max_workers(NULL) == default ctx max_workers (pthreads)");
+#endif
 
     make_ctx(&ctx, OTI_BACKEND_DEFAULT, 4);
     ctx.exec.min_parallel_elems = 100;
@@ -672,6 +679,7 @@ static void test_max_workers_and_parallel_ok(void){
     check(oti_exec_parallel_ok(&ctx, 10, 5) == 1, "parallel_ok: min_items below the ctx min is honoured");
     check(oti_exec_parallel_ok(&ctx, 0, 0) == 0, "parallel_ok: nothing to do with a positive ctx min");
 
+#if TEST_HAVE_OMP && BUILD_HAS_OPENMP
     // Inside an OpenMP region: one worker, never parallel.
     w = 99;
     {
@@ -691,7 +699,10 @@ static void test_max_workers_and_parallel_ok(void){
     }
 #else
     (void)w;
-    printf("skipped: OpenMP-dependent worker counts (not built with OpenMP)\n");
+#endif
+#else
+    (void)w;
+    printf("skipped: threaded worker counts (serial build)\n");
 #endif
     check(oti_exec_in_parallel() == 0, "in_parallel: false on the main thread outside any region");
 
@@ -844,13 +855,14 @@ static void test_parallel_for_runs_all(void){
     oti_ctx ctx;
     loop_t L;
     int i, j, b, ok_status = 1, ok_once = 1, ok_workers = 1;
-    int32_t backends[3];
+    int32_t backends[4];
 
     backends[0] = OTI_BACKEND_DEFAULT;
     backends[1] = OTI_BACKEND_SERIAL;
     backends[2] = OTI_BACKEND_OPENMP;
+    backends[3] = OTI_BACKEND_PTHREADS;
 
-    for (b = 0; b < 3; b++){
+    for (b = 0; b < 4; b++){
         if (!oti_exec_backend_available(backends[b])){
             continue;
         }
@@ -1187,7 +1199,7 @@ static void test_parallel_for_nested_in_worker(void){
     check(ok, "nested: the inner loop inside a worker runs all its chunks in order");
     check(same, "nested: the inner loop inside a worker stays on the worker's thread");
     check(wz, "nested: inner chunks get worker 0");
-#if BUILD_HAS_OPENMP && TEST_HAVE_OMP
+#if (BUILD_HAS_OPENMP && TEST_HAVE_OMP) || BUILD_HAS_PTHREADS
     check(in_par, "nested: oti_exec_in_parallel() is true inside a library worker");
     check(mw, "nested: oti_exec_max_workers() is 1 inside a library worker");
 #else
@@ -1575,7 +1587,7 @@ static void test_exec_plan(void){
         bad.struct_size = 0;
         check(oti_exec_plan(&bad, INT64_C(1) << 30, 4096, 1.0) == 0, "plan: an invalid context gives 0");
     }
-#if TEST_HAVE_OMP && BUILD_HAS_OPENMP
+#if (TEST_HAVE_OMP && BUILD_HAS_OPENMP) || BUILD_HAS_PTHREADS
     for (t = 0; t < 4; t++){
         int64_t nch;
         make_ctx(&ctx, OTI_BACKEND_DEFAULT, teams[t]);
@@ -1605,6 +1617,7 @@ static void test_exec_plan(void){
     check(ok_never1, "plan: never 1");
     check(ok_mono, "plan: non-decreasing in n_items (n = 1 .. 2^36, teams 2, 3, 4, 8)");
 
+#if TEST_HAVE_OMP && BUILD_HAS_OPENMP
     // inside a parallel region the plan is 0
     {
         int inside = -1;
@@ -1616,6 +1629,7 @@ static void test_exec_plan(void){
         }
         check(inside == 0, "plan: inside a parallel region gives 0");
     }
+#endif
     // a costlier item never makes the plan smaller (same n_items)
     {
         int ok = 1;
@@ -1631,7 +1645,7 @@ static void test_exec_plan(void){
     }
 #else
     (void)prev; (void)n; (void)t; (void)teams; (void)ok_bound; (void)ok_never1; (void)ok_mono; (void)w;
-    printf("skipped: oti_exec_plan worker bounds (not built with OpenMP)\n");
+    printf("skipped: oti_exec_plan worker bounds (serial build)\n");
 #endif
 
 }
@@ -1661,7 +1675,7 @@ static void test_fix1_plan_max(void){
     check(ok,
             "fix1.4: oti_exec_plan(ctx, INT64_MAX, 1, 1.0) and neighbours: team or 0, no overflow");
     make_ctx(&ctx, OTI_BACKEND_DEFAULT, 8);
-#if TEST_HAVE_OMP && BUILD_HAS_OPENMP
+#if (TEST_HAVE_OMP && BUILD_HAS_OPENMP) || BUILD_HAS_PTHREADS
     check(oti_exec_plan(&ctx, INT64_MAX, 1, 1.0) >= 2,
             "fix1.4: INT64_MAX chunks of real work get a team");
 #endif
@@ -1730,7 +1744,7 @@ static void test_fix1_blas_scopes(void){
     check((oti_blas_caps() & OTI_BLAS_CAP_LOCAL_THREADS) != 0,
             "scopes: the fake provider has LOCAL_THREADS");
 
-#if TEST_HAVE_OMP && BUILD_HAS_OPENMP
+#if (TEST_HAVE_OMP && BUILD_HAS_OPENMP) || BUILD_HAS_PTHREADS
     for (rep = 0; rep < 60; rep++){
         int nch = 2 + (rep % 5) * 20;
         int fail_at = (rep % 3 == 0) ? -1 : (rep * 7) % nch;      // a failing chunk on most repetitions
@@ -1808,7 +1822,8 @@ int main(void){
     }
     setenv("OTI_DENSE_MAX_MB", "7", 1);
 
-    printf("OpenMP build: %d, OpenMP in the test: %d\n", BUILD_HAS_OPENMP, TEST_HAVE_OMP);
+    printf("OpenMP build: %d, Pthreads build: %d, OpenMP in the test: %d\n",
+           BUILD_HAS_OPENMP, BUILD_HAS_PTHREADS, TEST_HAVE_OMP);
 
     test_status_values();
     test_status_string();

@@ -3,15 +3,15 @@
 // ****************************************************************************************************
 fednum_t fedarr_dotproduct_FF(fedarr_t* lhs, fedarr_t* rhs){
 
-    fednum_t res = fednum_init();
-
     if (rhs == NULL || rhs->nd.ndim != 3){
 
+        fednum_t res;
+        fednum_init_empty(&res);
         return res;
 
     }
 
-    res = fednum_createEmpty(fedarr_nip(rhs));
+    fednum_t res = fednum_createEmpty(fedarr_nip(rhs));
     fedarr_dotproduct_FF_to(lhs, rhs, &res);
 
     return res;
@@ -127,15 +127,15 @@ void fedarr_dotproduct_FF_to(fedarr_t* lhs, fedarr_t* rhs, fednum_t* res){
 // ****************************************************************************************************
 fednum_t fedarr_dotproduct_RF(const ndarr_t* lhs, fedarr_t* rhs){
 
-    fednum_t res = fednum_init();
-
     if (rhs == NULL || rhs->nd.ndim != 3){
 
+        fednum_t res;
+        fednum_init_empty(&res);
         return res;
 
     }
 
-    res = fednum_createEmpty(fedarr_nip(rhs));
+    fednum_t res = fednum_createEmpty(fedarr_nip(rhs));
     fedarr_dotproduct_RF_to(lhs, rhs, &res);
 
     return res;
@@ -252,15 +252,15 @@ void fedarr_dotproduct_RF_to(const ndarr_t* lhs, fedarr_t* rhs, fednum_t* res){
 // ****************************************************************************************************
 fedarr_t fedarr_matmul_FF(fedarr_t* lhs, fedarr_t* rhs){
 
-    fedarr_t res = fedarr_init();
-
     if (lhs == NULL || rhs == NULL || lhs->nd.ndim != 3 || rhs->nd.ndim != 3){
 
+        fedarr_t res;
+        fedarr_init_empty(&res);
         return res;
 
     }
 
-    res = fedarr_createEmpty(fedarr_nrows(lhs), fedarr_ncols(rhs), fedarr_nip(lhs));
+    fedarr_t res = fedarr_createEmpty(fedarr_nrows(lhs), fedarr_ncols(rhs), fedarr_nip(lhs));
     fedarr_matmul_FF_to(lhs, rhs, &res);
 
     return res;
@@ -385,21 +385,17 @@ fedarr_t fedarr_matmul_RF(const ndarr_t* lhs, fedarr_t* rhs){
 
     int64_t        lm, lp, lsr, lsc;
     const coeff_t* ld;
-    fedarr_t       res = fedarr_init();
 
-    if (lhs == NULL || rhs == NULL || rhs->nd.ndim != 3){
+    if (lhs == NULL || rhs == NULL || rhs->nd.ndim != 3 ||
+        !rfna_r_unpack(lhs, &lm, &lp, &lsr, &lsc, &ld)){
 
+        fedarr_t res;
+        fedarr_init_empty(&res);
         return res;
 
     }
 
-    if (!rfna_r_unpack(lhs, &lm, &lp, &lsr, &lsc, &ld)){
-
-        return res;
-
-    }
-
-    res = fedarr_createEmpty((uint64_t)lm, fedarr_ncols(rhs), fedarr_nip(rhs));
+    fedarr_t res = fedarr_createEmpty((uint64_t)lm, fedarr_ncols(rhs), fedarr_nip(rhs));
     fedarr_matmul_RF_to(lhs, rhs, &res);
 
     return res;
@@ -526,21 +522,17 @@ fedarr_t fedarr_matmul_FR(fedarr_t* lhs, const ndarr_t* rhs){
 
     int64_t        rp, rn, rsr, rsc;
     const coeff_t* rd;
-    fedarr_t       res = fedarr_init();
 
-    if (lhs == NULL || rhs == NULL || lhs->nd.ndim != 3){
+    if (lhs == NULL || rhs == NULL || lhs->nd.ndim != 3 ||
+        !rfna_r_unpack(rhs, &rp, &rn, &rsr, &rsc, &rd)){
 
+        fedarr_t res;
+        fedarr_init_empty(&res);
         return res;
 
     }
 
-    if (!rfna_r_unpack(rhs, &rp, &rn, &rsr, &rsc, &rd)){
-
-        return res;
-
-    }
-
-    res = fedarr_createEmpty(fedarr_nrows(lhs), (uint64_t)rn, fedarr_nip(lhs));
+    fedarr_t res = fedarr_createEmpty(fedarr_nrows(lhs), (uint64_t)rn, fedarr_nip(lhs));
     fedarr_matmul_FR_to(lhs, rhs, &res);
 
     return res;
@@ -681,15 +673,15 @@ void fedarr_norm_to(fedarr_t* arr, fednum_t* res){
 // ****************************************************************************************************
 fednum_t fedarr_pnorm(fedarr_t* arr, coeff_t p){
 
-    fednum_t res = fednum_init();
-
     if (arr == NULL || arr->nd.ndim != 3){
 
+        fednum_t res;
+        fednum_init_empty(&res);
         return res;
 
     }
 
-    res = fednum_createEmpty(fedarr_nip(arr));
+    fednum_t res = fednum_createEmpty(fedarr_nip(arr));
     fedarr_pnorm_to(arr, p, &res);
 
     return res;
@@ -802,15 +794,15 @@ void fedarr_pnorm_to(fedarr_t* arr, coeff_t p, fednum_t* res){
 // ****************************************************************************************************
 fednum_t fedarr_det(fedarr_t* arr){
 
-    fednum_t res = fednum_init();
-
     if (arr == NULL || arr->nd.ndim != 3){
 
+        fednum_t res;
+        fednum_init_empty(&res);
         return res;
 
     }
 
-    res = fednum_createEmpty(fedarr_nip(arr));
+    fednum_t res = fednum_createEmpty(fedarr_nip(arr));
     fedarr_det_to(arr, &res);
 
     return res;
@@ -821,10 +813,11 @@ fednum_t fedarr_det(fedarr_t* arr){
 // ****************************************************************************************************
 void fedarr_det_to(fedarr_t* arr, fednum_t* res){
 
-    int64_t        nip, n, k, as0, rs;
-    int64_t        sh[2], st[2];
+    int64_t        nip, n, k, as0, as1, as2, rs;
     const coeff_t* ad;
     coeff_t*       rd;
+    ndarr_t        det_res;
+    int            status;
 
     if (arr == NULL || !rfns_writable(res) || arr->nd.ndim != 3){
 
@@ -887,42 +880,158 @@ void fedarr_det_to(fedarr_t* arr, fednum_t* res){
 
     }
 
-    as0   = arr->nd.strides[0];
-    sh[0] = n;
-    sh[1] = n;
-    st[0] = arr->nd.strides[1];
-    st[1] = arr->nd.strides[2];
+    as0 = arr->nd.strides[0];
+    as1 = arr->nd.strides[1];
+    as2 = arr->nd.strides[2];
 
-    for (k = 0; k < nip; k++){
+    if (n == 1){
 
-        ndarr_t slice_k;
-        ndarr_t det_res;
-        int     status;
+        if (as0 == 1 && rs == 1){
 
-        nd_init_empty(&slice_k);
-        nd_init_empty(&det_res);
+            memcpy(rd, ad, (size_t)nip * sizeof(coeff_t));
 
-        status = nd_wrap_trusted((void*)(ad + k * as0), OTI_F64, 2, sh, st, 0, &slice_k);
+        } else {
 
-        if (status == OTI_OK){
+            for (k = 0; k < nip; k++){
 
-            status = nd_det(NULL, &slice_k, &det_res);
+                rd[k * rs] = ad[k * as0];
+
+            }
 
         }
 
-        if (status == OTI_OK && det_res.data != NULL){
+        return;
 
-            rd[k * rs] = nd_f64(&det_res)[0];
+    }
+
+    if (n == 2){
+
+        const int64_t o01 = as2;
+        const int64_t o10 = as1;
+        const int64_t o11 = as1 + as2;
+
+        if (as0 == 1 && rs == 1){
+
+            for (k = 0; k < nip; k++){
+
+                const coeff_t a00 = ad[k];
+                const coeff_t a01 = ad[k + o01];
+                const coeff_t a10 = ad[k + o10];
+                const coeff_t a11 = ad[k + o11];
+                rd[k] = a00 * a11 - a01 * a10;
+
+            }
 
         } else {
+
+            for (k = 0; k < nip; k++){
+
+                const int64_t base = k * as0;
+                const coeff_t a00  = ad[base];
+                const coeff_t a01  = ad[base + o01];
+                const coeff_t a10  = ad[base + o10];
+                const coeff_t a11  = ad[base + o11];
+                rd[k * rs] = a00 * a11 - a01 * a10;
+
+            }
+
+        }
+
+        return;
+
+    }
+
+    if (n == 3){
+
+        const int64_t o01 = as2;
+        const int64_t o02 = 2 * as2;
+        const int64_t o10 = as1;
+        const int64_t o11 = as1 + as2;
+        const int64_t o12 = as1 + 2 * as2;
+        const int64_t o20 = 2 * as1;
+        const int64_t o21 = 2 * as1 + as2;
+        const int64_t o22 = 2 * as1 + 2 * as2;
+
+        if (as0 == 1 && rs == 1){
+
+            for (k = 0; k < nip; k++){
+
+                const coeff_t a00 = ad[k];
+                const coeff_t a01 = ad[k + o01];
+                const coeff_t a02 = ad[k + o02];
+                const coeff_t a10 = ad[k + o10];
+                const coeff_t a11 = ad[k + o11];
+                const coeff_t a12 = ad[k + o12];
+                const coeff_t a20 = ad[k + o20];
+                const coeff_t a21 = ad[k + o21];
+                const coeff_t a22 = ad[k + o22];
+                rd[k] = a00 * (a11 * a22 - a12 * a21)
+                      + a01 * (a12 * a20 - a10 * a22)
+                      + a02 * (a10 * a21 - a11 * a20);
+
+            }
+
+        } else {
+
+            for (k = 0; k < nip; k++){
+
+                const int64_t base = k * as0;
+                const coeff_t a00  = ad[base];
+                const coeff_t a01  = ad[base + o01];
+                const coeff_t a02  = ad[base + o02];
+                const coeff_t a10  = ad[base + o10];
+                const coeff_t a11  = ad[base + o11];
+                const coeff_t a12  = ad[base + o12];
+                const coeff_t a20  = ad[base + o20];
+                const coeff_t a21  = ad[base + o21];
+                const coeff_t a22  = ad[base + o22];
+                rd[k * rs] = a00 * (a11 * a22 - a12 * a21)
+                           + a01 * (a12 * a20 - a10 * a22)
+                           + a02 * (a10 * a21 - a11 * a20);
+
+            }
+
+        }
+
+        return;
+
+    }
+
+    // n >= 4: one batched call over the whole (nip, n, n) stack (ndl_det_item returns det = 0 for
+    // singular matrices with OTI_OK).
+    nd_init_empty(&det_res);
+    status = nd_det(NULL, &arr->nd, &det_res);
+
+    if (status == OTI_OK && det_res.data != NULL){
+
+        const coeff_t* dd = nd_f64(&det_res);
+        int64_t        ds = det_res.strides[0];
+
+        if (ds == 1 && rs == 1){
+
+            memcpy(rd, dd, (size_t)nip * sizeof(coeff_t));
+
+        } else {
+
+            for (k = 0; k < nip; k++){
+
+                rd[k * rs] = dd[k * ds];
+
+            }
+
+        }
+
+    } else {
+
+        for (k = 0; k < nip; k++){
 
             rd[k * rs] = NAN;
 
         }
 
-        nd_release(&det_res);
-
     }
+
+    nd_release(&det_res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -930,15 +1039,15 @@ void fedarr_det_to(fedarr_t* arr, fednum_t* res){
 // ****************************************************************************************************
 fedarr_t fedarr_invert(fedarr_t* arr){
 
-    fedarr_t res = fedarr_init();
-
     if (arr == NULL || arr->nd.ndim != 3){
 
+        fedarr_t res;
+        fedarr_init_empty(&res);
         return res;
 
     }
 
-    res = fedarr_createEmpty(fedarr_nrows(arr), fedarr_ncols(arr), fedarr_nip(arr));
+    fedarr_t res = fedarr_createEmpty(fedarr_nrows(arr), fedarr_ncols(arr), fedarr_nip(arr));
     fedarr_invert_to(arr, &res);
 
     return res;
@@ -949,10 +1058,12 @@ fedarr_t fedarr_invert(fedarr_t* arr){
 // ****************************************************************************************************
 void fedarr_invert_to(fedarr_t* arr, fedarr_t* res){
 
-    int64_t        nip, n, i, j, k, as0, rs0, rs1, rs2;
+    int64_t        nip, n, i, j, k, as0, as1, as2, rs0, rs1, rs2;
     int64_t        sh[2], st[2];
     const coeff_t* ad;
     coeff_t*       rd;
+    ndarr_t        inv_res;
+    int            status;
 
     if (arr == NULL || !rfna_writable(res) || arr->nd.ndim != 3 || res->nd.ndim != 3){
 
@@ -1001,33 +1112,330 @@ void fedarr_invert_to(fedarr_t* arr, fedarr_t* res){
 
     }
 
-    as0   = arr->nd.strides[0];
-    rs0   = res->nd.strides[0];
-    rs1   = res->nd.strides[1];
-    rs2   = res->nd.strides[2];
+    as0 = arr->nd.strides[0];
+    as1 = arr->nd.strides[1];
+    as2 = arr->nd.strides[2];
+    rs0 = res->nd.strides[0];
+    rs1 = res->nd.strides[1];
+    rs2 = res->nd.strides[2];
+
+    if (n == 1){
+
+        if (as0 == 1 && rs0 == 1){
+
+            for (k = 0; k < nip; k++){
+
+                const coeff_t v = ad[k];
+                rd[k] = (v == 0.0) ? NAN : (1.0 / v);
+
+            }
+
+        } else {
+
+            for (k = 0; k < nip; k++){
+
+                const coeff_t v = ad[k * as0];
+                rd[k * rs0] = (v == 0.0) ? NAN : (1.0 / v);
+
+            }
+
+        }
+
+        return;
+
+    }
+
+    if (n == 2){
+
+        const int64_t ao01 = as2;
+        const int64_t ao10 = as1;
+        const int64_t ao11 = as1 + as2;
+        const int64_t ro01 = rs2;
+        const int64_t ro10 = rs1;
+        const int64_t ro11 = rs1 + rs2;
+
+        if (as0 == 1 && rs0 == 1){
+
+            for (k = 0; k < nip; k++){
+
+                const coeff_t a00 = ad[k];
+                const coeff_t a01 = ad[k + ao01];
+                const coeff_t a10 = ad[k + ao10];
+                const coeff_t a11 = ad[k + ao11];
+                const coeff_t det = a00 * a11 - a01 * a10;
+
+                if (det == 0.0){
+
+                    rd[k]        = NAN;
+                    rd[k + ro01] = NAN;
+                    rd[k + ro10] = NAN;
+                    rd[k + ro11] = NAN;
+
+                } else {
+
+                    const coeff_t invd = 1.0 / det;
+                    rd[k]        =  a11 * invd;
+                    rd[k + ro01] = -a01 * invd;
+                    rd[k + ro10] = -a10 * invd;
+                    rd[k + ro11] =  a00 * invd;
+
+                }
+
+            }
+
+        } else {
+
+            for (k = 0; k < nip; k++){
+
+                const int64_t ab  = k * as0;
+                const int64_t rb  = k * rs0;
+                const coeff_t a00 = ad[ab];
+                const coeff_t a01 = ad[ab + ao01];
+                const coeff_t a10 = ad[ab + ao10];
+                const coeff_t a11 = ad[ab + ao11];
+                const coeff_t det = a00 * a11 - a01 * a10;
+
+                if (det == 0.0){
+
+                    rd[rb]        = NAN;
+                    rd[rb + ro01] = NAN;
+                    rd[rb + ro10] = NAN;
+                    rd[rb + ro11] = NAN;
+
+                } else {
+
+                    const coeff_t invd = 1.0 / det;
+                    rd[rb]        =  a11 * invd;
+                    rd[rb + ro01] = -a01 * invd;
+                    rd[rb + ro10] = -a10 * invd;
+                    rd[rb + ro11] =  a00 * invd;
+
+                }
+
+            }
+
+        }
+
+        return;
+
+    }
+
+    if (n == 3){
+
+        const int64_t ao01 = as2;
+        const int64_t ao02 = 2 * as2;
+        const int64_t ao10 = as1;
+        const int64_t ao11 = as1 + as2;
+        const int64_t ao12 = as1 + 2 * as2;
+        const int64_t ao20 = 2 * as1;
+        const int64_t ao21 = 2 * as1 + as2;
+        const int64_t ao22 = 2 * as1 + 2 * as2;
+        const int64_t ro01 = rs2;
+        const int64_t ro02 = 2 * rs2;
+        const int64_t ro10 = rs1;
+        const int64_t ro11 = rs1 + rs2;
+        const int64_t ro12 = rs1 + 2 * rs2;
+        const int64_t ro20 = 2 * rs1;
+        const int64_t ro21 = 2 * rs1 + rs2;
+        const int64_t ro22 = 2 * rs1 + 2 * rs2;
+
+        if (as0 == 1 && rs0 == 1){
+
+            for (k = 0; k < nip; k++){
+
+                const coeff_t a00 = ad[k];
+                const coeff_t a01 = ad[k + ao01];
+                const coeff_t a02 = ad[k + ao02];
+                const coeff_t a10 = ad[k + ao10];
+                const coeff_t a11 = ad[k + ao11];
+                const coeff_t a12 = ad[k + ao12];
+                const coeff_t a20 = ad[k + ao20];
+                const coeff_t a21 = ad[k + ao21];
+                const coeff_t a22 = ad[k + ao22];
+                const coeff_t c00 = a11 * a22 - a12 * a21;
+                const coeff_t c01 = a12 * a20 - a10 * a22;
+                const coeff_t c02 = a10 * a21 - a11 * a20;
+                const coeff_t det = a00 * c00 + a01 * c01 + a02 * c02;
+
+                if (det == 0.0){
+
+                    rd[k]        = NAN;
+                    rd[k + ro01] = NAN;
+                    rd[k + ro02] = NAN;
+                    rd[k + ro10] = NAN;
+                    rd[k + ro11] = NAN;
+                    rd[k + ro12] = NAN;
+                    rd[k + ro20] = NAN;
+                    rd[k + ro21] = NAN;
+                    rd[k + ro22] = NAN;
+
+                } else {
+
+                    const coeff_t invd = 1.0 / det;
+                    const coeff_t c10  = a02 * a21 - a01 * a22;
+                    const coeff_t c11  = a00 * a22 - a02 * a20;
+                    const coeff_t c12  = a01 * a20 - a00 * a21;
+                    const coeff_t c20  = a01 * a12 - a02 * a11;
+                    const coeff_t c21  = a02 * a10 - a00 * a12;
+                    const coeff_t c22  = a00 * a11 - a01 * a10;
+
+                    rd[k]        = c00 * invd;
+                    rd[k + ro01] = c10 * invd;
+                    rd[k + ro02] = c20 * invd;
+                    rd[k + ro10] = c01 * invd;
+                    rd[k + ro11] = c11 * invd;
+                    rd[k + ro12] = c21 * invd;
+                    rd[k + ro20] = c02 * invd;
+                    rd[k + ro21] = c12 * invd;
+                    rd[k + ro22] = c22 * invd;
+
+                }
+
+            }
+
+        } else {
+
+            for (k = 0; k < nip; k++){
+
+                const int64_t ab  = k * as0;
+                const int64_t rb  = k * rs0;
+                const coeff_t a00 = ad[ab];
+                const coeff_t a01 = ad[ab + ao01];
+                const coeff_t a02 = ad[ab + ao02];
+                const coeff_t a10 = ad[ab + ao10];
+                const coeff_t a11 = ad[ab + ao11];
+                const coeff_t a12 = ad[ab + ao12];
+                const coeff_t a20 = ad[ab + ao20];
+                const coeff_t a21 = ad[ab + ao21];
+                const coeff_t a22 = ad[ab + ao22];
+                const coeff_t c00 = a11 * a22 - a12 * a21;
+                const coeff_t c01 = a12 * a20 - a10 * a22;
+                const coeff_t c02 = a10 * a21 - a11 * a20;
+                const coeff_t det = a00 * c00 + a01 * c01 + a02 * c02;
+
+                if (det == 0.0){
+
+                    rd[rb]        = NAN;
+                    rd[rb + ro01] = NAN;
+                    rd[rb + ro02] = NAN;
+                    rd[rb + ro10] = NAN;
+                    rd[rb + ro11] = NAN;
+                    rd[rb + ro12] = NAN;
+                    rd[rb + ro20] = NAN;
+                    rd[rb + ro21] = NAN;
+                    rd[rb + ro22] = NAN;
+
+                } else {
+
+                    const coeff_t invd = 1.0 / det;
+                    const coeff_t c10  = a02 * a21 - a01 * a22;
+                    const coeff_t c11  = a00 * a22 - a02 * a20;
+                    const coeff_t c12  = a01 * a20 - a00 * a21;
+                    const coeff_t c20  = a01 * a12 - a02 * a11;
+                    const coeff_t c21  = a02 * a10 - a00 * a12;
+                    const coeff_t c22  = a00 * a11 - a01 * a10;
+
+                    rd[rb]        = c00 * invd;
+                    rd[rb + ro01] = c10 * invd;
+                    rd[rb + ro02] = c20 * invd;
+                    rd[rb + ro10] = c01 * invd;
+                    rd[rb + ro11] = c11 * invd;
+                    rd[rb + ro12] = c21 * invd;
+                    rd[rb + ro20] = c02 * invd;
+                    rd[rb + ro21] = c12 * invd;
+                    rd[rb + ro22] = c22 * invd;
+
+                }
+
+            }
+
+        }
+
+        return;
+
+    }
+
+    // n >= 4: fast batched call first.
+    nd_init_empty(&inv_res);
+    status = nd_inv(NULL, &arr->nd, &inv_res);
+
+    if (status == OTI_OK && inv_res.data != NULL){
+
+        const coeff_t* id  = nd_f64(&inv_res);
+        int64_t        is0 = inv_res.strides[0];
+        int64_t        is1 = inv_res.strides[1];
+        int64_t        is2 = inv_res.strides[2];
+
+        for (j = 0; j < n; j++){
+
+            for (i = 0; i < n; i++){
+
+                const coeff_t* ip = id + i * is1 + j * is2;
+                coeff_t*       rp = rd + i * rs1 + j * rs2;
+
+                for (k = 0; k < nip; k++){
+
+                    rp[k * rs0] = ip[k * is0];
+
+                }
+
+            }
+
+        }
+
+        nd_release(&inv_res);
+        return;
+
+    }
+
+    nd_release(&inv_res);
+
+    if (status < 0){
+
+        for (k = 0; k < nip; k++){
+
+            coeff_t* rp = rd + k * rs0;
+
+            for (j = 0; j < n; j++){
+
+                for (i = 0; i < n; i++){
+
+                    rp[i * rs1 + j * rs2] = NAN;
+
+                }
+
+            }
+
+        }
+
+        return;
+
+    }
+
+    // status > 0: at least one integration point was singular; fall back per point so invertible
+    // points still receive their inverse and singular points receive NAN.
     sh[0] = n;
     sh[1] = n;
-    st[0] = arr->nd.strides[1];
-    st[1] = arr->nd.strides[2];
+    st[0] = as1;
+    st[1] = as2;
 
     for (k = 0; k < nip; k++){
 
         ndarr_t slice_k;
-        ndarr_t inv_res;
-        int     status;
+        int     pk_status;
 
         nd_init_empty(&slice_k);
         nd_init_empty(&inv_res);
 
-        status = nd_wrap_trusted((void*)(ad + k * as0), OTI_F64, 2, sh, st, 0, &slice_k);
+        pk_status = nd_wrap_trusted((void*)(ad + k * as0), OTI_F64, 2, sh, st, 0, &slice_k);
 
-        if (status == OTI_OK){
+        if (pk_status == OTI_OK){
 
-            status = nd_inv(NULL, &slice_k, &inv_res);
+            pk_status = nd_inv(NULL, &slice_k, &inv_res);
 
         }
 
-        if (status == OTI_OK && inv_res.data != NULL){
+        if (pk_status == OTI_OK && inv_res.data != NULL){
 
             const coeff_t* id  = nd_f64(&inv_res);
             int64_t        is0 = inv_res.strides[0];
@@ -1070,15 +1478,15 @@ void fedarr_invert_to(fedarr_t* arr, fedarr_t* res){
 // ****************************************************************************************************
 fedarr_t fedarr_transpose(fedarr_t* arr){
 
-    fedarr_t res = fedarr_init();
-
     if (arr == NULL || arr->nd.ndim != 3){
 
+        fedarr_t res;
+        fedarr_init_empty(&res);
         return res;
 
     }
 
-    res = fedarr_createEmpty(fedarr_ncols(arr), fedarr_nrows(arr), fedarr_nip(arr));
+    fedarr_t res = fedarr_createEmpty(fedarr_ncols(arr), fedarr_nrows(arr), fedarr_nip(arr));
     fedarr_transpose_to(arr, &res);
 
     return res;

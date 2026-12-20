@@ -1120,6 +1120,163 @@ static void test_det_invert_and_aliasing(void){
         fedarr_free(&b);
     }
 
+    /* Non-symmetric matrices with mixed singular/invertible points (n = 1..4) */
+    for (n = 1; n <= 4; n++){
+        fedarr_t A = fedarr_zeros(n, n, nip);
+        fedarr_t Ainv = fedarr_zeros(n, n, nip);
+        fedarr_t prod;
+        fednum_t det = fednum_zeros(nip);
+        double want_det[3] = { 0.0, 0.0, 0.0 };
+        uint64_t ip, i, j;
+        int ok = 1;
+
+        if (n == 1){
+            fedarr_set_item_ijk_r(4.0, 0, 0, 0, &A); want_det[0] = 4.0;
+            fedarr_set_item_ijk_r(0.0, 0, 0, 1, &A); want_det[1] = 0.0;
+            fedarr_set_item_ijk_r(-2.5, 0, 0, 2, &A); want_det[2] = -2.5;
+        } else if (n == 2){
+            /* ip=0: [[2, 3], [5, 7]] det = -1 */
+            fedarr_set_item_ijk_r(2.0, 0, 0, 0, &A); fedarr_set_item_ijk_r(3.0, 0, 1, 0, &A);
+            fedarr_set_item_ijk_r(5.0, 1, 0, 0, &A); fedarr_set_item_ijk_r(7.0, 1, 1, 0, &A);
+            want_det[0] = -1.0;
+            /* ip=1: singular row */
+            fedarr_set_item_ijk_r(1.0, 0, 0, 1, &A); fedarr_set_item_ijk_r(2.0, 0, 1, 1, &A);
+            fedarr_set_item_ijk_r(2.0, 1, 0, 1, &A); fedarr_set_item_ijk_r(4.0, 1, 1, 1, &A);
+            want_det[1] = 0.0;
+            /* ip=2: [[1, -4], [3, 2]] det = 14 */
+            fedarr_set_item_ijk_r(1.0, 0, 0, 2, &A); fedarr_set_item_ijk_r(-4.0, 0, 1, 2, &A);
+            fedarr_set_item_ijk_r(3.0, 1, 0, 2, &A); fedarr_set_item_ijk_r(2.0, 1, 1, 2, &A);
+            want_det[2] = 14.0;
+        } else if (n == 3){
+            /* ip=0: non-symmetric det = 1*(1*4 - 6*0) - 2*(0*4 - 6*5) + 3*(0*0 - 1*5) = 4 + 60 - 15 = 49 */
+            const double m0[3][3] = {{1, 2, 3}, {0, 1, 6}, {5, 0, 4}};
+            /* ip=1: row 2 = row 0 + row 1 -> det = 0 */
+            const double m1[3][3] = {{1, 2, 3}, {4, 5, 6}, {5, 7, 9}};
+            /* ip=2: det = -2*(3*2 - 1*5) - 1*(4*2 - 1*(-1)) + 0 = -2 - 9 = -11 */
+            const double m2[3][3] = {{-2, 1, 0}, {4, 3, 1}, {-1, 5, 2}};
+            for (i = 0; i < 3; i++){
+                for (j = 0; j < 3; j++){
+                    fedarr_set_item_ijk_r(m0[i][j], i, j, 0, &A);
+                    fedarr_set_item_ijk_r(m1[i][j], i, j, 1, &A);
+                    fedarr_set_item_ijk_r(m2[i][j], i, j, 2, &A);
+                }
+            }
+            want_det[0] = 49.0; want_det[1] = 0.0; want_det[2] = -11.0;
+        } else {
+            /* n=4: non-symmetric matrices at ip=0 (det=-60) and ip=2 (det=24), zero row at ip=1 */
+            const double m0[4][4] = {
+                {2.0,  1.0,  0.0, 3.0},
+                {0.0,  3.0, -1.0, 1.0},
+                {0.0,  0.0, -2.0, 4.0},
+                {0.0,  0.0,  0.0, 5.0}
+            };
+            const double m2[4][4] = {
+                {1.0,  2.0, -1.0, 0.0},
+                {0.0, -2.0,  3.0, 1.0},
+                {0.0,  0.0,  4.0, 2.0},
+                {0.0,  0.0,  0.0, -3.0}
+            };
+            fill_known_matrix(&A, 1, n, 1.5);
+            for (j = 0; j < n; j++){
+                fedarr_set_item_ijk_r(0.0, 2, j, 1, &A);
+            }
+            for (i = 0; i < 4; i++){
+                for (j = 0; j < 4; j++){
+                    fedarr_set_item_ijk_r(m0[i][j], i, j, 0, &A);
+                    fedarr_set_item_ijk_r(m2[i][j], i, j, 2, &A);
+                }
+            }
+            want_det[0] = -60.0;
+            want_det[1] = 0.0;
+            want_det[2] = 24.0;
+        }
+
+        fedarr_det_to(&A, &det);
+        fedarr_invert_to(&A, &Ainv);
+        prod = fedarr_matmul_FF(&A, &Ainv);
+
+        for (ip = 0; ip < nip; ip++){
+            if (ip == 1){
+                ok = ok && (fednum_get_item_k(&det, ip) == 0.0);
+                for (i = 0; i < n; i++){
+                    for (j = 0; j < n; j++){
+                        ok = ok && isnan(fedarr_get_item_ijk(&Ainv, i, j, ip));
+                    }
+                }
+            } else {
+                ok = ok && approx_eq(fednum_get_item_k(&det, ip), want_det[ip], 1e-10);
+                for (i = 0; i < n; i++){
+                    for (j = 0; j < n; j++){
+                        double want = (i == j) ? 1.0 : 0.0;
+                        ok = ok && approx_eq(fedarr_get_item_ijk(&prod, i, j, ip), want, 1e-10);
+                    }
+                }
+            }
+        }
+        snprintf(msg, sizeof(msg),
+                 "fedarr_det_to / invert_to: mixed singular & non-symmetric (n=%llu)",
+                 (unsigned long long)n);
+        check(ok, msg);
+
+        fedarr_free(&prod); fednum_free(&det);
+        fedarr_free(&Ainv); fedarr_free(&A);
+    }
+
+    /* Negative-stride view tests for n=2, 3 (UBSan clean) */
+    for (n = 2; n <= 3; n++){
+        fedarr_t A = fedarr_zeros(n, n, nip);
+        fedarr_t Aneg, Ainv, Ainv_ref, prod;
+        fednum_t det, det_ref;
+        int64_t sh[3] = { (int64_t)nip, (int64_t)n, (int64_t)n };
+        int64_t st[3] = { -A.nd.strides[0], -A.nd.strides[1], -A.nd.strides[2] };
+        coeff_t* base_p;
+        uint64_t ip, i, j;
+        int ok = 1;
+
+        for (ip = 0; ip < nip; ip++){
+            fill_known_matrix(&A, ip, n, 1.5);
+        }
+        /* Point to the last element (nip-1, n-1, n-1) so negative strides traverse in-bounds */
+        base_p = fedarr_data(&A) + (int64_t)(nip - 1) * A.nd.strides[0]
+                                  + (int64_t)(n - 1) * A.nd.strides[1]
+                                  + (int64_t)(n - 1) * A.nd.strides[2];
+        fedarr_init_empty(&Aneg);
+        ok = ok && (nd_wrap_trusted(base_p, OTI_F64, 3, sh, st, 0, &Aneg.nd) == OTI_OK);
+
+        det = fednum_zeros(nip);
+        det_ref = fednum_zeros(nip);
+        Ainv = fedarr_zeros(n, n, nip);
+        Ainv_ref = fedarr_zeros(n, n, nip);
+        fedarr_det_to(&Aneg, &det);
+        fedarr_invert_to(&Aneg, &Ainv);
+        prod = fedarr_matmul_FF(&Aneg, &Ainv);
+
+        for (ip = 0; ip < nip && ok; ip++){
+            ok = ok && isfinite(fednum_get_item_k(&det, ip));
+            for (i = 0; i < n; i++){
+                for (j = 0; j < n; j++){
+                    double want = (i == j) ? 1.0 : 0.0;
+                    ok = ok && approx_eq(fedarr_get_item_ijk(&prod, i, j, ip), want, 1e-10);
+                }
+            }
+        }
+        /* Also check negative-stride det matches reversed-order row/col-flipped analytical det */
+        fedarr_det_to(&A, &det_ref);
+        for (ip = 0; ip < nip && ok; ip++){
+            /* Reversing both rows and columns flips sign 2*(n-1) times -> same det */
+            ok = ok && approx_eq(fednum_get_item_k(&det, ip),
+                                 fednum_get_item_k(&det_ref, nip - 1 - ip), 1e-10);
+        }
+        snprintf(msg, sizeof(msg),
+                 "fedarr_det_to / invert_to: negative-stride view (n=%llu)",
+                 (unsigned long long)n);
+        check(ok, msg);
+
+        fedarr_free(&prod); fedarr_free(&Ainv); fedarr_free(&Ainv_ref);
+        fednum_free(&det); fednum_free(&det_ref);
+        fedarr_free(&A);
+    }
+
 }
 // -------------------------------------------------------------------------------------------------------
 

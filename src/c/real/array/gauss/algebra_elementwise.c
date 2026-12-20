@@ -3,15 +3,15 @@
 // ****************************************************************************************************
 fedarr_t fedarr_neg(fedarr_t* arr){
 
-    fedarr_t res = fedarr_init();
-
     if (arr == NULL || arr->nd.ndim != 3){
 
+        fedarr_t res;
+        fedarr_init_empty(&res);
         return res;
 
     }
 
-    res = fedarr_createEmpty(fedarr_nrows(arr), fedarr_ncols(arr), fedarr_nip(arr));
+    fedarr_t res = fedarr_createEmpty(fedarr_nrows(arr), fedarr_ncols(arr), fedarr_nip(arr));
     fedarr_neg_to(arr, &res);
 
     return res;
@@ -112,9 +112,10 @@ void fedarr_neg_to(fedarr_t* arr, fedarr_t* res){
 // Macros for FF, fF, Ff, RF, FR, rF, Fr elementwise operations.
 #define RFNA_DEF_EW_FF(name, op)                                                                    \
     fedarr_t fedarr_##name##_FF(fedarr_t* lhs, fedarr_t* rhs){                                      \
-        fedarr_t res = fedarr_init();                                                               \
-        if (rhs == NULL || rhs->nd.ndim != 3){ return res; }                                        \
-        res = fedarr_createEmpty(fedarr_nrows(rhs), fedarr_ncols(rhs), fedarr_nip(rhs));            \
+        if (rhs == NULL || rhs->nd.ndim != 3){                                                      \
+            fedarr_t res; fedarr_init_empty(&res); return res;                                      \
+        }                                                                                           \
+        fedarr_t res = fedarr_createEmpty(fedarr_nrows(rhs), fedarr_ncols(rhs), fedarr_nip(rhs));   \
         fedarr_##name##_FF_to(lhs, rhs, &res);                                                      \
         return res;                                                                                 \
     }                                                                                               \
@@ -162,9 +163,10 @@ void fedarr_neg_to(fedarr_t* arr, fedarr_t* res){
 
 #define RFNA_DEF_EW_fF(name, op)                                                                    \
     fedarr_t fedarr_##name##_fF(fednum_t* lhs, fedarr_t* rhs){                                      \
-        fedarr_t res = fedarr_init();                                                               \
-        if (rhs == NULL || rhs->nd.ndim != 3){ return res; }                                        \
-        res = fedarr_createEmpty(fedarr_nrows(rhs), fedarr_ncols(rhs), fedarr_nip(rhs));            \
+        if (rhs == NULL || rhs->nd.ndim != 3){                                                      \
+            fedarr_t res; fedarr_init_empty(&res); return res;                                      \
+        }                                                                                           \
+        fedarr_t res = fedarr_createEmpty(fedarr_nrows(rhs), fedarr_ncols(rhs), fedarr_nip(rhs));   \
         fedarr_##name##_fF_to(lhs, rhs, &res);                                                      \
         return res;                                                                                 \
     }                                                                                               \
@@ -206,9 +208,10 @@ void fedarr_neg_to(fedarr_t* arr, fedarr_t* res){
 
 #define RFNA_DEF_EW_Ff(name, op)                                                                    \
     fedarr_t fedarr_##name##_Ff(fedarr_t* lhs, fednum_t* rhs){                                      \
-        fedarr_t res = fedarr_init();                                                               \
-        if (lhs == NULL || lhs->nd.ndim != 3){ return res; }                                        \
-        res = fedarr_createEmpty(fedarr_nrows(lhs), fedarr_ncols(lhs), fedarr_nip(lhs));            \
+        if (lhs == NULL || lhs->nd.ndim != 3){                                                      \
+            fedarr_t res; fedarr_init_empty(&res); return res;                                      \
+        }                                                                                           \
+        fedarr_t res = fedarr_createEmpty(fedarr_nrows(lhs), fedarr_ncols(lhs), fedarr_nip(lhs));   \
         fedarr_##name##_Ff_to(lhs, rhs, &res);                                                      \
         return res;                                                                                 \
     }                                                                                               \
@@ -250,9 +253,10 @@ void fedarr_neg_to(fedarr_t* arr, fedarr_t* res){
 
 #define RFNA_DEF_EW_RF(name, op)                                                                    \
     fedarr_t fedarr_##name##_RF(const ndarr_t* lhs, fedarr_t* rhs){                                 \
-        fedarr_t res = fedarr_init();                                                               \
-        if (rhs == NULL || rhs->nd.ndim != 3){ return res; }                                        \
-        res = fedarr_createEmpty(fedarr_nrows(rhs), fedarr_ncols(rhs), fedarr_nip(rhs));            \
+        if (rhs == NULL || rhs->nd.ndim != 3){                                                      \
+            fedarr_t res; fedarr_init_empty(&res); return res;                                      \
+        }                                                                                           \
+        fedarr_t res = fedarr_createEmpty(fedarr_nrows(rhs), fedarr_ncols(rhs), fedarr_nip(rhs));   \
         fedarr_##name##_RF_to(lhs, rhs, &res);                                                      \
         return res;                                                                                 \
     }                                                                                               \
@@ -303,9 +307,10 @@ void fedarr_neg_to(fedarr_t* arr, fedarr_t* res){
 
 #define RFNA_DEF_EW_FR(name, op)                                                                    \
     fedarr_t fedarr_##name##_FR(fedarr_t* lhs, const ndarr_t* rhs){                                 \
-        fedarr_t res = fedarr_init();                                                               \
-        if (lhs == NULL || lhs->nd.ndim != 3){ return res; }                                        \
-        res = fedarr_createEmpty(fedarr_nrows(lhs), fedarr_ncols(lhs), fedarr_nip(lhs));            \
+        if (lhs == NULL || lhs->nd.ndim != 3){                                                      \
+            fedarr_t res; fedarr_init_empty(&res); return res;                                      \
+        }                                                                                           \
+        fedarr_t res = fedarr_createEmpty(fedarr_nrows(lhs), fedarr_ncols(lhs), fedarr_nip(lhs));   \
         fedarr_##name##_FR_to(lhs, rhs, &res);                                                      \
         return res;                                                                                 \
     }                                                                                               \
@@ -356,9 +361,10 @@ void fedarr_neg_to(fedarr_t* arr, fedarr_t* res){
 
 #define RFNA_DEF_EW_rF(name, op)                                                                    \
     fedarr_t fedarr_##name##_rF(coeff_t lhs, fedarr_t* rhs){                                        \
-        fedarr_t res = fedarr_init();                                                               \
-        if (rhs == NULL || rhs->nd.ndim != 3){ return res; }                                        \
-        res = fedarr_createEmpty(fedarr_nrows(rhs), fedarr_ncols(rhs), fedarr_nip(rhs));            \
+        if (rhs == NULL || rhs->nd.ndim != 3){                                                      \
+            fedarr_t res; fedarr_init_empty(&res); return res;                                      \
+        }                                                                                           \
+        fedarr_t res = fedarr_createEmpty(fedarr_nrows(rhs), fedarr_ncols(rhs), fedarr_nip(rhs));   \
         fedarr_##name##_rF_to(lhs, rhs, &res);                                                      \
         return res;                                                                                 \
     }                                                                                               \
@@ -401,9 +407,10 @@ void fedarr_neg_to(fedarr_t* arr, fedarr_t* res){
 
 #define RFNA_DEF_EW_Fr(name, op)                                                                    \
     fedarr_t fedarr_##name##_Fr(fedarr_t* lhs, coeff_t rhs){                                        \
-        fedarr_t res = fedarr_init();                                                               \
-        if (lhs == NULL || lhs->nd.ndim != 3){ return res; }                                        \
-        res = fedarr_createEmpty(fedarr_nrows(lhs), fedarr_ncols(lhs), fedarr_nip(lhs));            \
+        if (lhs == NULL || lhs->nd.ndim != 3){                                                      \
+            fedarr_t res; fedarr_init_empty(&res); return res;                                      \
+        }                                                                                           \
+        fedarr_t res = fedarr_createEmpty(fedarr_nrows(lhs), fedarr_ncols(lhs), fedarr_nip(lhs));   \
         fedarr_##name##_Fr_to(lhs, rhs, &res);                                                      \
         return res;                                                                                 \
     }                                                                                               \

@@ -65,25 +65,26 @@ int nd_matmul(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, ndarr_t* res);
 int nd_matmul_to(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, ndarr_t* out);
 
 /**
- * @brief numpy.dot for ndim <= 2 into a new array (0-D: scalar product; 1-D . 1-D: ddot; 2-D . 1-D
- *        and 1-D . 2-D: dgemv; 2-D . 2-D: dgemm). N-D dot (tensordot) is a later phase.
+ * @brief numpy.dot into a new array (0-D: scalar product; 1-D . 1-D: ddot; 2-D . 1-D and 1-D . 2-D:
+ *        dgemv; 2-D . 2-D: dgemm; N-D with ndim > 2: contracts the last axis of @p a with the
+ *        second-to-last axis of @p b, or axis 0 when @p b is 1-D, via nd_tensordot()).
  *
  * @param[in,out] ctx Context, or NULL.
- * @param[in]     a   OTI_F64, ndim <= 2.
- * @param[in]     b   OTI_F64, ndim <= 2.
+ * @param[in]     a   OTI_F64.
+ * @param[in]     b   OTI_F64.
  * @param[out]    res New retained array (rank 0 for 1-D . 1-D).
  *
- * @return OTI_OK; OTI_ERR_SHAPE (mismatch, or ndim > 2); OTI_ERR_DTYPE; OTI_ERR_SIZE; OTI_ERR_MEMORY.
- *         Caller must release @p res via nd_release().
+ * @return OTI_OK; OTI_ERR_SHAPE; OTI_ERR_DTYPE; OTI_ERR_SIZE; OTI_ERR_MEMORY. Caller must release
+ *         @p res via nd_release().
  */
 int nd_dot(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, ndarr_t* res);
 
 /**
- * @brief numpy.dot for ndim <= 2 into an existing output (numpy.dot(a, b, out=out)).
+ * @brief numpy.dot into an existing output (numpy.dot(a, b, out=out)), supporting arbitrary ndim.
  *
  * @param[in,out] ctx Context, or NULL.
- * @param[in]     a   OTI_F64, ndim <= 2.
- * @param[in]     b   OTI_F64, ndim <= 2.
+ * @param[in]     a   OTI_F64.
+ * @param[in]     b   OTI_F64.
  * @param[in,out] out Writeable OTI_F64 output of exactly the result shape (rank 0 for 1-D . 1-D), free
  *                    of internal overlap; it may overlap a or b (then a temporary is used).
  *
@@ -219,6 +220,75 @@ int nd_iamax(oti_ctx* ctx, const ndarr_t* x, int64_t* res);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
+
+/**
+ * @name Tensor contractions and Kronecker product (src/c/real/ndarray/tensor.c)
+ * @{
+ */
+
+/**
+ * @brief Generalized tensor dot product (numpy.tensordot) into a new C-contiguous array.
+ *
+ * If @p axes_a and @p axes_b are both NULL, contracts the last @p naxes axes of @p a with the first
+ * @p naxes axes of @p b (including @p naxes == 0 for outer product). Otherwise @p axes_a and
+ * @p axes_b must both be non-NULL arrays of length @p naxes giving distinct axes (negative axes
+ * allowed).
+ *
+ * @param[in,out] ctx    Context, or NULL.
+ * @param[in]     a      OTI_F64 input tensor.
+ * @param[in]     b      OTI_F64 input tensor.
+ * @param[in]     naxes  Number of contracted axis pairs (>= 0).
+ * @param[in]     axes_a Contracted axes of @p a (length @p naxes), or NULL with @p axes_b == NULL.
+ * @param[in]     axes_b Contracted axes of @p b (length @p naxes), or NULL with @p axes_a == NULL.
+ * @param[out]    res    New retained C-contiguous array (rank 0 when all axes are contracted).
+ *
+ * @return OTI_OK; OTI_ERR_ARGUMENT; OTI_ERR_INDEX; OTI_ERR_SHAPE; OTI_ERR_DTYPE; OTI_ERR_SIZE;
+ *         OTI_ERR_MEMORY. Caller must release @p res via nd_release().
+ */
+int nd_tensordot(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, int32_t naxes,
+                 const int32_t* axes_a, const int32_t* axes_b, ndarr_t* res);
+
+/**
+ * @brief Generalized tensor dot product (numpy.tensordot) into an existing output array.
+ *        @p out may overlap @p a or @p b (computed via a temporary).
+ */
+int nd_tensordot_to(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, int32_t naxes,
+                    const int32_t* axes_a, const int32_t* axes_b, ndarr_t* out);
+
+/**
+ * @brief Kronecker product (numpy.kron) into a new C-contiguous array.
+ *        Shorter shape is left-padded with 1s to r = max(a.ndim, b.ndim); result shape is
+ *        (a_pad[k] * b_pad[k]) for k = 0..r-1.
+ */
+int nd_kron(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, ndarr_t* res);
+
+/**
+ * @brief Kronecker product (numpy.kron) into an existing output array.
+ *        @p out may overlap @p a or @p b (computed via a temporary).
+ */
+int nd_kron_to(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, ndarr_t* out);
+
+/**
+ * @brief 1- or 2-operand Einstein summation (numpy.einsum subset) into a new C-contiguous array.
+ *
+ * Supports ASCII labels ('a'-'z', 'A'-'Z'), optional ellipsis ('...'), explicit '->' or NumPy
+ * implicit alphabetical output (non-repeated labels), intra-operand repeated labels (trace /
+ * diagonal), and binary contractions lowered to transpose + batched matmul / tensordot.
+ * Pass @p b == NULL for 1-operand expressions.
+ */
+int nd_einsum(oti_ctx* ctx, const char* subscripts, const ndarr_t* a, const ndarr_t* b,
+              ndarr_t* res);
+
+/**
+ * @brief 1- or 2-operand Einstein summation into an existing output array.
+ *        @p out may overlap @p a or @p b (computed via a temporary).
+ */
+int nd_einsum_to(oti_ctx* ctx, const char* subscripts, const ndarr_t* a, const ndarr_t* b,
+                 ndarr_t* out);
+
+/** @} */
+// -------------------------------------------------------------------------------------------------------
+
 
 #ifdef __cplusplus
 }

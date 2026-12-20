@@ -10,6 +10,8 @@
 # ${CMAKE_CURRENT_BINARY_DIR}/mod, and the conformance tests of tests/ (ctest -R fortran_nd).
 
 # ---------------------------------------------------------------------- the vendor's CFI header
+option (OTI_FORTRAN_CFI_REQUIRED
+        "Fail CMake configure if ISO_Fortran_binding.h is not found" OFF)
 set (OTI_FORTRAN_CFI_HEADER "" CACHE FILEPATH
      "ISO_Fortran_binding.h of the Fortran compiler; found from the compiler when empty")
 
@@ -25,8 +27,21 @@ if (NOT otif_cfi_header)
     execute_process (COMMAND "${CMAKE_Fortran_COMPILER}" -print-resource-dir
                      OUTPUT_VARIABLE otif_dir OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     list (APPEND otif_cfi_dirs "${otif_dir}/include" "${otif_fc_bindir}/../include/flang")
+  elseif (CMAKE_Fortran_COMPILER_ID MATCHES "^Intel")
+    execute_process (COMMAND "${CMAKE_Fortran_COMPILER}" -print-file-name=ISO_Fortran_binding.h
+                     OUTPUT_VARIABLE otif_ifx_hdr OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if (otif_ifx_hdr AND EXISTS "${otif_ifx_hdr}")
+      set (otif_cfi_header "${otif_ifx_hdr}")
+    endif ()
+    list (APPEND otif_cfi_dirs
+          "${otif_fc_bindir}/../include"
+          "${otif_fc_bindir}/../compiler/include"
+          "${otif_fc_bindir}/../../compiler/latest/include")
+  elseif (CMAKE_Fortran_COMPILER_ID MATCHES "^(NVHPC|PGI)")
+    list (APPEND otif_cfi_dirs
+          "${otif_fc_bindir}/../include"
+          "${otif_fc_bindir}/../include_acc")
   else ()
-    # ifx, nvfortran (not tested yet; PLAN-ndarray.md decision 21): the compiler's include directory.
     list (APPEND otif_cfi_dirs "${otif_fc_bindir}/../include" "${otif_fc_bindir}/../../include")
   endif ()
   foreach (otif_dir IN LISTS otif_cfi_dirs)
@@ -37,6 +52,10 @@ if (NOT otif_cfi_header)
 endif ()
 
 if (NOT otif_cfi_header OR NOT EXISTS "${otif_cfi_header}")
+  if (OTI_FORTRAN_CFI_REQUIRED)
+    message (FATAL_ERROR "Fortran ndarray module: ISO_Fortran_binding.h of "
+                         "${CMAKE_Fortran_COMPILER_ID} not found; set OTI_FORTRAN_CFI_HEADER.")
+  endif ()
   message (WARNING "Fortran ndarray module: ISO_Fortran_binding.h of ${CMAKE_Fortran_COMPILER_ID} "
                    "not found; set OTI_FORTRAN_CFI_HEADER. The module is not built.")
   return ()

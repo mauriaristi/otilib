@@ -77,7 +77,7 @@ set_tests_properties(c_review_w5b_test PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=hal
 #   views  basic indexing and view functions;     iter   the multi-operand iterator;
 #   ufunc  elementwise arithmetic and functions;   reduce, blas, linalg, index in later phases.
 # A test whose source is not written yet is skipped, so the tree always configures.
-foreach(nd_test core views iter ufunc reduce blas linalg index alloc)
+foreach(nd_test core views iter ufunc reduce blas linalg linalg_tier2 tensor index alloc)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_real_ndarray_${nd_test}.c")
         add_executable(test_c_real_ndarray_${nd_test} test_real_ndarray_${nd_test}.c)
         target_link_libraries(test_c_real_ndarray_${nd_test} oti oticwrap ${LINK_TARGET_OMP_C})

@@ -298,6 +298,64 @@ int nd_solve_triangular_to(oti_ctx* ctx, const ndarr_t* t, const ndarr_t* b, int
 /** @} */
 // -------------------------------------------------------------------------------------------------------
 
+/**
+ * @name Tier-2 decompositions and least squares (src/c/real/ndarray/linalg_tier2.c)
+ * Built on the existing oti_dgeqrf, oti_dorgqr, oti_dgelsd, oti_dsyevd, oti_dgeev, oti_dgesdd
+ * wrappers (include/oti/core/lapack.h). Missing optional provider slots (info == INT_MIN) return
+ * OTI_ERR_BACKEND; convergence failures return OTI_ERR_CONVERGE.
+ * @{
+ */
+
+#define ND_QR_REDUCED  0 ///< Thin Q (..., m, k) and R (..., k, n), k = min(m, n).
+#define ND_QR_COMPLETE 1 ///< Full Q (..., m, m) and R (..., m, n).
+#define ND_QR_R        2 ///< Upper-triangular R (..., k, n) only (q may be NULL).
+
+/**
+ * @brief QR factorization (dgeqrf + dorgqr), supporting stacked (..., m, n) inputs.
+ */
+int nd_qr(oti_ctx* ctx, const ndarr_t* a, int32_t mode, ndarr_t* q, ndarr_t* r);
+
+/**
+ * @brief Minimum-norm linear least squares (dgelsd) for 2-D a (m, n) and 1-D (m,) or 2-D (m, nrhs) b.
+ *        rcond < 0 uses max(m, n) * DBL_EPSILON. Optional outputs residuals, rank, s may be NULL.
+ */
+int nd_lstsq(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, double rcond, ndarr_t* x,
+             ndarr_t* residuals, int64_t* rank, ndarr_t* s);
+
+/**
+ * @brief Real symmetric eigendecomposition (dsyevd) for stacked (..., n, n) inputs.
+ *        Eigenvalues w (..., n) in ascending order; eigenvectors v (..., n, n) in columns unless
+ *        eigvals_only != 0 (v may be NULL).
+ */
+int nd_eigh(oti_ctx* ctx, const ndarr_t* a, int32_t lower, int32_t eigvals_only, ndarr_t* w,
+            ndarr_t* v);
+
+/**
+ * @brief Generalized real symmetric eigendecomposition A V = B V diag(w), V^T B V = I, with B SPD
+ *        (dpotrf + dtrsm reduction to standard symmetric problem + dsyevd). Supports stacked
+ *        (..., n, n) inputs. Returns OTI_ERR_NOTPD if B is not positive definite.
+ */
+int nd_geigh(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, int32_t lower, int32_t eigvals_only,
+             ndarr_t* w, ndarr_t* v);
+
+/**
+ * @brief Singular value decomposition (dgesdd) for stacked (..., m, n) inputs.
+ *        u/vt may be NULL when compute_uv == 0.
+ */
+int nd_svd(oti_ctx* ctx, const ndarr_t* a, int32_t full_matrices, int32_t compute_uv, ndarr_t* u,
+           ndarr_t* s, ndarr_t* vt);
+
+/**
+ * @brief General real eigendecomposition (dgeev) for stacked (..., n, n) inputs.
+ *        Returns real/imag eigenvalue parts wr, wi (..., n) and optional LAPACK real-packed right
+ *        eigenvectors vr (..., n, n) when compute_vr != 0 (vr may be NULL otherwise).
+ */
+int nd_eig(oti_ctx* ctx, const ndarr_t* a, int32_t compute_vr, ndarr_t* wr, ndarr_t* wi,
+           ndarr_t* vr);
+
+/** @} */
+// -------------------------------------------------------------------------------------------------------
+
 #ifdef __cplusplus
 }
 #endif

@@ -1341,9 +1341,12 @@ static void test_dot(void){
             "dot of two rank-0 arrays");
     nd_release(&r);
     nd_alloc(NULL, OTI_F64, 3, (int64_t[]){2, 2, 2}, ND_LAYOUT_C, 0, &c3);
-    check(nd_dot(NULL, &c3, &a, &r) == OTI_ERR_SHAPE && r.buf == NULL,
-            "dot with a 3-D operand -> SHAPE (tensordot is later)");
-    check(nd_dot(NULL, &a, &c3, &r) == OTI_ERR_SHAPE, "dot with a 3-D right operand -> SHAPE");
+    check(nd_dot(NULL, &c3, &a, &r) == OTI_OK && r.ndim == 3 &&
+          r.shape[0] == 2 && r.shape[1] == 2 && r.shape[2] == 3,
+          "dot (2,2,2).(2,3) -> (2,2,3) via nd_tensordot");
+    nd_release(&r);
+    check(nd_dot(NULL, &a, &c3, &r) == OTI_ERR_SHAPE,
+          "dot (2,3).(2,2,2) -> SHAPE (inner 3 != 2)");
     check(nd_dot(NULL, &a, &a, &r) == OTI_ERR_SHAPE, "dot (2,3).(2,3) -> SHAPE");
     check(nd_dot(NULL, &x, &a, &r) == OTI_ERR_SHAPE, "dot (3,).(2,3) -> SHAPE");
     {

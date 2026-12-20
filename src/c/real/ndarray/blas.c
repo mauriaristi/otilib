@@ -1535,13 +1535,13 @@ int nd_dot(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, ndarr_t* res){
         if (st == OTI_OK){
             st = ndbl_check_in(b);
         }
-        if (st == OTI_OK && (a->ndim > 2 || b->ndim > 2)){
-            st = OTI_ERR_SHAPE;
-        }
-
         if (st == OTI_OK && (a->ndim == 0 || b->ndim == 0)){
             // numpy.dot with a scalar is multiplication.
             st = nd_binary(ctx, ND_OP_MUL, a, b, res);
+        } else if (st == OTI_OK && (a->ndim > 2 || b->ndim > 2)){
+            int32_t ax_a = a->ndim - 1;
+            int32_t ax_b = b->ndim >= 2 ? b->ndim - 2 : 0;
+            st = nd_tensordot(ctx, a, b, 1, &ax_a, &ax_b, res);
         } else if (st == OTI_OK){
 
             st = ndbl_dot_shape(a, b, &ndim, shape);
@@ -1587,12 +1587,12 @@ int nd_dot_to(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, ndarr_t* out){
     if (st == OTI_OK){
         st = ndbl_check_out(out);
     }
-    if (st == OTI_OK && (a->ndim > 2 || b->ndim > 2)){
-        st = OTI_ERR_SHAPE;
-    }
-
     if (st == OTI_OK && (a->ndim == 0 || b->ndim == 0)){
         st = nd_binary_to(ctx, ND_OP_MUL, a, b, out);
+    } else if (st == OTI_OK && (a->ndim > 2 || b->ndim > 2)){
+        int32_t ax_a = a->ndim - 1;
+        int32_t ax_b = b->ndim >= 2 ? b->ndim - 2 : 0;
+        st = nd_tensordot_to(ctx, a, b, 1, &ax_a, &ax_b, out);
     } else if (st == OTI_OK){
 
         st = ndbl_dot_shape(a, b, &ndim, shape);

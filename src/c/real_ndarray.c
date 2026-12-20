@@ -31,6 +31,10 @@
 #include "real/ndarray/blas.c"
 #include "real/ndarray/linalg.c"
 
+// Tier-2 linear algebra and tensor contractions.
+#include "real/ndarray/linalg_tier2.c"
+#include "real/ndarray/tensor.c"
+
 // Phase 6a: zero-copy adapters to the legacy darr_t.
 #include "real/ndarray/compat_darr.c"
 

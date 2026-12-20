@@ -47,6 +47,24 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_MACOSX_RPATH ON)
 set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
 
+# -std=c99 makes glibc hide every POSIX declaration (fseeko / ftello in the io modules, mkdtemp in
+# the io tests, ...); GCC 14+ then rejects the implicit declarations as errors. _DEFAULT_SOURCE
+# restores glibc's default POSIX 2008 + BSD/SVID set without changing the language standard. Not
+# on Apple, whose libc already declares them and where feature-test macros restrict, not extend.
+if(UNIX AND NOT APPLE)
+  add_compile_definitions(_DEFAULT_SOURCE)
+endif()
+
+# MinGW's off_t is 32-bit unless _FILE_OFFSET_BITS=64; the io modules seek past 2 GB.
+if(MINGW)
+  add_compile_definitions(_FILE_OFFSET_BITS=64)
+endif()
+
+# Bridge legacy -DPython_EXECUTABLE=... (e.g. from older scripts or conda recipes) to Python3.
+if(DEFINED Python_EXECUTABLE AND NOT DEFINED Python3_EXECUTABLE)
+  set(Python3_EXECUTABLE "${Python_EXECUTABLE}" CACHE FILEPATH "Path to the Python 3 interpreter")
+endif()
+
 message(STATUS "SETTING UP COMPILATION FOR OTIlib ${PROJECT_VERSION}")
 
 message(STATUS "Compiler IDs")
@@ -196,6 +214,15 @@ if(OTI_BLA_VENDOR)
 endif()
 
 set(BLA_SIZEOF_INTEGER 4)
+
+# MinGW (Windows): import libraries for conda-forge's DLL-only libblas / liblapack.
+if(MINGW)
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  if(NOT Python_EXECUTABLE)
+    set(Python_EXECUTABLE "${Python3_EXECUTABLE}")
+  endif()
+  include(MinGWImportLibs)
+endif()
 
 find_package(LAPACK REQUIRED)
 

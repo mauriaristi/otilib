@@ -209,7 +209,21 @@ if(OTI_SHARED_LIB)
     INSTALL_RPATH "${_oti_rpath_origin}"
   )
 
-  install(TARGETS oti LIBRARY DESTINATION "${_oti_install_dir}")
+  if(WIN32)
+    set_target_properties(oti PROPERTIES
+      WINDOWS_EXPORT_ALL_SYMBOLS ON
+      ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib"
+    )
+    if(MINGW)
+      target_link_options(oti PRIVATE -Wl,--export-all-symbols)
+    endif()
+    install(TARGETS oti
+      RUNTIME DESTINATION "${_oti_install_dir}"
+      LIBRARY DESTINATION "${_oti_install_dir}"
+    )
+  else()
+    install(TARGETS oti LIBRARY DESTINATION "${_oti_install_dir}")
+  endif()
 else()
   target_link_libraries(oti PUBLIC
     m oticwrap otistatic LAPACK::LAPACK ${CMAKE_DL_LIBS} ${ISOCBIND_Fortran_LFLAG}

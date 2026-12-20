@@ -461,7 +461,7 @@ int dnio_peek(const char* filename, dnio_info_t* p_info){
         return DNIO_ERR_ARGUMENT;
     }
 
-    file = fopen(filename, "rb");
+    file = oti_fopen(filename, "rb");
 
     if (file == NULL){
         return DNIO_ERR_OPEN;
@@ -521,7 +521,7 @@ static int dnis_open_tmp(const char* filename, FILE** p_file, char** pp_tmp){
 
     snprintf(tmp, size, "%s.tmp.%ld.%lu", filename, (long)getpid(), n);
 
-    *p_file = fopen(tmp, "wb");
+    *p_file = oti_fopen(tmp, "wb");
 
     if (*p_file == NULL){
 
@@ -552,17 +552,17 @@ static int dnis_finish_save(FILE* file, char* tmp, const char* filename, int sta
     if (status == DNIO_OK){
 
 #ifdef _WIN32
-        remove(filename);   // rename() does not replace an existing file there
+        oti_remove(filename);   // rename() does not replace an existing file there
 #endif
 
-        if (rename(tmp, filename) != 0){
+        if (oti_rename(tmp, filename) != 0){
             status = DNIO_ERR_OPEN;
         }
 
     }
 
     if (status != DNIO_OK){
-        remove(tmp);
+        oti_remove(tmp);
     }
 
     free(tmp);
@@ -704,7 +704,7 @@ int oti_read(const char* filename, otinum_t* res){
         return DNIO_ERR_ARGUMENT;
     }
 
-    file = fopen(filename, "rb");
+    file = oti_fopen(filename, "rb");
 
     if (file == NULL){
         return DNIO_ERR_OPEN;
@@ -836,7 +836,7 @@ int oarr_read(const char* filename, oarr_t* res){
         return DNIO_ERR_ARGUMENT;
     }
 
-    file = fopen(filename, "rb");
+    file = oti_fopen(filename, "rb");
 
     if (file == NULL){
         return DNIO_ERR_OPEN;
@@ -1000,7 +1000,7 @@ int arro_read(const char* filename, arro_t* res){
         return DNIO_ERR_ARGUMENT;
     }
 
-    file = fopen(filename, "rb");
+    file = oti_fopen(filename, "rb");
 
     if (file == NULL){
         return DNIO_ERR_OPEN;

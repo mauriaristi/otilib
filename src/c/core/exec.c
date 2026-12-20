@@ -1,7 +1,7 @@
 // pthread / POSIX declarations under the Release build's -std=c99 on glibc (contracts S23, the 1.3.1
-// pattern of src/c/dense.c). Not defined on Apple, where _POSIX_C_SOURCE would instead hide
+// pattern of src/c/dense.c). Not defined on Apple or Windows, where _POSIX_C_SOURCE would hide
 // non-POSIX declarations.
-#if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+#if !defined(__APPLE__) && !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 
@@ -24,6 +24,19 @@
 #if defined(__APPLE__)
 #include <sys/types.h>
 #include <sys/sysctl.h>
+#endif
+#if defined(_WIN32)
+// Only for GlobalMemoryStatusEx; keep the macros windows.h would leak into this TU minimal.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef NOGDI
+#define NOGDI
+#endif
+#include <windows.h>
 #endif
 
 #if defined(OTI_PARALLEL_OPENMP) && defined(OTI_PARALLEL_PTHREADS)
@@ -166,6 +179,16 @@ static int64_t oe_physical_bytes(void){
 
     if (sysctlbyname("hw.memsize", &mem, &len, NULL, 0) == 0 && len == sizeof(mem)){
         return (mem > (uint64_t)INT64_MAX) ? INT64_MAX : (int64_t)mem;
+    }
+
+    return 0;
+#elif defined(_WIN32)
+    MEMORYSTATUSEX status;
+
+    status.dwLength = sizeof(status);
+
+    if (GlobalMemoryStatusEx(&status)){
+        return (status.ullTotalPhys > (DWORDLONG)INT64_MAX) ? INT64_MAX : (int64_t)status.ullTotalPhys;
     }
 
     return 0;

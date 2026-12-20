@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include <math.h>
 #include <oti/oti.h>
+#include "test_child.h"
 #include <oti/semisparse.h>
 
 #ifdef _OPENMP
@@ -1685,7 +1686,6 @@ static void test_budget_child(dhelpl_t dhl){
 /* Reruns the test executable with OTI_DENSE_MAX_MB=1 (the budget is read once per process). */
 static void test_budget_run_child(const char* self){
 
-    char cmd[4096];
     int rc;
 
     if (self == NULL || strlen(self) > 3000 || strchr(self, '\'') != NULL){
@@ -1695,10 +1695,7 @@ static void test_budget_run_child(const char* self){
 
     }
 
-    snprintf(cmd, sizeof(cmd), "OTI_DENSE_MAX_MB=1 '%s' --budget", self);
-    fflush(stdout);
-    fflush(stderr);
-    rc = system(cmd);
+    rc = run_child("OTI_DENSE_MAX_MB", "1", self, "--budget");
     check(rc == 0, "budget (child with OTI_DENSE_MAX_MB=1) passes");
 
 }

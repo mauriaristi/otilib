@@ -1053,8 +1053,13 @@ sotinum_t soti_get_rtmp(ndir_t pntmp, ord_t trc_order, dhelpl_t dhl){
         printf("-----  requesting " _PNDIRT "  but got " _PNDIRT ".\n", ntmp, dhl.p_dh[trc_order-1].Ntmps );
         exit(OTI_undetErr);   
     }
+    // Temporal slots are allocated on first use, for every order this number uses.
+    for ( ordi = 0; ordi<trc_order; ordi++ ){
+        dhelp_tmp_ensure(&dhl.p_dh[ordi], ntmp);
+    }
+
     res.re     = 0.0; // Set real value to zero.
-    res.p_im   = dhl.p_dh[trc_order-1].p_ims[ntmp]; 
+    res.p_im   = dhl.p_dh[trc_order-1].p_ims[ntmp];
     res.p_idx  = dhl.p_dh[trc_order-1].p_ids[ntmp]; 
     res.p_nnz  = dhl.p_dh[trc_order-1].p_nnz[ntmp]; 
     res.p_size = dhl.p_dh[trc_order-1].p_size[ntmp]; 
@@ -1207,7 +1212,7 @@ void soti_save(char* filename, sotinum_t* num, dhelpl_t dhl){
     data_write = data + 64;
     soti_save_to_mem( num,  data_write, dhl);
 
-    file_ptr = fopen(filename, "wb");
+    file_ptr = oti_fopen(filename, "wb");
 
     if (! file_ptr){
         printf("ERROR CREATING FILE\n");

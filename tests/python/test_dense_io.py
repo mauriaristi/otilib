@@ -857,22 +857,28 @@ def test_path_errors(tmp_path):
     """
 
     arr = dn.zeros((1, 1), bases=[1], order=1)
-    fifo = tmp_path / "fifo"
-    os.mkfifo(fifo)
 
-    with pytest.raises(ValueError, match="regular"):
+    # Windows has no FIFOs.
+    if hasattr(os, "mkfifo"):
 
-        dn.read(fifo)
+        fifo = tmp_path / "fifo"
+        os.mkfifo(fifo)
 
-    # end with
+        with pytest.raises(ValueError, match="regular"):
 
-    with pytest.raises(ValueError, match="regular"):
+            dn.read(fifo)
 
-        dn.save(arr, fifo)
+        # end with
 
-    # end with
+        with pytest.raises(ValueError, match="regular"):
 
-    assert fifo.exists()
+            dn.save(arr, fifo)
+
+        # end with
+
+        assert fifo.exists()
+
+    # end if
 
     with pytest.raises(ValueError, match="regular"):
 
@@ -892,7 +898,8 @@ def test_path_errors(tmp_path):
 
     # end with
 
-    if os.geteuid() != 0:
+    # POSIX permissions only: on Windows chmod(0) just sets the read-only flag, and root bypasses them.
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
 
         locked = tmp_path / "locked.bin"
         dn.save(arr, locked)
@@ -951,6 +958,7 @@ def test_path_errors(tmp_path):
 
 
 # ********************************************************************************************************
+@pytest.mark.skipif(sys.platform == "win32", reason="no RLIMIT_FSIZE on Windows")
 def test_save_failure_leaves_no_file(tmp_path):
     """
     A write failure (file-size limit in a child process) raises OSError and leaves no partial file.

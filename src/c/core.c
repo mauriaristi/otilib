@@ -1,6 +1,6 @@
-// pthread / POSIX declarations under -std=c99 on glibc (contracts S23). Not defined on Apple, where
-// _POSIX_C_SOURCE would hide non-POSIX declarations.
-#if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+// pthread / POSIX declarations under -std=c99 on glibc (contracts S23). Not defined on Apple or
+// Windows, where _POSIX_C_SOURCE would hide non-POSIX declarations.
+#if !defined(__APPLE__) && !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 

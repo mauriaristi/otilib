@@ -6,10 +6,12 @@ on:
   push:
     branches:
       - master
+  # Run full build + test checks on pull requests to master (upload step is skipped unless push).
   pull_request:
-    types: [closed]
     branches:
       - master
+  # Allow manual dry-run builds on any branch from the Actions tab (no upload).
+  workflow_dispatch:
 
 defaults:
   run:
@@ -72,6 +74,8 @@ jobs:
             target: osx-64
           - os: macos-latest    # Apple silicon runner
             target: osx-arm64
+          - os: windows-latest
+            target: win-64
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -95,20 +99,33 @@ jobs:
 
     - name: Build Conda package
       run: |
-        conda build conda -c conda-forge --output-folder "$GITHUB_WORKSPACE/dist"
+        if [ "${{ matrix.target }}" = "win-64" ]; then
+          # Short build root on Windows: MinGW ld cannot open paths over 260 characters, and
+          # setuptools mirrors the absolute source path under build/temp.win-amd64-...
+          conda build conda -c conda-forge --croot "C:/cb" --output-folder dist
+        else
+          conda build conda -c conda-forge --output-folder dist
+        fi
 
     - name: Upload Conda package
-      if: github.event_name == 'push' || github.event.pull_request.merged == true
+      if: github.event_name == 'push'
       env:
         ANACONDA_TOKEN: ${{ secrets.ANACONDA_TOKEN }}
       run: |
         shopt -s nullglob
-        packages=("$GITHUB_WORKSPACE"/dist/${{ matrix.target }}/pyoti-*.conda "$GITHUB_WORKSPACE"/dist/${{ matrix.target }}/pyoti-*.tar.bz2)
+        packages=(dist/${{ matrix.target }}/pyoti-*.conda dist/${{ matrix.target }}/pyoti-*.tar.bz2)
         if [ ${#packages[@]} -eq 0 ]; then
           echo "No package found in dist/${{ matrix.target }}" >&2
           exit 1
         fi
         # anaconda-client was installed into base (see "Install build tools"), but the active
-        # environment is setup-miniconda's `test`, so base/bin is not on PATH: call it by path.
-        "$(conda info --base)/bin/anaconda" -t "$ANACONDA_TOKEN" upload -u mauriaristi "${packages[@]}" \
+        # environment is setup-miniconda's `test`, so base/bin (or base/Scripts on Windows) is
+        # not on PATH: call it by path.
+        conda_base="$(conda info --base | tr -d '\r')"
+        if [ -x "$conda_base/Scripts/anaconda.exe" ]; then
+          anaconda_bin="$conda_base/Scripts/anaconda.exe"
+        else
+          anaconda_bin="$conda_base/bin/anaconda"
+        fi
+        "$anaconda_bin" -t "$ANACONDA_TOKEN" upload -u mauriaristi "${packages[@]}" \
           --label main --force

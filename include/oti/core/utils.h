@@ -80,4 +80,41 @@ uint8_t is_openmp_compiled(void);
 
 
 
+/**************************************************************************************************//**
+@brief Open a file whose name is UTF-8 encoded, on every platform.
+
+On Windows the name is converted to UTF-16 and _wfopen() is used, since fopen() reads the name in
+the ANSI code page; elsewhere this is fopen().
+
+@param[in] path UTF-8 file name.
+@param[in] mode fopen() mode string (ASCII).
+@return The open stream, or NULL with errno set (EINVAL if the name is not valid UTF-8). Close it
+        with fclose().
+******************************************************************************************************/ 
+FILE* oti_fopen(const char* path, const char* mode);
+// ----------------------------------------------------------------------------------------------------
+
+/**************************************************************************************************//**
+@brief Remove a file whose name is UTF-8 encoded (remove(), or _wremove() on Windows).
+
+@param[in] path UTF-8 file name.
+@return 0 on success, -1 with errno set otherwise.
+******************************************************************************************************/ 
+int oti_remove(const char* path);
+// ----------------------------------------------------------------------------------------------------
+
+/**************************************************************************************************//**
+@brief Rename a file; both names are UTF-8 encoded (rename(), or _wrename() on Windows).
+
+On Windows, as with rename() there, an existing @p to is not replaced.
+
+@param[in] from UTF-8 name of the existing file.
+@param[in] to   UTF-8 new name.
+@return 0 on success, -1 with errno set otherwise.
+******************************************************************************************************/ 
+int oti_rename(const char* from, const char* to);
+// ----------------------------------------------------------------------------------------------------
+
+
+
 #endif

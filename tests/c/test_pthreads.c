@@ -702,6 +702,7 @@ static void test_shutdown_and_fail_fallback(void){
     }
     check(ok, "pthreads: shutdown / re-init cycles (idempotent double shutdown)");
 
+#if PT_BUILD_PTHREADS
     /* Simulated pool-init failure falls back to serial worker 0. */
     oti_exec_test_fail_pool_init(1);
     memset(workers, -1, sizeof(workers));
@@ -714,6 +715,17 @@ static void test_shutdown_and_fail_fallback(void){
     /* Verify normal operation resumes after clearing the hook. */
     ok = ok && (oti_parallel_for(&ctx, 64, pt_worker_id_chunk, workers) == OTI_OK);
     check(ok, "pthreads: init-failure falls back to serial worker 0 and recovers");
+#else
+    /* Hook is a no-op outside pthreads builds; verify calling it leaves execution intact. */
+    oti_exec_test_fail_pool_init(1);
+    memset(workers, -1, sizeof(workers));
+    ok = (oti_parallel_for(&ctx, 64, pt_worker_id_chunk, workers) == OTI_OK);
+    for (i = 0; i < 64; i++){
+        ok = ok && (workers[i] >= 0);
+    }
+    oti_exec_test_fail_pool_init(0);
+    check(ok, "pthreads: fail-pool-init hook is a safe no-op outside pthreads builds");
+#endif
 }
 
 /* ============================================================================

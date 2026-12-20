@@ -59,7 +59,11 @@ def _pyoti_dir():
 
 
 def _liboti_name():
-    return "liboti.dylib" if sys.platform == "darwin" else "liboti.so"
+    if sys.platform == "darwin":
+        return "liboti.dylib"
+    if sys.platform == "win32":
+        return "liboti.dll"
+    return "liboti.so"
 
 
 def _liboti_path():
@@ -139,8 +143,9 @@ def _inspect_elf(path):
 
 def test_extension_linkage_and_rpaths():
     pkg_dir = _pyoti_dir()
-    top_sos = sorted(glob.glob(os.path.join(pkg_dir, "*.so")))
-    static_sos = sorted(glob.glob(os.path.join(pkg_dir, "static", "*.so")))
+    ext = "*.pyd" if sys.platform == "win32" else "*.so"
+    top_sos = sorted(glob.glob(os.path.join(pkg_dir, ext)))
+    static_sos = sorted(glob.glob(os.path.join(pkg_dir, "static", ext)))
 
     assert len(top_sos) >= 7, f"Unexpected top-level extensions: {top_sos}"
     assert len(static_sos) == len(STATIC_MODULES), f"Unexpected static extensions: {static_sos}"

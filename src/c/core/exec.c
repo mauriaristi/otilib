@@ -544,7 +544,14 @@ static pthread_once_t oe_pthreads_nproc_once = PTHREAD_ONCE_INIT;
 
 static void oe_pthreads_nproc_init(void){
 
+#if defined(_WIN32)
+    SYSTEM_INFO si;
+    long n;
+    GetSystemInfo(&si);
+    n = (long)si.dwNumberOfProcessors;
+#else
     long n = sysconf(_SC_NPROCESSORS_ONLN);
+#endif
 
     if (n < 1){
         n = 1;

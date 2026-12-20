@@ -236,16 +236,21 @@ these local documents and are for context only.
     - `oarrmXnY_t` is `typedef oarr_t oarrmXnY_t;` across all 17 static combinations; the C static
       array implementations pin `nact = k`, `trc_order = p`, and `act_order = p` over `oarr_t`.
     - `src/python/pyoti/python/block_kernel_writer.py` generates all 5 fixed-`(k, p)` block kernels
-      (`mul`, `trunc_mul`, `mul_acc`, `mul_o`, `mul_acc_o`) both into the generated static C files
-      and into the opt-in harness `tools/static_block/` (built only with
-      `cmake -DOTI_BUILD_STATIC_BLOCK=ON ..` and `make test_static_block`, never by ctest).
-      `./tools/static_block/test_static_block` checks the kernels bit for bit against
+      (`mul`, `trunc_mul`, `mul_acc`, `mul_o`, `mul_acc_o`), fusing output blocks in balanced
+      groups (up to `MAX_R_PER_LOOP = 15` blocks per loop, hoisting reused loads) inside
+      `TILE_ELEMS = 128` tiles with a per-block fallback on large power-of-2 strides (`n >= 512`,
+      stride multiple of 512 doubles / 4 KiB), both into the generated static C files and into the
+      opt-in harness `tools/static_block/` (built only with `cmake -DOTI_BUILD_STATIC_BLOCK=ON ..`
+      and `make test_static_block`, never by ctest). `./tools/static_block/test_static_block` checks
+      all 175 runs (including the 512-element power-of-2 stride scenario) bit for bit against
       `oarr_kernel_mul_acc` (the same FMA contraction as `dense.c` is required).
     - All 17 Python static array classes `omatmXnY` subclass `pyoti.dense.omat` (inheriting n-D
       shapes, NumPy indexing, tracked views, read-only `.real` / `get_block`, `reserve`, and `'OTD'`
-      v2 I/O), with a fast path calling `{arr_func}_mul_{OO,oO}_to` on canonical 2-D equal-shape
-      operands and base-class `omat.__*__` dunder delegation (never `_dense.sum/sub/mul/div/neg/abs/pow`,
-      which would recurse through `omatmXnY`'s own operators).
+      v2 I/O), with direct C fast paths for `zeros`/`ones`/`eye`, canonical 2-D `mul`/`sum`/`sub`
+      (using uninitialized `oarr_empty_to()`), `dot`/`matmul` (`oarr_matmul_OO_to`), and
+      `det(..., singular='error')` (`oarr_det_to`), and base-class `omat.__*__` dunder delegation
+      (never `_dense.sum/sub/mul/div/neg/abs/pow`, which would recurse through `omatmXnY`'s own
+      operators).
     - The Fortran `cwrap` mirror (`src/fortran/static/templates/cwrapmtemplate.f90` and
       `tests/fortran/test_static_cwrap.f90`) matches `ndarr_t`/`oarr_t` via C-probed
       `sizeof`/`offsetof` constants generated and verified by
@@ -591,7 +596,7 @@ these local documents and are for context only.
 - **Exports are read-only (2.0.0, contracts 11.11).** `.real`, `get_block(d)` and `csr_matrix.real`
   are read-only; write with `get_block(d, writeable=True)` or `K.get_real(writeable=True)`. Library
   code writes through the internal `_block_writeable(arr, d)` (Cython, never returned to users), not
-  through the public `get_block`. Exceptions: static arrays, sparse Gauss `.real` and
+  through the public `get_block`. Exceptions: sparse Gauss `.real` and
   `dmat.to_numpy()`.
 - **OTI sparse matrices** (`src/c/dense/csr/csr.c`, `dense/csr/base.pxi`).
   - `lilo_t` entries keep their own nact and trc until `lilo_to_csr`, which lays them out over the
@@ -699,6 +704,8 @@ pytest tests/python/test_sparse_scalar_utils.py      # rom_eval, truncate, trunc
 pytest tests/python/test_sparse_array.py   # Matrix/array operations & linalg
 pytest tests/python/test_sparse_array_ops.py  # Dense matso ops & linalg vs sympy, up to 4th order
 pytest tests/python/test_static.py         # Static dense modules (onummXnY)
+pytest tests/python/test_static_phase10.py # Phase 10 static omatmXnY subclasses & linalg
+pytest tests/python/test_shared_liboti.py  # Shared liboti single-image & rpath checks
 pytest tests/python/test_semisparse_scalar.py  # pyoti.semisparse scalar vs the sparse oracle
 pytest tests/python/test_semisparse_soa.py     # SoA arrays (oarrss) vs the sparse oracle
 pytest tests/python/test_semisparse_aos.py     # AoS arrays (arrss) vs the sparse oracle
@@ -776,6 +783,10 @@ ctest --output-on-failure
 ./tests/c/test_c_dense_io          # save/read: bit-exact round trips, bad files, write failures
 ./tests/c/test_c_dense_gauss       # Gauss-point types (feoarr_t) vs per-point oarr_t / semi-sparse
 ./tests/c/test_c_dense_csr         # triplet builder, CSR spmm and block-solve RHS vs dense SoA
+./tests/c/test_c_pthreads          # pthreads worker pool, caches, CAS races, fork/shutdown
+./tests/c/test_c_static_array      # Phase 10 fixed-(k, p) static oarr_t arrays & kernels
+./tests/c/test_c_static_cwrap      # C side of Fortran cwrap layout mirror
+./tests/fortran/test_f_static_cwrap # Fortran cwrap layout mirror conformance
 ./tests/fortran/test_f_static_scalar
 ./tests/fortran/test_f_sparse_scalar
 ./tests/cpp/test_cpp_vector

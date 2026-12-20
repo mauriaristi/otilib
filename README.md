@@ -31,7 +31,7 @@ The project began in 2016, when OTI numbers were initially developed in the PhD 
 
 ### Languages and execution
 
-The library implements the OTI algebra in a **C core** and exposes it to **Python** using Cython as `pyoti`, with NumPy and SciPy integration; and partially, to **Fortran** which provides generated fixed-size OTI types and a limited first-order sparse type.   Current Fortran tests check representative scalar arithmetic, an elementary function, and version information. Fortran also supplies the BLAS/LAPACK wrappers used by the C core; but it does not yet expose the full dynamic C API to Fortran applications. 
+The library implements the OTI algebra in a **C core** and exposes it to **Python** using Cython as `pyoti`, with NumPy and SciPy integration; and partially, to **Fortran** which provides generated fixed-size OTI types, a limited first-order sparse type, and the `oti_real_ndarray` module. Current Fortran tests check representative scalar arithmetic, an elementary function, layout-mirrored static `cwrap` arrays, and version information. The C core calls BLAS/LAPACK directly through C wrappers (`src/c/core/lapack.c`, supporting OpenBLAS, Accelerate `$NEWLAPACK`, MKL, and BLIS); Fortran does not yet expose the full dynamic OTI C API to Fortran applications. 
 
 For every implementation it provides:
 
@@ -54,9 +54,7 @@ For every implementation it provides:
   lets you compute derivatives of a finite element solution with respect to material, load or
   geometry parameters.
 
-Selected CPU operations use **OpenMP**. Matrix multiplication and linear algebra also use
-**BLAS/LAPACK**, whose threading depends on the linked library. Avoid assigning all CPU cores
-to both OpenMP and BLAS at the same time.
+Selected CPU operations support **OpenMP** (default) or a **pthreads** worker-pool backend (`-DOTI_PARALLEL=openmp|pthreads|serial`; `pthreads` and `serial` builds require no OpenMP runtime). Matrix multiplication and linear algebra also use **BLAS/LAPACK**, whose threading depends on the linked library. Avoid assigning all CPU cores to both the parallel backend and BLAS at the same time.
 
 The current release does not provide Julia, MATLAB, or Rust bindings, MPI execution, or CUDA,
 HIP, or Metal backends.
@@ -178,8 +176,9 @@ The current version depends on ```stdlib.h```, ```math.h``` and a LAPACK / BLAS 
 * macOS: Accelerate, part of the OS (`cmake -DOTI_BLA_VENDOR=Apple ..`).
 
 `OTI_BLA_VENDOR` accepts CMake's `BLA_VENDOR` values (`Apple`, `OpenBLAS`, `Generic`,
-`Intel10_64lp`, ...); left empty, CMake searches in its default order. A Fortran compiler is
-required as well: the C code calls LAPACK through Fortran wrappers.
+`Intel10_64lp`, ...); left empty, CMake searches in its default order. A Fortran compiler
+(`gfortran`) is required to build the Fortran modules (`otistatic`, `otifsparse`,
+`oti_real_ndarray`); C BLAS/LAPACK calls go through C wrappers directly.
 
 #### Python version 3:
 
@@ -217,23 +216,23 @@ Querying the version from each implementation:
 printf("%s\n", oti_version());        /* version of the linked library */
 printf("%s\n", OTI_VERSION_STRING);   /* version of the headers compiled against */
 
-#if OTI_VERSION_NUMBER >= OTI_VERSION_ENCODE(1, 1, 0)
-    /* feature available since 1.1.0 */
+#if OTI_VERSION_NUMBER >= OTI_VERSION_ENCODE(2, 0, 0)
+    /* feature available since 2.0.0 */
 #endif
 ```
 
 ```fortran
 USE oti_version
 
-WRITE(*,*) OTI_VERSION_STRING     ! "1.1.0"
-WRITE(*,*) OTI_VERSION_NUMBER     ! 10100
+WRITE(*,*) OTI_VERSION_STRING     ! "2.0.0"
+WRITE(*,*) OTI_VERSION_NUMBER     ! 20000
 ```
 
 ```python
 import pyoti
 
-pyoti.__version__          # '1.1.0'
-pyoti.__version_info__     # (1, 1, 0)
+pyoti.__version__          # '2.0.0'
+pyoti.__version_info__     # (2, 0, 0)
 pyoti.core.c_version()     # version of the linked C library
 ```
 

@@ -123,6 +123,8 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
 - `pyoti.real.matmul`, `pyoti.real.abs`.
 - Tests: `test_parity_2_0.py` (the four array modules against NumPy and each other),
   `test_dense_det_7c.py` and `test_dense_7c.c` (sympy and batched oracles).
+- `oarr_empty_to()` (`include/oti/dense/soa/base.h`, `src/c/dense/soa/base.c`): uninitialized dense
+  SoA allocation for callers that overwrite every element of every block.
 
 ### Changed
 
@@ -305,6 +307,21 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
     `pthread_atfork`; updated `tests/c/test_exec.c` and `tests/c/test_lapack.c` for pthreads and
     serial builds. Verified under OpenMP, pthreads (zero OpenMP linkage + Python), serial, TSan
     (0 data races), ASan+UBSan, and Accelerate.
+- **Phase 10 follow-up optimizations & `dnol_det_lu` speedup:**
+  - Static block kernels (`src/python/pyoti/python/block_kernel_writer.py`) fuse output blocks in
+    balanced groups (up to `MAX_R_PER_LOOP = 15` blocks per loop, hoisting reused loads) inside
+    `TILE_ELEMS = 128` tiles, with a per-block fallback for large power-of-2 strides (`n >= 512`,
+    stride divisible by 512 doubles / 4 KiB). Verified bit-identical across 175 runs in
+    `tools/static_block/test_static_block`.
+  - Static C/Cython templates (`source_conv/`): replaced branched `affine_OO` with direct
+    branch-free elementwise loops, dropped unconditional 560-byte `tmp = _init()` copies in
+    `mul_OO_to`/`mul_oO_to`/`gem_OO_to`/`gem_oO_to`, and added direct C fast paths for
+    `zeros`/`ones`/`eye`, canonical 2-D `mul`/`sum`/`sub` (with `oarr_empty_to`), `dot`/`matmul`
+    (`oarr_matmul_OO_to`), and `det(..., singular='error')` (`oarr_det_to`).
+  - Dense `dnol_det_lu` (`src/c/dense/soa/linalg.c`): scratch-arena working buffers, stack
+    `t_stack` up to `DNOL_DET_STACK`, direct `trc == 1` evaluation without `oti_exp_to`, transposed
+    `M1T` contiguous dot products for the final trace step, and symmetric `j >= i` accumulation
+    for `trc == 2`.
 - `A.set(rhs)` is `A[...] = rhs` in every algebra (NumPy broadcasting; sparse was strict).
 - `out=` returns the `out` it was given (1.x returned `None`), also when `out` has extra leading axes
   of extent 1.

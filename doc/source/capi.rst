@@ -7,7 +7,7 @@ This section documents the OTIlib C API, generated directly from the Doxygen com
 
 .. note::
    The ``include/oti/static/`` subdirectory is intentionally **not** documented here. It contains
-   18 near-duplicate ``onummMnN`` variant headers (``onumm1n1/``, ``onumm1n2/``, ... ``onumm10n2/``),
+   17 near-duplicate ``onummMnN`` variant headers (``onumm1n1/``, ``onumm1n2/``, ... ``onumm10n2/``),
    one per fixed ``(m, n)`` order/basis-count combination, each repeating the same array/scalar API
    for that fixed size. The top-level umbrella header, ``include/oti/static.h``, *is* documented
    below — it explains the ``onummMnN`` naming convention each excluded variant implements.

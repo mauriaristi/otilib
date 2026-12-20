@@ -240,6 +240,31 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
     `info < 0`; `feoarrss_det_ex_to` checks `OTI_ERR_READONLY` before singular `info > 0`;
     `ssio_header_read` checks `SSIO_TYPE_AOS` byte-size overflow and `arrss_resize_nd` checks
     negative extents and `uint64_t` overflow; `arrss_zeros_to` resets all elements on shape change.
+- **Shared `liboti` and CMake Cython targets:**
+  - `liboti` now builds as a single shared library (`OTI_SHARED_LIB=ON` by default) placed in
+    `build/pyoti/` (`liboti.dylib` / `liboti.so`) with `@loader_path` / `$ORIGIN` rpaths, so all 24
+    Cython extension modules share one copy of process globals (`__PY_ERROR_OTI_EXIT`,
+    `ndb_tls_arena`, `sshelp`/`dhelp` caches, `oti_ctx`, LAPACK provider probe) instead of
+    statically embedding `liboti.a`. On Linux ELF, `liboti.so` links with
+    `-Wl,-Bsymbolic-functions` to avoid intra-library PLT indirection. On macOS, unused Fortran
+    OpenMP links were removed from `otistatic`/`oticwrap`/`otiarrinter` so `liboti.dylib` loads
+    only one OpenMP runtime (`libomp`).
+  - Replaced `src/python/pyoti/cython/setup.py.in` and the vendored CMake modules
+    (`FindCython.cmake`, `UseCython.cmake`, `copyfiles.cmake`, `ReplicatePythonSourceTree.cmake`)
+    with `cmake/OTICython.cmake` (`Python3_add_library(... MODULE WITH_SOABI)`), moving generated
+    Cython `.c` files into `build/pyoti_build/cython_gen/` and keeping `build/pyoti/` clean of
+    CMake build metadata. Added `src/python/pyoti/python/static/__init__.py` and
+    `tests/python/test_shared_liboti.py`.
+  - Portability and option cleanups in root `CMakeLists.txt` and `src/CMakeLists.txt`: removed
+    hardcoded `-arch arm64`, hardcoded `/opt/homebrew/opt/libomp` include/link flags, and the
+    ineffective post-`project()` `CMAKE_OSX_DEPLOYMENT_TARGET 11.0`; added `OTI_BUILD_PYTHON`
+    (with fallback to `GENERATE_CYTHON_OTI`), `OTI_SHARED_LIB`, and `OTI_BUILD_EXAMPLES`; fixed
+    `ISOCBIND_Fortran_LFLAG` to check `CMAKE_Fortran_COMPILER_ID`; added standard `OpenMP`
+    discovery before falling back to `brew --prefix libomp` on macOS.
+  - Removed the now-unneeded `setuptools` host dependency from `conda/meta.yaml`.
+  - Fixed `dhelp_load()` (`src/c/core/base.c`) to stop calling `start_python_error_function()`,
+    which previously cleared `pyoti.core`'s registered Python error handler (`is_python_error_def`)
+    whenever another `dHelp()` was instantiated in the shared `liboti` image.
 - `A.set(rhs)` is `A[...] = rhs` in every algebra (NumPy broadcasting; sparse was strict).
 - `out=` returns the `out` it was given (1.x returned `None`), also when `out` has extra leading axes
   of extent 1.

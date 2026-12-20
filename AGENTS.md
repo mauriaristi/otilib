@@ -7,7 +7,7 @@ Guidance for AI agents working in this repository.
 - **Conda Environment:** `pyoti` (`python=3.13`) defined in `environment.yml`.
 - **Solver Gotcha:** Always use the `rattler` solver (`conda env create -f environment.yml --solver rattler` or `conda install --solver rattler`) on macOS arm64; the classic solver hangs/times out.
 - **Key Dependency Pins:**
-  - `numpy>=2.1,<3`: OTILib's own C-API usage is NumPy-2-compatible (enforced at build time via `NPY_NO_DEPRECATED_API` in `setup.py.in`). The lower bound is `2.1` rather than `2.0` because numpy 2.0.x publishes no Python 3.13 build at all. The optional `solver='umfpack'`/`solver='cholesky'` sparse-solver paths (`scikits.umfpack`, `sksparse`) depend on those upstream packages publishing NumPy-2-compatible builds; the default `solver='SuperLU'` path is unaffected either way.
+  - `numpy>=2.1,<3`: OTILib's own C-API usage is NumPy-2-compatible (enforced at build time via `NPY_NO_DEPRECATED_API` in `cmake/OTICython.cmake`). The lower bound is `2.1` rather than `2.0` because numpy 2.0.x publishes no Python 3.13 build at all. The optional `solver='umfpack'`/`solver='cholesky'` sparse-solver paths (`scikits.umfpack`, `sksparse`) depend on those upstream packages publishing NumPy-2-compatible builds; the default `solver='SuperLU'` path is unaffected either way.
   - `vtk<9.4`: `pyvista` compatibility (prevents `vtkCapsuleSource` import error with VTK 9.5+).
   - `cython>=3.0`: Cython 3.x is the standard compiler for building extension modules.
   - `scikit-sparse<0.5`: 0.5.0 returns a tuple from `cholesky(A)`, while `sparse/linalg.pxi` expects the
@@ -22,8 +22,7 @@ Guidance for AI agents working in this repository.
   - Linux system packages: `liblapack-dev` (or `libopenblas-dev`).
   - macOS: Accelerate, part of the OS (`-DOTI_BLA_VENDOR=Apple`).
 - **CMake >= 3.22** (`BLA_SIZEOF_INTEGER`).
-- **Platforms:** Linux and macOS. Native Windows is not supported: the Cython link line in
-  `setup.py.in` assumes Unix archives and `-Wl,` linker flags. Use WSL.
+- **Platforms:** Linux and macOS. Native Windows is not supported. Use WSL.
 
 ### Dependency Availability Check
 
@@ -50,8 +49,7 @@ CMake reads `VERSION` at configure time and generates, into the **build tree onl
 | `build/generated/oti_version.f90` | `src/fortran/core/oti_version.f90.in` | Fortran (`USE oti_version`) |
 | `build/pyoti/_version.py` | `src/python/pyoti/python/_version.py.in` | `pyoti.__version__` |
 
-`conda/meta.yaml` reads `VERSION` directly through `load_file_regex`, and `setup.py.in` receives it
-as `@OTI_VERSION@`.
+`conda/meta.yaml` reads `VERSION` directly through `load_file_regex`.
 
 Rules:
 
@@ -85,14 +83,24 @@ conda develop .
    thread-safe (an OpenMP critical section), since sparse array multiplications may call it from
    inside `omp parallel`.
 2. **`conda develop .` (from `build/`):** Links `build/pyoti` to the conda environment site-packages so `import pyoti` works repository-wide.
-3. **Cython build (`oticython` target):** Automatically invoked during `make`. Generated shared objects (`*.so`) are placed into `build/pyoti/`.
+3. **Shared `liboti` and Cython targets (`cmake/OTICython.cmake`, `oticython`):** By default
+   (`OTI_SHARED_LIB=ON`, `OTI_BUILD_PYTHON=ON`), CMake builds a single shared `liboti.{dylib,so}`
+   into `build/pyoti/` with `@loader_path` / `$ORIGIN` rpaths so every extension module shares one
+   copy of process globals (`__PY_ERROR_OTI_EXIT`, `ndb_tls_arena`, `sshelp`/`dhelp` caches,
+   `oti_ctx`, LAPACK provider probe). The 24 Cython extensions are first-class
+   `Python3_add_library(... MODULE WITH_SOABI)` targets built into `build/pyoti/` (and
+   `build/pyoti/static/`), with generated `.c` files kept under `build/pyoti_build/cython_gen/`
+   (never in the source tree). Use `OTI_BUILD_EXAMPLES=OFF` to skip examples or
+   `OTI_SHARED_LIB=OFF` for a static native-only `liboti.a`. Legacy `GENERATE_CYTHON_OTI` is still
+   honored as a fallback default when `OTI_BUILD_PYTHON` is not set.
 4. **Choosing the LAPACK:** `cmake -DOTI_BLA_VENDOR=<vendor> ..` passes `<vendor>` to FindLAPACK
    as `BLA_VENDOR` (`Apple`, `OpenBLAS`, `Generic`, `Intel10_64lp`, ...). Empty (the default)
    uses CMake's search order, which picks the conda OpenBLAS inside the `pyoti` env. The configure
-   log prints `LAPACK libraries:` and the Cython link arguments; check them after switching.
+   log prints `LAPACK libraries:` and `LAPACK vendor:`; check them after switching.
    - `Generic` on macOS finds the SDK's `libblas.tbd` (Accelerate) unless
      `-DCMAKE_PREFIX_PATH="$CONDA_PREFIX"` is also given; the conda recipe passes `$PREFIX`.
-   - Check the linked library with `otool -L build/pyoti/sparse*.so` (macOS) or `ldd` (Linux).
+   - Check the linked library with `otool -L build/pyoti/liboti.dylib` (macOS) or
+     `ldd build/pyoti/liboti.so` (Linux).
    - Changing the vendor in an existing `build/` needs a fresh configure (FindLAPACK caches its
      result).
 5. **Fortran compiler on macOS:** a fresh configure with CMake 4 picks Homebrew `flang` over

@@ -46,7 +46,9 @@ void dhelp_load( char* strLocation, dhelpl_t* dhl){
     
     dhl->order[0] = dhl->ndh         ; // Global truncation order.
 
-    start_python_error_function();
+    // Do not call start_python_error_function() here: with shared liboti, instantiating another
+    // dHelp() later would clear the handler registered by pyoti.core at import time. The globals
+    // already start zero-initialized (NULL / 0) for C-only callers.
 
     if (dhl->p_dh == NULL){
       printf("ERROR: Not enough memory for helper array. Exiting...\n");

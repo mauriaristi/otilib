@@ -848,6 +848,10 @@ cdef class omat:
 
             other = other.to_soa()
 
+        elif _is_real_ndarray(other):
+
+            other = _soa_from_numpy(other, 0)
+
         else:
 
             return NotImplemented
@@ -1458,7 +1462,11 @@ cdef class omat:
             The product (an OTI scalar for two 1-D operands).
         """
 
-        if not isinstance(other, omat):
+        if _is_real_ndarray(other):
+
+            other = _soa_from_numpy(other, 0)
+
+        elif not isinstance(other, omat):
 
             return NotImplemented
 

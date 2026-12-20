@@ -455,17 +455,14 @@ CASES = {}
 
 _RANK = {
     "sparse": "rank limit 2: matso is a 2-D C struct until Phase 9",
-    "semisparse": "rank limit 2: oarrss is a 2-D C struct until Phase U / 8",
     "real": "rank limit 2: dmat keeps its darr_t window until Phase 9",
 }
 _ADV = {
     "sparse": "advanced indexing is dense-only in 2.0.0; matso follows when Phase 9 gives it the n-D key",
-    "semisparse": "advanced indexing is dense-only before Phase U / 8 (the 2-D key parser rejects it)",
     "real": "advanced indexing is dense-only in 2.0.0; dmat follows with Phase 9",
 }
 _BCAST = {
     "sparse": "broadcasting is equal shapes / scalars only (11.2); full broadcasting follows Phase 9",
-    "semisparse": "broadcasting is equal shapes / scalars only (11.2); full from Phase U / 8",
     "real": "broadcasting is equal shapes / scalars only (11.2); full broadcasting follows Phase 9",
 }
 
@@ -936,9 +933,12 @@ _case("elem/mul-int", lambda ns: _a(ns, _ramp(4)) * 2)
 _case("elem/np-float64-times-array", lambda ns: np.float64(2) * _a(ns, _ramp(4)))
 _case("elem/mul-oti-scalar", lambda ns: _a(ns, _ramp(4)) * ns.e(1))
 _case("elem/pow-2", lambda ns: _a(ns, _ramp(4)) ** 2)
-_case("elem/ndarray-times-array", lambda ns: np.array([2.0]) * _a(ns, _ramp(4)), want_exc=TypeError)
-_case("elem/array-times-ndarray", lambda ns: _a(ns, _ramp(4)) * np.array([2.0]), want_exc=TypeError)
-_case("elem/array-times-ndarray-full", lambda ns: _a(ns, _ramp(4)) * np.arange(4.0), want_exc=TypeError)
+_case("elem/ndarray-times-array", lambda ns: np.array([2.0]) * _a(ns, _ramp(4)),
+      xf={"real": "real dmat defers ndarray arithmetic in Phase 9"})
+_case("elem/array-times-ndarray", lambda ns: _a(ns, _ramp(4)) * np.array([2.0]),
+      xf={"real": "real dmat defers ndarray arithmetic in Phase 9"})
+_case("elem/array-times-ndarray-full", lambda ns: _a(ns, _ramp(4)) * np.arange(4.0),
+      xf={"real": "real dmat defers ndarray arithmetic in Phase 9"})
 _case("elem/sum-function", lambda ns: ns.sum(_a(ns, _ramp(4)), _a(ns, _ramp(4))))
 _case("elem/sub-function", lambda ns: ns.sub(_a(ns, _ramp(4)), _a(ns, _ramp(4) * 2)))
 _case("elem/mul-function", lambda ns: ns.mul(_a(ns, _ramp(4)), _a(ns, _ramp(4))))
@@ -1168,7 +1168,6 @@ _DET_DEFAULT_XF = {
     "real": "real det is a plain real determinant: a singular matrix has det 0, no error (NumPy's det); "
             "singular='error' is the OTI default (PLAN-ndarray.md, det semantics)"}
 _DET_EXACT_XF = {"sparse": "singular= is a dense 7c option (Phase 9 for sparse)",
-                 "semisparse": "singular= arrives through Phase U",
                  "real": "singular= is an OTI option; real det has none"}
 _SING1 = np.zeros((1, 1))
 _SING2 = np.array([[1.0, 2.0], [2.0, 4.0]])
@@ -1186,17 +1185,14 @@ _case("lin/det-stacked", lambda ns: ns.det(_a(ns, _STACK)), xf=_STACK_XF)
 _case("lin/det-singular-exact-n4", lambda ns: ns.det(_a(ns, SING4)) if ns.is_np else ns.det(
     _a(ns, SING4), singular="exact"), xf={"sparse": "singular= is a dense 7c option; sparse gains it in "
                                                     "Phase 9",
-                                          "semisparse": "singular= arrives through Phase U (7c's Python "
-                                                        "side is written once for dense and semi-sparse)",
                                           "real": "singular= is an OTI option; real det has no OTI part"})
 _case("lin/det-singular-exact-n3", lambda ns: ns.det(_a(ns, SING3)) if ns.is_np else ns.det(
     _a(ns, SING3), singular="exact"), xf={"sparse": "singular= is a dense 7c option (Phase 9 for sparse)",
-                                          "semisparse": "singular= arrives through Phase U",
                                           "real": "singular= is an OTI option; real det has none"})
 _case("lin/det-singular-bad-mode", lambda ns: ns.det(_A33(ns), singular="nonsense"),
       want_exc=ValueError, xf={
           "sparse": "singular= is a dense 7c option (Phase U / 9 elsewhere)",
-          "semisparse": "singular= arrives through Phase U", "real": "singular= is an OTI option"})
+          "real": "singular= is an OTI option"})
 _case("lin/trunc-dot-1d-1d", lambda ns: np.dot(_ramp(4), _ramp(4)) if ns.is_np else
       ns.trunc_dot(0, _X4(ns), 0, _X4(ns)), xf={"real": "trunc_dot is an OTI contraction (11.3 k6)"})
 _case("lin/trunc-dot-matrix-vector", lambda ns: np.dot(M34, _ramp(4)) if ns.is_np else
@@ -1662,7 +1658,7 @@ def test_random_basic_keys_write(alg):
 
 
 # ********************************************************************************************************
-@pytest.mark.parametrize("alg", [pytest.param(alg, marks=[] if alg == "dense" else [
+@pytest.mark.parametrize("alg", [pytest.param(alg, marks=[] if alg in ("dense", "semisparse") else [
     pytest.mark.xfail(strict=True, reason=_RANK[alg])]) for alg in ALGS])
 def test_random_basic_keys_3d_with_none(alg):
     """
@@ -1707,7 +1703,8 @@ _VIEW_EXPECT = {
     "dense": {"A[0]": "view", "A[0:2]": "view", "A.T": "view", "A[:, 1].reshape((3, 1))": "view",
               "A[:, 1]": "view", "A[::-1]": "view", "A.copy()": "copy"},
     "sparse": {op: "copy" for op in _VIEW_OPS},
-    "semisparse": {op: "copy" for op in _VIEW_OPS},
+    "semisparse": {"A[0]": "view", "A[0:2]": "view", "A.T": "view", "A[:, 1].reshape((3, 1))": "view",
+                   "A[:, 1]": "view", "A[::-1]": "view", "A.copy()": "copy"},
     # dmat sits on ndarr_t since W3: basic keys and .T are views, reshape copies (11.4 table).
     "real": {"A[0]": "view", "A[0:2]": "view", "A.T": "view", "A[:, 1].reshape((3, 1))": "copy",
              "A[:, 1]": "view", "A[::-1]": "view", "A.copy()": "copy"},
@@ -1769,9 +1766,7 @@ def test_view_or_copy_matches_the_table(alg, op):
 
 
 # ********************************************************************************************************
-@pytest.mark.parametrize("op", [pytest.param(op, marks=pytest.mark.xfail(
-    strict=True, reason="semi-sparse slices, .T and reshape are views from Phase 8 (A2); copies in 7b"))
-    for op in _VIEW_PHASE8])
+@pytest.mark.parametrize("op", [op for op in _VIEW_PHASE8])
 def test_semisparse_views_after_phase_8(op):
     """
     From Phase 8, semi-sparse ``oarrss`` slices, ``.T`` and ``reshape`` are views as dense's are (A2).
@@ -2056,8 +2051,8 @@ def test_csr_get_real_writeable_reaches_the_matrix_where_it_shares(alg):
 _GROWTH_PHRASE = "live block views"
 # live holder -> algebras whose growth is refused (the others grow and keep working)
 _GROWTH_REFUSED = {
-    "A[0]": {"dense"},
-    "A.T": {"dense"},
+    "A[0]": {"dense", "semisparse"},
+    "A.T": {"dense", "semisparse"},
     "A.real": {"dense", "semisparse"},
     "get_block": {"dense", "semisparse"},
     "nothing": set(),
@@ -2211,14 +2206,19 @@ def test_writing_through_a_view_never_grows(alg):
 # ********************************************************************************************************
 def test_semisparse_view_through_slice_grows_a_copy_until_phase_8():
     """
-    Semi-sparse slices are copies in 7b: growing the root with a slice alive succeeds (the slice is not a
-    tracked view).
+    Phase 8 (A2, G3): semi-sparse slices are tracked views, so growing the root with a live slice
+    raises ``BufferError``.
     """
 
     ns = NSS["semisparse"]
     A = _a(ns, M34)
     row = A[0]
-    A[1, 1] = ns.e(5, order=2)
+
+    with pytest.raises(BufferError, match=_GROWTH_PHRASE):
+
+        A[1, 1] = ns.e(5, order=2)
+
+    # end with
 
     assert float(_real_of(row[0])) == 1.0
 
@@ -2232,7 +2232,17 @@ def test_semisparse_views_refuse_growth_after_phase_8():
     From Phase 8 a live semi-sparse slice blocks growth as dense's does (A2, G3).
     """
 
-    pytest.xfail("semi-sparse slices become tracked views in Phase 8 (A2)")
+    ns = NSS["semisparse"]
+    A = _a(ns, M34)
+    row = A[0]
+
+    with pytest.raises(BufferError, match=_GROWTH_PHRASE):
+
+        A[1, 1] = ns.e(5, order=2)
+
+    # end with
+
+    del row
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -2416,7 +2426,7 @@ def test_nrows_ncols_warning_wording_is_one_text(attr):
 
 
 # ********************************************************************************************************
-@pytest.mark.parametrize("alg", [pytest.param(alg, marks=[] if alg == "dense" else [
+@pytest.mark.parametrize("alg", [pytest.param(alg, marks=[] if alg in ("dense", "semisparse") else [
     pytest.mark.xfail(strict=True, reason=_RANK[alg])]) for alg in ALGS])
 def test_nrows_ncols_of_a_3d_array(alg):
     """

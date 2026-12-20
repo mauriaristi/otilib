@@ -23,19 +23,6 @@
 
 
 // *******************************************************************************************************
-static int oarrss_dim_check(const oarrss_t* a, const oarrss_t* b){
-
-    if (oarrss_nrows(a) != oarrss_nrows(b) || oarrss_ncols(a) != oarrss_ncols(b)){
-        return OTI_ERR_SIZE;
-    }
-
-    return OTI_OK;
-
-}
-// -------------------------------------------------------------------------------------------------------
-
-
-// *******************************************************************************************************
 // Overlap check between `res` and `x` (contracts 3.2): ND_SHARE_NONE, ND_SHARE_EXACT, or ND_SHARE_MAYBE.
 static inline int oarrss_may_alias(const oarrss_t* res, const oarrss_t* x){
 
@@ -125,32 +112,30 @@ static inline int oarrss_checked_mul3(size_t a, size_t b, size_t c, size_t* out)
 
 
 // *******************************************************************************************************
-// Shapes `res` as a result over `nu` bases (`p_u`), truncation order `trc`, compact `layout` (F or C),
+// Shapes `res` as a result over `nu` bases (`p_u`), truncation order `trc`, element shape S (S->layout),
 // preserving its buffer, capacity, and any higher pre-reserved trc_order on a same-shape owning `res`.
-static int oarrss_result_begin_l(oarrss_t* res, const bases_t* p_u, bases_t nu, ord_t trc,
-                                 uint64_t nrows, uint64_t ncols, int32_t layout, coeff_t** out){
+static int oarrss_result_begin_s(oarrss_t* res, const bases_t* p_u, bases_t nu, ord_t trc,
+                                 const oarrss_shape_t* S, coeff_t** out){
 
     ord_t eff_trc = trc;
-    uint64_t m = nrows * ncols;
+    uint64_t m = 0;
     int st;
 
-    if (oarr_owns(res) && oarrss_nrows(res) == nrows && oarrss_ncols(res) == ncols
-        && oarrss_trc_order(res) > trc){
-        eff_trc = oarrss_trc_order(res);
-    }
-
-    st = oarrss_reserve(res, nu, nrows, ncols, eff_trc);
-
-    if (st == OTI_OK){
-        st = oarrss_relayout(res, 0, 0, nu, p_u, eff_trc);
-    }
+    st = oarrss_shape_size_s(S, &m);
 
     if (st != OTI_OK){
         return st;
     }
 
-    oarrss_set_layout_order(res, 1 + (uint64_t)sshelp_ndir_total(nu, eff_trc),
-                            nrows, ncols, layout);
+    if (oarr_owns(res) && oarrss_shape_is(res, S) && oarrss_trc_order(res) > trc){
+        eff_trc = oarrss_trc_order(res);
+    }
+
+    st = oarrss_result_shape_s(res, p_u, nu, S, eff_trc, NULL);
+
+    if (st != OTI_OK){
+        return st;
+    }
 
     if (eff_trc > trc && m > 0){
 
@@ -166,6 +151,18 @@ static int oarrss_result_begin_l(oarrss_t* res, const bases_t* p_u, bases_t nu, 
     *out = oarrss_data(res);
 
     return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_result_begin_l(oarrss_t* res, const bases_t* p_u, bases_t nu, ord_t trc,
+                                 uint64_t nrows, uint64_t ncols, int32_t layout, coeff_t** out){
+
+    oarrss_shape_t S = oarrss_shape2(nrows, ncols, layout);
+
+    return oarrss_result_begin_s(res, p_u, nu, trc, &S, out);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -193,9 +190,9 @@ static void oarrss_result_end(oarrss_t* res, ord_t act){
 
 // *******************************************************************************************************
 // True when the compact fast path applies for inputs sharing compact `layout` (F or C):
-// new/reshaped results default to ND_LAYOUT_F; same-shape existing destinations preserve `layout`.
+// same-shape owning destinations preserve `layout` when compatible; new/reshaped results keep it.
 static inline int oarrss_res_compact_ok(const oarrss_t* res, int32_t layout,
-                                        uint64_t nr, uint64_t nc){
+                                        const oarrss_shape_t* S){
 
     if (layout == OARRSS_LAYOUT_NONE){
         return 0;
@@ -205,30 +202,34 @@ static inline int oarrss_res_compact_ok(const oarrss_t* res, int32_t layout,
         return oarrss_block_layout_ok(res, layout);
     }
 
-    if (oarr_owns(res) && oarrss_nrows(res) == nr && oarrss_ncols(res) == nc){
+    if (oarr_owns(res) && oarrss_shape_is(res, S)){
         return oarrss_block_layout_ok(res, layout);
     }
 
-    return layout == ND_LAYOUT_F;
+    return 1;
 
 }
 // -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
-// Builds a 2-D element-only ndarr_t view over `a`'s matrix shape and element strides (for nd_iter).
+// Builds an n-D element-only ndarr_t view over `a`'s element shape S and strides (for nd_iter).
 static void oarrss_elem_desc(const oarrss_t* a, int wr, ndarr_t* out){
 
+    int32_t d, sdim = oarrss_ndim(a);
+
     nd_init_empty(out);
-    out->data       = a->blocks.data;
-    out->dtype      = OTI_F64;
-    out->buf        = a->blocks.buf;
-    out->ndim       = 2;
-    out->shape[0]   = a->blocks.shape[1];
-    out->shape[1]   = a->blocks.shape[2];
-    out->strides[0] = a->blocks.strides[1];
-    out->strides[1] = a->blocks.strides[2];
-    out->flags      = wr ? (a->blocks.flags & ND_WRITEABLE) : 0;
+    out->data  = a->blocks.data;
+    out->dtype = OTI_F64;
+    out->buf   = a->blocks.buf;
+    out->ndim  = sdim;
+
+    for (d = 0; d < sdim; d++){
+        out->shape[d]   = a->blocks.shape[1 + d];
+        out->strides[d] = a->blocks.strides[1 + d];
+    }
+
+    out->flags = wr ? (a->blocks.flags & ND_WRITEABLE) : 0;
     nd_update_flags(out);
 
 }
@@ -236,28 +237,39 @@ static void oarrss_elem_desc(const oarrss_t* a, int wr, ndarr_t* out){
 
 
 // *******************************************************************************************************
-// Copies a compact (F or C) buffer of (nblocks, nr, nc) into a possibly strided destination `res`.
-static void oarrss_scatter_compact_to(const coeff_t* src, int32_t layout, bases_t k, ord_t trc,
-                                      uint64_t nr, uint64_t nc, oarrss_t* res){
+// Builds an n-D element-only F-order descriptor over a freshly allocated flat buffer `ptr` of shape S.
+static void oarrss_elem_desc_buf(coeff_t* ptr, const oarrss_shape_t* S, ndarr_t* out){
 
-    uint64_t nblocks = 1 + (uint64_t)sshelp_ndir_total(k, trc), m = nr * nc, b, r, c;
-    int64_t sb = res->blocks.strides[0];
-    int64_t s1 = res->blocks.strides[1], s2 = res->blocks.strides[2];
-    coeff_t* rd = oarrss_data(res);
+    int64_t st = 1;
+    int32_t e, d;
 
-    for (b = 0; b < nblocks; b++){
+    nd_init_empty(out);
+    out->data  = (void*)ptr;
+    out->dtype = OTI_F64;
+    out->ndim  = S->sdim;
 
-        const coeff_t* pb = src + b * m;
-        coeff_t* db = rd + (int64_t)b * sb;
-
-        for (c = 0; c < nc; c++){
-            for (r = 0; r < nr; r++){
-                uint64_t idx = (layout == ND_LAYOUT_C) ? (r * nc + c) : (r + c * nr);
-                db[(int64_t)r * s1 + (int64_t)c * s2] = pb[idx];
-            }
-        }
-
+    for (e = 0; e < S->sdim; e++){
+        d = (S->layout == ND_LAYOUT_C) ? S->sdim - 1 - e : e;
+        out->shape[d]   = (int64_t)S->ext[d];
+        out->strides[d] = st;
+        st *= (int64_t)S->ext[d];
     }
+
+    out->flags = ND_WRITEABLE;
+    nd_update_flags(out);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Copies a compact (F or C) buffer of (nblocks, *S) into a possibly strided destination `res`.
+static void oarrss_scatter_compact_to(const coeff_t* src, int32_t layout, bases_t k, ord_t trc,
+                                      const oarrss_shape_t* S, oarrss_t* res){
+
+    uint64_t nblocks = 1 + (uint64_t)sshelp_ndir_total(k, trc);
+
+    oarrss_write_compact_to_arr_s(src, layout, nblocks, S, res);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -804,11 +816,11 @@ static int oarrss_axpby_strided_cb(void* arg, int64_t n, char* const* ptrs, cons
 
 
 // *******************************************************************************************************
-// True when `res` can receive an in-place axpby overwriting `x` safely (exact alias, same layout over
-// the union, leading prefix, matching compact layout).
+// True when `res` can receive an in-place axpby overwriting `x` safely (exact alias, same shape,
+// same layout over the union, leading prefix, matching compact layout).
 static inline int oarrss_axpby_alias_ok(const oarrss_t* res, const oarrss_t* x,
                                         const oti_basis_map_t* mx, bases_t nu, ord_t trc,
-                                        int32_t layout){
+                                        const oarrss_shape_t* S, int32_t layout){
 
     int sh = oarrss_may_alias(res, x);
 
@@ -819,7 +831,7 @@ static inline int oarrss_axpby_alias_ok(const oarrss_t* res, const oarrss_t* x,
     return sh == ND_SHARE_EXACT && mx->map == NULL && mx->nbases == nu
            && oarrss_trc_order(x) >= trc && oarrss_nbases(res) == nu
            && oarrss_trc_order(res) == trc
-           && oarrss_nrows(res) == oarrss_nrows(x) && oarrss_ncols(res) == oarrss_ncols(x)
+           && oarrss_shape_is(res, S) && oarrss_shape_is(x, S)
            && (layout != OARRSS_LAYOUT_NONE) && oarrss_block_layout_ok(res, layout);
 
 }
@@ -850,45 +862,86 @@ static inline int oarrss_same_bases_canon(const oarrss_t* a, const oarrss_t* b){
 
 
 // *******************************************************************************************************
-// Shared driver for OO and oO linear combinations (res = sa * A + sb * B).
+// Shared driver for OO and oO linear combinations (res = sa * A + sb * B), full n-D + broadcasting.
 static int oarrss_axpby_driver(coeff_t sa, const ssotinum_t* num, const oarrss_t* a,
                                coeff_t sb, const oarrss_t* b, oarrss_t* res){
 
     sshelp_ws_t* ws = ssoti_ws();
     int a_bcast = (num != NULL);
-    bases_t ka = a_bcast ? num->nbases : oarrss_nbases(a), kb = oarrss_nbases(b);
-    ord_t ta = a_bcast ? num->trc_order : oarrss_trc_order(a), tb = oarrss_trc_order(b);
-    ord_t aa = a_bcast ? num->act_order : oarrss_act_order(a), ab = oarrss_act_order(b);
-    uint64_t nr = oarrss_nrows(b), nc = oarrss_ncols(b), sz = oarrss_size(b);
-    size_t nb = (size_t)ka + kb, len_a = 0, len_b = 0, needR;
+    bases_t ka, kb;
+    ord_t ta, tb, aa, ab;
+    uint64_t sz = 0, nblocks = 0;
+    oarrss_shape_t S;
+    size_t nb, len_a = 0, len_b = 0, needR = 0;
     bases_t *p_u = NULL, *pos_a = NULL, *pos_b = NULL, nu;
     ord_t trc, atop, btop, act;
     ndir_t nimag = 0;
-    oti_basis_map_t ma = {OTI_META_BASES, ka, 0, NULL};
-    oti_basis_map_t mb = {OTI_META_BASES, kb, 0, NULL};
+    oti_basis_map_t ma = {OTI_META_BASES, 0, 0, NULL};
+    oti_basis_map_t mb = {OTI_META_BASES, 0, 0, NULL};
     coeff_t c_stack[128], *p_c = c_stack, *p_r = NULL, *p_tmp = NULL;
     int32_t layout;
-    int direct, fast, same_canon, st = OTI_OK;
+    int direct, fast, same_shape, same_canon, st = OTI_OK;
 
     if (!oarrss_res_writeable_a(res)){
         return OTI_ERR_READONLY;
     }
 
-    trc  = (ta > tb) ? ta : tb;
-    atop = (aa < ta) ? aa : ta;
-    btop = (ab < tb) ? ab : tb;
-    act  = (aa > ab) ? aa : ab;
-    ma.top = atop;
-    mb.top = btop;
+    if (b == NULL || (!a_bcast && a == NULL)){
+        return OTI_ERR_ARGUMENT;
+    }
 
-    same_canon = !a_bcast && oarrss_same_bases_canon(a, b);
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        st = oarrss_axpby_driver(sa, num, a, sb, b, &local);
+
+        if (st == OTI_OK){
+            st = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return st;
+
+    }
+
+    ka = a_bcast ? num->nbases : oarrss_nbases(a);
+    kb = oarrss_nbases(b);
+    ta = a_bcast ? num->trc_order : oarrss_trc_order(a);
+    tb = oarrss_trc_order(b);
+    aa = a_bcast ? num->act_order : oarrss_act_order(a);
+    ab = oarrss_act_order(b);
+    nb = (size_t)ka + kb;
+
+    if (a_bcast){
+        S = oarrss_shape_of(b);
+        same_shape = 1;
+    } else {
+        const oarrss_t* ops_s[2] = {a, b};
+        st = oarrss_bcast_shape(2, ops_s, &S);
+        if (st != OTI_OK){
+            return st;
+        }
+        same_shape = oarrss_same_shape(a, b);
+    }
+
+    trc    = (ta > tb) ? ta : tb;
+    atop   = (aa < ta) ? aa : ta;
+    btop   = (ab < tb) ? ab : tb;
+    act    = (aa > ab) ? aa : ab;
+    ma.nbases = ka;  ma.top = atop;
+    mb.nbases = kb;  mb.top = btop;
+
+    same_canon = !a_bcast && same_shape && oarrss_same_bases_canon(a, b);
 
     if (same_canon){
 
         nu     = ka;
         p_u    = (bases_t*)oarrss_bases(a);
         layout = ND_LAYOUT_F;
-        st     = ssoti_nimag_checked(nu, trc, &nimag);
+        st     = oarrss_layout_size(nu, trc, &S, 0, &nblocks, &sz, &needR);
 
         if (st != OTI_OK){
             return st;
@@ -922,7 +975,7 @@ static int oarrss_axpby_driver(coeff_t sa, const ssotinum_t* num, const oarrss_t
 
         nu = sshelp_union_bases(a_bcast ? num->p_bases : oarrss_bases(a), ka,
                                 oarrss_bases(b), kb, p_u, pos_a, pos_b);
-        st = ssoti_nimag_checked(nu, trc, &nimag);
+        st = oarrss_layout_size(nu, trc, &S, 0, &nblocks, &sz, &needR);
 
         if (st == OTI_OK){
             st = oarrss_basis_map_build(pos_a, ka, nu, atop, ws->p_map, &ma);
@@ -936,9 +989,13 @@ static int oarrss_axpby_driver(coeff_t sa, const ssotinum_t* num, const oarrss_t
             return st;
         }
 
-        layout = a_bcast ? oarrss_compact_layout(b) : oarrss_shared_layout(a, b);
+        layout = same_shape
+                 ? (a_bcast ? oarrss_compact_layout(b) : oarrss_shared_layout(a, b))
+                 : OARRSS_LAYOUT_NONE;
 
     }
+
+    (void)nimag;
 
     if (a_bcast){
 
@@ -950,50 +1007,31 @@ static int oarrss_axpby_driver(coeff_t sa, const ssotinum_t* num, const oarrss_t
 
     }
 
-    direct = (a_bcast || oarrss_axpby_alias_ok(res, a, &ma, nu, trc, layout))
-             && oarrss_axpby_alias_ok(res, b, &mb, nu, trc, layout);
-    fast   = oarrss_res_compact_ok(res, layout, nr, nc);
-
-    if (sz != 0 && (size_t)(1 + (uint64_t)nimag) > SIZE_MAX / (size_t)sz){
-        st = OTI_ERR_MEMORY;
-        goto cleanup;
-    }
-
-    needR  = (size_t)(1 + (uint64_t)nimag) * (size_t)sz;
+    S.layout = (layout == ND_LAYOUT_C) ? ND_LAYOUT_C : ND_LAYOUT_F;
+    direct   = (a_bcast || oarrss_axpby_alias_ok(res, a, &ma, nu, trc, &S, layout))
+               && oarrss_axpby_alias_ok(res, b, &mb, nu, trc, &S, layout);
+    fast     = same_shape && oarrss_res_compact_ok(res, layout, &S);
 
     if (direct && fast){
 
         if (same_canon && (res->flags & (OARR_CANON | OARR_VIEW)) == OARR_CANON
-            && oarrss_nrows(res) == nr && oarrss_ncols(res) == nc
+            && oarrss_shape_is(res, &S)
             && oarrss_nbases(res) == nu && oarrss_trc_order(res) == trc
             && (nu == 0 || memcmp(oarrss_bases(res), p_u, (size_t)nu * sizeof(bases_t)) == 0)){
             p_r = oarrss_data(res);
         } else {
-            st = oarrss_result_begin_l(res, p_u, nu, trc, nr, nc, layout, &p_r);
+            st = oarrss_result_begin_s(res, p_u, nu, trc, &S, &p_r);
         }
 
     } else if (!direct){
 
-        st = oarrss_scratch_alloc(needR, &p_tmp);
+        st  = oarrss_scratch_alloc(needR, &p_tmp);
         p_r = p_tmp;
 
     } else {
 
-        if (oarrss_is_any_view(res)){
-
-            st = oarrss_reserve(res, nu, nr, nc, trc);
-
-            if (st == OTI_OK){
-                st = oarrss_relayout(res, 0, 0, nu, p_u, trc);
-            }
-
-            if (st == OTI_OK){
-                p_r = oarrss_data(res);
-            }
-
-        } else {
-            st = oarrss_result_begin_l(res, p_u, nu, trc, nr, nc, ND_LAYOUT_F, &p_r);
-        }
+        S.layout = ND_LAYOUT_F;
+        st = oarrss_result_begin_s(res, p_u, nu, trc, &S, &p_r);
 
     }
 
@@ -1022,16 +1060,7 @@ static int oarrss_axpby_driver(coeff_t sa, const ssotinum_t* num, const oarrss_t
             if (direct){
                 oarrss_elem_desc(res, 1, &dr);
             } else {
-                nd_init_empty(&dr);
-                dr.data       = (char*)p_r;
-                dr.dtype      = OTI_F64;
-                dr.ndim       = 2;
-                dr.shape[0]   = (int64_t)nr;
-                dr.shape[1]   = (int64_t)nc;
-                dr.strides[0] = 1;
-                dr.strides[1] = (int64_t)nr;
-                dr.flags      = ND_WRITEABLE;
-                nd_update_flags(&dr);
+                oarrss_elem_desc_buf(p_r, &S, &dr);
             }
 
             oarrss_elem_desc(b, 0, &db);
@@ -1080,30 +1109,12 @@ static int oarrss_axpby_driver(coeff_t sa, const ssotinum_t* num, const oarrss_t
 
     if (!direct){
 
-        int32_t out_layout = fast ? layout : ND_LAYOUT_F;
+        coeff_t* p_dst = NULL;
 
-        if (oarrss_is_any_view(res) && !oarrss_block_layout_ok(res, out_layout)){
+        st = oarrss_result_begin_s(res, p_u, nu, trc, &S, &p_dst);
 
-            st = oarrss_reserve(res, nu, nr, nc, trc);
-
-            if (st == OTI_OK){
-                st = oarrss_relayout(res, 0, 0, nu, p_u, trc);
-            }
-
-            if (st == OTI_OK){
-                oarrss_scatter_compact_to(p_tmp, out_layout, nu, trc, nr, nc, res);
-            }
-
-        } else {
-
-            coeff_t* p_dst = NULL;
-
-            st = oarrss_result_begin_l(res, p_u, nu, trc, nr, nc, out_layout, &p_dst);
-
-            if (st == OTI_OK && needR > 0){
-                memcpy(p_dst, p_tmp, needR * sizeof(coeff_t));
-            }
-
+        if (st == OTI_OK && needR > 0){
+            memcpy(p_dst, p_tmp, needR * sizeof(coeff_t));
         }
 
         if (st != OTI_OK){
@@ -1223,29 +1234,57 @@ static int oarrss_mul_strided_cb(void* arg, int64_t n, char* const* ptrs, const 
 
 
 // *******************************************************************************************************
-// Whole-array nonzero flags over blocks 0..nb-1 of a possibly strided / broadcast array.
+static int oarrss_nz_cb(void* arg, int64_t n, char* const* ptrs, const int64_t* bstrides){
+
+    const coeff_t* p = (const coeff_t*)ptrs[0];
+    int64_t step = bstrides[0] / (int64_t)sizeof(coeff_t), i;
+
+    (void)arg;
+
+    for (i = 0; i < n; i++){
+        if (p[i * step] != 0.0){
+            return 1;
+        }
+    }
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Whole-array nonzero flags over blocks 0..nb-1 of an arbitrary-rank strided / broadcast array.
 static void oarrss_block_nz_strided(const oarrss_t* a, uint64_t nb, uint8_t* nz){
 
-    uint64_t nr = oarrss_nrows(a), nc = oarrss_ncols(a), b, r, c;
-    int64_t sb = a->blocks.strides[0], s1 = a->blocks.strides[1], s2 = a->blocks.strides[2];
+    ndarr_t da;
+    const ndarr_t* ops[1];
+    int32_t flags[1] = {ND_ITER_IN};
+    nd_iter_t it;
+    int64_t sb = a->blocks.strides[0];
     const coeff_t* ad = oarrss_data(a);
+    uint64_t b;
+
+    if (nb == 0){
+        return;
+    }
+
+    if (oarrss_size(a) == 0){
+        memset(nz, 0, (size_t)nb);
+        return;
+    }
+
+    oarrss_elem_desc(a, 0, &da);
+    ops[0] = &da;
+
+    if (nd_iter_init(&it, 1, ops, flags, ND_ITER_ORDER_K) != OTI_OK){
+        memset(nz, 1, (size_t)nb);
+        return;
+    }
 
     for (b = 0; b < nb; b++){
-
-        const coeff_t* pb = ad + (int64_t)b * sb;
-        uint8_t hit = 0;
-
-        for (c = 0; c < nc && !hit; c++){
-            for (r = 0; r < nr; r++){
-                if (pb[(int64_t)r * s1 + (int64_t)c * s2] != 0.0){
-                    hit = 1;
-                    break;
-                }
-            }
-        }
-
-        nz[b] = hit;
-
+        it.data[0] = (char*)(ad + (int64_t)b * sb);
+        nz[b]      = (nd_iter_run(&it, 0, it.size, oarrss_nz_cb, NULL) != OTI_OK) ? 1 : 0;
     }
 
 }
@@ -1253,28 +1292,68 @@ static void oarrss_block_nz_strided(const oarrss_t* a, uint64_t nb, uint8_t* nz)
 
 
 // *******************************************************************************************************
-// Shared driver for OO and oO elementwise multiplication (zero operand expansion).
+// Shared driver for OO and oO elementwise multiplication (zero operand expansion, full n-D + bcast).
 static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oarrss_t* b,
                              oarrss_t* res, dhelpl_t dhl){
 
     sshelp_ws_t* ws = ssoti_ws();
     int a_bcast = (num != NULL);
-    bases_t ka = a_bcast ? num->nbases : oarrss_nbases(a), kb = oarrss_nbases(b);
-    ord_t ta = a_bcast ? num->trc_order : oarrss_trc_order(a), tb = oarrss_trc_order(b);
-    ord_t aa = a_bcast ? num->act_order : oarrss_act_order(a), ab = oarrss_act_order(b);
-    uint64_t nr = oarrss_nrows(b), nc = oarrss_ncols(b), sz = oarrss_size(b);
-    size_t nb = (size_t)ka + kb, len_a = 0, len_b = 0, needR;
+    bases_t ka, kb;
+    ord_t ta, tb, aa, ab;
+    uint64_t sz = 0, nblocks = 0;
+    oarrss_shape_t S;
+    size_t nb, len_a = 0, len_b = 0, needR = 0;
     bases_t *p_u = NULL, *pos_a = NULL, *pos_b = NULL, nu;
     ord_t trc, aact, bact, atop, btop, act;
-    ndir_t nimag = 0;
-    oti_basis_map_t ma = {OTI_META_BASES, ka, 0, NULL};
-    oti_basis_map_t mb = {OTI_META_BASES, kb, 0, NULL};
+    oti_basis_map_t ma = {OTI_META_BASES, 0, 0, NULL};
+    oti_basis_map_t mb = {OTI_META_BASES, 0, 0, NULL};
     coeff_t c_stack[128], *p_c = c_stack, *p_r = NULL, *p_tmp = NULL;
     int32_t layout;
-    int direct, fast, same_canon, st = OTI_OK;
+    int direct, fast, same_shape, same_canon, st = OTI_OK;
 
     if (!oarrss_res_writeable_a(res)){
         return OTI_ERR_READONLY;
+    }
+
+    if (b == NULL || (!a_bcast && a == NULL)){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        st = oarrss_mul_driver(num, a, b, &local, dhl);
+
+        if (st == OTI_OK){
+            st = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return st;
+
+    }
+
+    ka = a_bcast ? num->nbases : oarrss_nbases(a);
+    kb = oarrss_nbases(b);
+    ta = a_bcast ? num->trc_order : oarrss_trc_order(a);
+    tb = oarrss_trc_order(b);
+    aa = a_bcast ? num->act_order : oarrss_act_order(a);
+    ab = oarrss_act_order(b);
+    nb = (size_t)ka + kb;
+
+    if (a_bcast){
+        S = oarrss_shape_of(b);
+        same_shape = 1;
+    } else {
+        const oarrss_t* ops_s[2] = {a, b};
+        st = oarrss_bcast_shape(2, ops_s, &S);
+        if (st != OTI_OK){
+            return st;
+        }
+        same_shape = oarrss_same_shape(a, b);
     }
 
     trc  = (ta > tb) ? ta : tb;
@@ -1282,17 +1361,17 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
     bact = (ab < tb) ? ab : tb;
     atop = (aact < trc) ? aact : trc;
     btop = (bact < trc) ? bact : trc;
-    ma.top = atop;
-    mb.top = btop;
+    ma.nbases = ka;  ma.top = atop;
+    mb.nbases = kb;  mb.top = btop;
 
-    same_canon = !a_bcast && oarrss_same_bases_canon(a, b);
+    same_canon = !a_bcast && same_shape && oarrss_same_bases_canon(a, b);
 
     if (same_canon){
 
         nu     = ka;
         p_u    = (bases_t*)oarrss_bases(a);
         layout = ND_LAYOUT_F;
-        st     = ssoti_nimag_checked(nu, trc, &nimag);
+        st     = oarrss_layout_size(nu, trc, &S, 0, &nblocks, &sz, &needR);
 
         if (st != OTI_OK){
             return st;
@@ -1326,7 +1405,7 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
 
         nu = sshelp_union_bases(a_bcast ? num->p_bases : oarrss_bases(a), ka,
                                 oarrss_bases(b), kb, p_u, pos_a, pos_b);
-        st = ssoti_nimag_checked(nu, trc, &nimag);
+        st = oarrss_layout_size(nu, trc, &S, 0, &nblocks, &sz, &needR);
 
         if (st == OTI_OK){
             st = oarrss_basis_map_build(pos_a, ka, nu, atop, ws->p_map, &ma);
@@ -1340,7 +1419,9 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
             return st;
         }
 
-        layout = a_bcast ? oarrss_compact_layout(b) : oarrss_shared_layout(a, b);
+        layout = same_shape
+                 ? (a_bcast ? oarrss_compact_layout(b) : oarrss_shared_layout(a, b))
+                 : OARRSS_LAYOUT_NONE;
 
     }
 
@@ -1354,49 +1435,30 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
 
     }
 
-    direct = (a_bcast || !oarrss_res_aliases(res, a)) && !oarrss_res_aliases(res, b);
-    fast   = oarrss_res_compact_ok(res, layout, nr, nc);
-
-    if (sz != 0 && (size_t)(1 + (uint64_t)nimag) > SIZE_MAX / (size_t)sz){
-        st = OTI_ERR_MEMORY;
-        goto cleanup;
-    }
-
-    needR  = (size_t)(1 + (uint64_t)nimag) * (size_t)sz;
+    S.layout = (layout == ND_LAYOUT_C) ? ND_LAYOUT_C : ND_LAYOUT_F;
+    direct   = (a_bcast || !oarrss_res_aliases(res, a)) && !oarrss_res_aliases(res, b);
+    fast     = same_shape && oarrss_res_compact_ok(res, layout, &S);
 
     if (direct && fast){
 
         if (same_canon && (res->flags & (OARR_CANON | OARR_VIEW)) == OARR_CANON
-            && oarrss_nrows(res) == nr && oarrss_ncols(res) == nc
+            && oarrss_shape_is(res, &S)
             && oarrss_nbases(res) == nu && oarrss_trc_order(res) == trc
             && (nu == 0 || memcmp(oarrss_bases(res), p_u, (size_t)nu * sizeof(bases_t)) == 0)){
             p_r = oarrss_data(res);
         } else {
-            st = oarrss_result_begin_l(res, p_u, nu, trc, nr, nc, layout, &p_r);
+            st = oarrss_result_begin_s(res, p_u, nu, trc, &S, &p_r);
         }
 
     } else if (!direct){
 
-        st = oarrss_scratch_alloc(needR, &p_tmp);
+        st  = oarrss_scratch_alloc(needR, &p_tmp);
         p_r = p_tmp;
 
     } else {
 
-        if (oarrss_is_any_view(res)){
-
-            st = oarrss_reserve(res, nu, nr, nc, trc);
-
-            if (st == OTI_OK){
-                st = oarrss_relayout(res, 0, 0, nu, p_u, trc);
-            }
-
-            if (st == OTI_OK){
-                p_r = oarrss_data(res);
-            }
-
-        } else {
-            st = oarrss_result_begin_l(res, p_u, nu, trc, nr, nc, ND_LAYOUT_F, &p_r);
-        }
+        S.layout = ND_LAYOUT_F;
+        st = oarrss_result_begin_s(res, p_u, nu, trc, &S, &p_r);
 
     }
 
@@ -1421,7 +1483,7 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
             oarrss_mul_strided_t job;
             uint64_t nba = a_bcast ? 0 : (1 + (uint64_t)sshelp_ndir_total(ka, atop));
             uint64_t nbb = 1 + (uint64_t)sshelp_ndir_total(kb, btop);
-            uint64_t nbr = 1 + (uint64_t)nimag;
+            uint64_t nbr = nblocks;
             int64_t tile = ((int64_t)sz < OARRSS_STRIDE_TILE) ? (int64_t)sz : OARRSS_STRIDE_TILE;
             coeff_t* tbuf = NULL;
             size_t tlen = 0;
@@ -1442,16 +1504,7 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
             if (direct){
                 oarrss_elem_desc(res, 1, &dr);
             } else {
-                nd_init_empty(&dr);
-                dr.data       = (char*)p_r;
-                dr.dtype      = OTI_F64;
-                dr.ndim       = 2;
-                dr.shape[0]   = (int64_t)nr;
-                dr.shape[1]   = (int64_t)nc;
-                dr.strides[0] = 1;
-                dr.strides[1] = (int64_t)nr;
-                dr.flags      = ND_WRITEABLE;
-                nd_update_flags(&dr);
+                oarrss_elem_desc_buf(p_r, &S, &dr);
             }
 
             oarrss_elem_desc(b, 0, &db);
@@ -1521,30 +1574,12 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
 
     if (!direct){
 
-        int32_t out_layout = fast ? layout : ND_LAYOUT_F;
+        coeff_t* p_dst = NULL;
 
-        if (oarrss_is_any_view(res) && !oarrss_block_layout_ok(res, out_layout)){
+        st = oarrss_result_begin_s(res, p_u, nu, trc, &S, &p_dst);
 
-            st = oarrss_reserve(res, nu, nr, nc, trc);
-
-            if (st == OTI_OK){
-                st = oarrss_relayout(res, 0, 0, nu, p_u, trc);
-            }
-
-            if (st == OTI_OK){
-                oarrss_scatter_compact_to(p_tmp, out_layout, nu, trc, nr, nc, res);
-            }
-
-        } else {
-
-            coeff_t* p_dst = NULL;
-
-            st = oarrss_result_begin_l(res, p_u, nu, trc, nr, nc, out_layout, &p_dst);
-
-            if (st == OTI_OK && needR > 0){
-                memcpy(p_dst, p_tmp, needR * sizeof(coeff_t));
-            }
-
+        if (st == OTI_OK && needR > 0){
+            memcpy(p_dst, p_tmp, needR * sizeof(coeff_t));
         }
 
         if (st != OTI_OK){
@@ -1578,14 +1613,7 @@ cleanup:
 // *******************************************************************************************************
 int oarrss_sum_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl){
 
-    int st = oarrss_dim_check(arr1, arr2);
-
     (void)dhl;
-
-    if (st != OTI_OK){
-        return st;
-    }
-
     return oarrss_axpby_driver(1.0, NULL, arr1, 1.0, arr2, res);
 
 }
@@ -1603,11 +1631,46 @@ int oarrss_sum_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res,
 
 
 // *******************************************************************************************************
+typedef struct {
+    int     kind;
+    coeff_t val;
+} oarrss_upd_job_t;
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_upd_cb(void* arg, int64_t n, char* const* ptrs, const int64_t* bstrides){
+
+    const oarrss_upd_job_t* j = (const oarrss_upd_job_t*)arg;
+    coeff_t* p = (coeff_t*)ptrs[0];
+    int64_t step = bstrides[0] / (int64_t)sizeof(coeff_t), i;
+
+    if (j->kind == 0){
+        for (i = 0; i < n; i++){
+            p[i * step] += j->val;
+        }
+    } else if (j->kind == 1){
+        for (i = 0; i < n; i++){
+            p[i * step] *= j->val;
+        }
+    } else {
+        for (i = 0; i < n; i++){
+            p[i * step] = -p[i * step];
+        }
+    }
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // Applies a scalar update (kind 0: +=val on block 0, 1: *=val all blocks, 2: negate all blocks) to res,
-// respecting strides when res is a non-compact view.
+// respecting arbitrary n-D strides when res is a non-compact view.
 static void oarrss_update_res_inplace(oarrss_t* res, int kind, coeff_t val){
 
-    uint64_t nr = oarrss_nrows(res), nc = oarrss_ncols(res), sz = oarrss_size(res);
+    uint64_t sz = oarrss_size(res);
     uint64_t nb = (kind == 0) ? 1 : (1 + (uint64_t)sshelp_ndir_total(oarrss_nbases(res),
                                                                      oarrss_trc_order(res)));
     coeff_t* rd = oarrss_data(res);
@@ -1636,24 +1699,27 @@ static void oarrss_update_res_inplace(oarrss_t* res, int kind, coeff_t val){
 
     } else {
 
+        ndarr_t dr;
+        const ndarr_t* ops[1];
+        int32_t flags[1] = {ND_ITER_OUT};
+        nd_iter_t it;
+        oarrss_upd_job_t job;
         int64_t sb = res->blocks.strides[0];
-        int64_t s1 = res->blocks.strides[1], s2 = res->blocks.strides[2];
-        uint64_t b, r, c;
+        uint64_t b;
+
+        oarrss_elem_desc(res, 1, &dr);
+        ops[0] = &dr;
+
+        if (nd_iter_init(&it, 1, ops, flags, ND_ITER_ORDER_K) != OTI_OK){
+            return;
+        }
+
+        job.kind = kind;
+        job.val  = val;
 
         for (b = 0; b < nb; b++){
-            coeff_t* pb = rd + (int64_t)b * sb;
-            for (c = 0; c < nc; c++){
-                for (r = 0; r < nr; r++){
-                    int64_t idx = (int64_t)r * s1 + (int64_t)c * s2;
-                    if (kind == 0){
-                        pb[idx] += val;
-                    } else if (kind == 1){
-                        pb[idx] *= val;
-                    } else {
-                        pb[idx] = -pb[idx];
-                    }
-                }
-            }
+            it.data[0] = (char*)(rd + (int64_t)b * sb);
+            (void)nd_iter_run(&it, 0, it.size, oarrss_upd_cb, &job);
         }
 
     }
@@ -1673,6 +1739,23 @@ int oarrss_sum_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t 
         return OTI_ERR_READONLY;
     }
 
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        st = oarrss_sum_rO_to(val, arr1, &local, dhl);
+
+        if (st == OTI_OK){
+            st = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return st;
+
+    }
+
     st = oarrss_copy_to(arr1, res);
 
     if (st == OTI_OK){
@@ -1688,14 +1771,7 @@ int oarrss_sum_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t 
 // *******************************************************************************************************
 int oarrss_sub_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl){
 
-    int st = oarrss_dim_check(arr1, arr2);
-
     (void)dhl;
-
-    if (st != OTI_OK){
-        return st;
-    }
-
     return oarrss_axpby_driver(1.0, NULL, arr1, -1.0, arr2, res);
 
 }
@@ -1719,6 +1795,23 @@ int oarrss_sub_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t 
 
     if (!oarrss_res_writeable_a(res)){
         return OTI_ERR_READONLY;
+    }
+
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        st = oarrss_sub_rO_to(val, arr1, &local, dhl);
+
+        if (st == OTI_OK){
+            st = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return st;
+
     }
 
     st = oarrss_neg_to(arr1, res, dhl);
@@ -1754,6 +1847,23 @@ int oarrss_sub_Or_to(const oarrss_t* arr1, coeff_t val, oarrss_t* res, dhelpl_t 
         return OTI_ERR_READONLY;
     }
 
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        st = oarrss_sub_Or_to(arr1, val, &local, dhl);
+
+        if (st == OTI_OK){
+            st = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return st;
+
+    }
+
     st = oarrss_copy_to(arr1, res);
 
     if (st == OTI_OK){
@@ -1768,12 +1878,6 @@ int oarrss_sub_Or_to(const oarrss_t* arr1, coeff_t val, oarrss_t* res, dhelpl_t 
 
 // *******************************************************************************************************
 int oarrss_mul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl){
-
-    int st = oarrss_dim_check(arr1, arr2);
-
-    if (st != OTI_OK){
-        return st;
-    }
 
     return oarrss_mul_driver(NULL, arr1, arr2, res, dhl);
 
@@ -1799,6 +1903,23 @@ int oarrss_mul_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t 
 
     if (!oarrss_res_writeable_a(res)){
         return OTI_ERR_READONLY;
+    }
+
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        st = oarrss_mul_rO_to(val, arr1, &local, dhl);
+
+        if (st == OTI_OK){
+            st = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return st;
+
     }
 
     st = oarrss_copy_to(arr1, res);
@@ -1858,7 +1979,30 @@ int oarrss_div_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res,
 // *******************************************************************************************************
 int oarrss_div_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
 
-    int st = oarrss_pow_to(arr1, -1.0, res, dhl);
+    int st;
+
+    if (!oarrss_res_writeable_a(res)){
+        return OTI_ERR_READONLY;
+    }
+
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        st = oarrss_div_rO_to(val, arr1, &local, dhl);
+
+        if (st == OTI_OK){
+            st = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return st;
+
+    }
+
+    st = oarrss_pow_to(arr1, -1.0, res, dhl);
 
     if (st == OTI_OK){
         st = oarrss_mul_rO_to(val, res, res, dhl);
@@ -1908,6 +2052,23 @@ int oarrss_neg_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
         return OTI_ERR_READONLY;
     }
 
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        st = oarrss_neg_to(arr1, &local, dhl);
+
+        if (st == OTI_OK){
+            st = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return st;
+
+    }
+
     st = oarrss_copy_to(arr1, res);
 
     if (st == OTI_OK){
@@ -1927,22 +2088,51 @@ int oarrss_neg_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
 // *******************************************************************************************************
 int oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
 
-    bases_t k = oarrss_nbases(arr1);
-    ord_t trc = oarrss_trc_order(arr1), act = oarrss_act_order(arr1), i;
+    bases_t k;
+    ord_t trc, act, i;
     ndir_t nimag = 0;
-    uint64_t m = oarrss_size(arr1), nr = oarrss_nrows(arr1), nc = oarrss_ncols(arr1);
-    const coeff_t* ad = oarrss_data(arr1);
+    uint64_t m;
+    oarrss_shape_t S;
+    const coeff_t* ad;
     size_t nblock, nbuf;
-    int32_t layout = oarrss_compact_layout(arr1);
-    int32_t src_layout = (layout == OARRSS_LAYOUT_NONE) ? ND_LAYOUT_F : layout;
-    int32_t out_layout = src_layout;
+    int32_t layout, src_layout;
     coeff_t *P, *Q, *R, *tmp, *p_buf = NULL, factor = 1.0;
-    oti_basis_map_t m_id = {OTI_META_BASES, k, act, NULL};
+    oti_basis_map_t m_id;
     int direct, st;
 
     if (!oarrss_res_writeable_a(res)){
         return OTI_ERR_READONLY;
     }
+
+    if (arr1 == NULL || (derivs == NULL && oarrss_size(arr1) > 0)){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        st = oarrss_feval_to(derivs, arr1, &local, dhl);
+
+        if (st == OTI_OK){
+            st = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return st;
+
+    }
+
+    k          = oarrss_nbases(arr1);
+    trc        = oarrss_trc_order(arr1);
+    act        = oarrss_act_order(arr1);
+    m          = oarrss_size(arr1);
+    S          = oarrss_shape_of(arr1);
+    ad         = oarrss_data(arr1);
+    layout     = oarrss_compact_layout(arr1);
+    src_layout = (layout == OARRSS_LAYOUT_NONE) ? ND_LAYOUT_F : layout;
 
     st = ssoti_nimag_checked(k, trc, &nimag);
 
@@ -1950,113 +2140,50 @@ int oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res, 
         return st;
     }
 
-    // Non-compact strided view: pack to F-compact once (matches dense DNOB_IN1 convention).
+    // Non-compact strided view: pack to F-compact once (preserving n-D shape S).
     if (layout == OARRSS_LAYOUT_NONE){
 
         oarrss_t packed;
 
         oarrss_init_empty(&packed);
-        st = oarrss_copy_to(arr1, &packed);
+        S.layout = ND_LAYOUT_F;
+        st       = oarrss_pack(arr1, &S, &packed);
 
         if (st == OTI_OK){
             st = oarrss_feval_to(derivs, &packed, res, dhl);
         }
 
         oarrss_free(&packed);
-
         return st;
 
     }
 
-    if (!oarrss_res_compact_ok(res, src_layout, nr, nc)){
-        out_layout = ((oarr_owns(res) || oarrss_is_any_view(res))
-                      && oarrss_nrows(res) == nr && oarrss_ncols(res) == nc
-                      && oarrss_block_layout_ok(res, ND_LAYOUT_C)) ? ND_LAYOUT_C : ND_LAYOUT_F;
-    }
-
-    direct = !oarrss_res_aliases(res, arr1) && (src_layout == out_layout)
-             && oarrss_res_compact_ok(res, src_layout, nr, nc);
+    S.layout = src_layout;
+    direct   = !oarrss_res_aliases(res, arr1) && oarrss_res_compact_ok(res, src_layout, &S);
 
     if (k == 0 || act == 0 || trc == 0 || m == 0){
 
-        uint64_t r, c, b, nblocks_r;
+        coeff_t* rd = NULL;
+        ndir_t nimag_res;
+        uint64_t e;
 
-        if (oarrss_is_any_view(res)){
+        st = oarrss_result_begin_s(res, oarrss_bases(arr1), k, trc, &S, &rd);
 
-            int64_t sb = res->blocks.strides[0];
-            int64_t s1 = res->blocks.strides[1], s2 = res->blocks.strides[2];
-            coeff_t* rd;
+        if (st != OTI_OK){
+            return st;
+        }
 
-            st = oarrss_reserve(res, k, nr, nc, trc);
+        nimag_res = sshelp_ndir_total(oarrss_nbases(res), oarrss_trc_order(res));
 
-            if (st == OTI_OK){
-                st = oarrss_relayout(res, 0, 0, k, oarrss_bases(arr1), trc);
-            }
+        for (e = 0; e < m; e++){
+            rd[e] = derivs[e];
+        }
 
-            if (st != OTI_OK){
-                return st;
-            }
-
-            rd = oarrss_data(res);
-            nblocks_r = 1 + (uint64_t)sshelp_ndir_total(oarrss_nbases(res), oarrss_trc_order(res));
-
-            for (c = 0; c < nc; c++){
-                for (r = 0; r < nr; r++){
-                    uint64_t idx = (src_layout == ND_LAYOUT_C) ? (r * nc + c) : (r + c * nr);
-                    rd[(int64_t)r * s1 + (int64_t)c * s2] = derivs[idx];
-                }
-            }
-
-            for (b = 1; b < nblocks_r; b++){
-                coeff_t* pb = rd + (int64_t)b * sb;
-                for (c = 0; c < nc; c++){
-                    for (r = 0; r < nr; r++){
-                        pb[(int64_t)r * s1 + (int64_t)c * s2] = 0.0;
-                    }
-                }
-            }
-
-        } else {
-
-            coeff_t* rd = NULL;
-            ndir_t nimag_res;
-
-            st = oarrss_result_begin_l(res, oarrss_bases(arr1), k, trc, nr, nc, out_layout, &rd);
-
-            if (st != OTI_OK){
-                return st;
-            }
-
-            nimag_res = sshelp_ndir_total(oarrss_nbases(res), oarrss_trc_order(res));
-
-            if (src_layout == out_layout){
-
-                uint64_t e;
-
-                for (e = 0; e < m; e++){
-                    rd[e] = derivs[e];
-                }
-
-            } else {
-
-                for (c = 0; c < nc; c++){
-                    for (r = 0; r < nr; r++){
-                        uint64_t si = (src_layout == ND_LAYOUT_C) ? (r * nc + c) : (r + c * nr);
-                        uint64_t di = (out_layout == ND_LAYOUT_C) ? (r * nc + c) : (r + c * nr);
-                        rd[di] = derivs[si];
-                    }
-                }
-
-            }
-
-            if (nimag_res > 0 && m > 0){
-                memset(rd + m, 0, (size_t)nimag_res * m * sizeof(coeff_t));
-            }
-
+        if (nimag_res > 0 && m > 0){
+            memset(rd + m, 0, (size_t)nimag_res * m * sizeof(coeff_t));
         }
 
         oarrss_set_act_order(res, 0);
-
         return OTI_OK;
 
     }
@@ -2066,8 +2193,6 @@ int oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res, 
         return OTI_ERR_MEMORY;
     }
 
-    // P and Q ping-pong the running power; R goes straight into `res` unless aliasing or view layout
-    // requires a call-local buffer. Everything is call-local.
     st = oarrss_scratch_alloc(nbuf, &p_buf);
 
     if (st != OTI_OK){
@@ -2076,7 +2201,7 @@ int oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res, 
 
     if (direct){
 
-        st = oarrss_result_begin_l(res, oarrss_bases(arr1), k, trc, nr, nc, out_layout, &R);
+        st = oarrss_result_begin_s(res, oarrss_bases(arr1), k, trc, &S, &R);
 
         if (st != OTI_OK){
             free(p_buf);
@@ -2093,10 +2218,8 @@ int oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res, 
     }
 
     Q = P + nblock;
-
     memcpy(P, ad, nblock * sizeof(coeff_t));
 
-    // R = f'(re_e) d, per element: every direction block is scaled by derivs[m + e].
     {
         size_t b, nblocks = nblock / m;
         uint64_t e;
@@ -2107,6 +2230,11 @@ int oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res, 
             }
         }
     }
+
+    m_id.kind   = OTI_META_BASES;
+    m_id.nbases = k;
+    m_id.top    = act;
+    m_id.map    = NULL;
 
     for (i = 2; i <= trc; i++){
 
@@ -2145,58 +2273,17 @@ int oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res, 
 
     if (!direct){
 
-        if (oarrss_is_any_view(res) && !oarrss_block_layout_ok(res, src_layout)){
+        uint64_t e;
+        coeff_t* rd = NULL;
 
-            uint64_t e;
+        st = oarrss_result_begin_s(res, oarrss_bases(arr1), k, trc, &S, &rd);
 
-            st = oarrss_reserve(res, k, nr, nc, trc);
+        if (st == OTI_OK){
 
-            if (st == OTI_OK){
-                st = oarrss_relayout(res, 0, 0, k, oarrss_bases(arr1), trc);
-            }
+            memcpy(rd + m, R + m, (nblock - m) * sizeof(coeff_t));
 
-            if (st == OTI_OK){
-
-                for (e = 0; e < m; e++){
-                    R[e] = derivs[e];
-                }
-
-                oarrss_scatter_compact_to(R, src_layout, k, trc, nr, nc, res);
-
-            }
-
-        } else if (src_layout != out_layout){
-
-            uint64_t e;
-            coeff_t* rd = NULL;
-
-            st = oarrss_result_begin_l(res, oarrss_bases(arr1), k, trc, nr, nc, out_layout, &rd);
-
-            if (st == OTI_OK){
-
-                for (e = 0; e < m; e++){
-                    R[e] = derivs[e];
-                }
-
-                oarrss_scatter_compact_to(R, src_layout, k, trc, nr, nc, res);
-
-            }
-
-        } else {
-
-            uint64_t e;
-            coeff_t* rd = NULL;
-
-            st = oarrss_result_begin_l(res, oarrss_bases(arr1), k, trc, nr, nc, out_layout, &rd);
-
-            if (st == OTI_OK){
-
-                memcpy(rd + m, R + m, (nblock - m) * sizeof(coeff_t));
-
-                for (e = 0; e < m; e++){
-                    rd[e] = derivs[e];
-                }
-
+            for (e = 0; e < m; e++){
+                rd[e] = derivs[e];
             }
 
         }
@@ -2575,6 +2662,542 @@ int oarrss_erf_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
 
 
 // -------------------------------------------------------------------------------------------------------
+// ---------------------------------     BATCHED DRIVER (7c)     -----------------------------------------
+// -------------------------------------------------------------------------------------------------------
+// Stacked matmul / solve / inv / det run the 2-D function matrix by matrix in chunks of whole
+// matrices through oti_parallel_for_blas() (BLAS kept serial inside workers), so results are
+// bit-identical across thread counts and the first failing matrix in C order decides the status.
+
+/// Most chunks of one batched call.
+#define OARRSS_BATCH_MAX_CHUNKS 64
+
+typedef int (*oarrss_core_fn)(const oarrss_t* const* x, oarrss_t* res, ssotinum_t* num,
+                              const void* arg, dhelpl_t dhl);
+
+typedef struct {
+    int32_t ncore;
+    int64_t shape[2];
+    int64_t strides[2];
+    int64_t bst[OARRSS_MAX_SDIM];
+} oarrss_part_t;
+
+typedef struct {
+    oarrss_core_fn fn;
+    const void* arg;
+    dhelpl_t dhl;
+    const oarrss_t* x[2];
+    oarrss_part_t xp[2];
+    int32_t nin;
+    int32_t bdim;
+    int64_t bshape[OARRSS_MAX_SDIM];
+    int64_t nbatch;
+    int64_t group;
+    oarrss_t* res;
+    oarrss_part_t rp;
+    int32_t rmap[2];
+    int number;
+    int atomic;
+    ord_t* act;
+} oarrss_batch_t;
+
+
+// *******************************************************************************************************
+static void oarrss_part(const oarrss_t* x, int32_t ncore, int promote, int32_t bdim,
+                        const int64_t* bshape, oarrss_part_t* part){
+
+    int32_t nd = oarrss_ndim(x), xb = nd - ncore, d, e;
+
+    part->ncore = (promote != 0) ? 2 : ncore;
+
+    if (promote < 0){
+
+        part->shape[0]   = 1;
+        part->strides[0] = 0;
+        part->shape[1]   = oarrss_shape(x, nd - 1);
+        part->strides[1] = x->blocks.strides[nd];
+
+    } else if (promote > 0){
+
+        part->shape[0]   = oarrss_shape(x, nd - 1);
+        part->strides[0] = x->blocks.strides[nd];
+        part->shape[1]   = 1;
+        part->strides[1] = 0;
+
+    } else {
+
+        for (d = 0; d < ncore; d++){
+            part->shape[d]   = oarrss_shape(x, xb + d);
+            part->strides[d] = x->blocks.strides[1 + xb + d];
+        }
+
+    }
+
+    for (d = 0; d < bdim; d++){
+
+        e = d - (bdim - xb);
+
+        if (e < 0 || (oarrss_shape(x, e) == 1 && bshape[d] != 1)){
+            part->bst[d] = 0;
+        } else {
+            part->bst[d] = x->blocks.strides[1 + e];
+        }
+
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_batch_bcast(const oarrss_t* x, int32_t nb, int32_t* bdim, int64_t* bshape){
+
+    int32_t d, e, n = (nb > *bdim) ? nb : *bdim;
+    int64_t tmp[OARRSS_MAX_SDIM];
+
+    for (d = 0; d < n; d++){
+
+        int64_t a = (d - (n - *bdim) >= 0) ? bshape[d - (n - *bdim)] : 1;
+        int64_t b;
+
+        e = d - (n - nb);
+        b = (e >= 0) ? oarrss_shape(x, e) : 1;
+
+        if (a != b && a != 1 && b != 1){
+            return OTI_ERR_SIZE;
+        }
+
+        tmp[d] = (a == 1) ? b : a;
+
+    }
+
+    for (d = 0; d < n; d++){
+        bshape[d] = tmp[d];
+    }
+
+    *bdim = n;
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void oarrss_core_view(const oarrss_t* x, const oarrss_part_t* part, int64_t off, int wr,
+                             oarrss_t* v){
+
+    int32_t d;
+
+    v->blocks.data       = (x->blocks.data == NULL) ? NULL : (void*)((coeff_t*)x->blocks.data + off);
+    v->blocks.ndim       = 1 + part->ncore;
+    v->blocks.dtype      = OTI_F64;
+    v->blocks.reserved   = 0;
+    v->blocks.buf        = x->blocks.buf;
+    v->blocks.flags      = wr ? ND_WRITEABLE : 0;
+    v->blocks.shape[0]   = x->blocks.shape[0];
+    v->blocks.strides[0] = x->blocks.strides[0];
+
+    for (d = 0; d < part->ncore; d++){
+        v->blocks.shape[1 + d]   = part->shape[d];
+        v->blocks.strides[1 + d] = part->strides[d];
+    }
+
+    nd_update_flags(&v->blocks);
+    v->meta  = x->meta;
+    v->cap   = 0;
+    v->flags = 0;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_canon_core(const oarrss_t* v){
+
+    int32_t d;
+    int64_t st = 1;
+
+    for (d = 1; d < v->blocks.ndim; d++){
+
+        if (v->blocks.shape[d] == 0){
+            return 1;
+        }
+
+        if (v->blocks.shape[d] > 1 && v->blocks.strides[d] != st){
+            return 0;
+        }
+
+        st *= v->blocks.shape[d];
+
+    }
+
+    return v->blocks.shape[0] <= 1 || v->blocks.strides[0] == st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_gather_core(const oarrss_t* v, oarrss_t* g){
+
+    oarrss_shape_t S = oarrss_shape_f(v);
+    ord_t trc = oarrss_trc_order(v), act = oarrss_act_order(v);
+    int st = oarrss_result_shape_s(g, oarrss_bases(v), oarrss_nbases(v), &S, trc, NULL);
+
+    if (st != OTI_OK){
+        return st;
+    }
+
+    oarrss_set_act_order(g, (act < trc) ? act : trc);
+
+    if (oarrss_size(g) == 0){
+        return OTI_OK;
+    }
+
+    return nd_assign(NULL, &v->blocks, &g->blocks);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void oarrss_put_num(oarrss_t* res, int64_t roff, const ssotinum_t* num){
+
+    uint64_t nb = (uint64_t)res->blocks.shape[0], b;
+    int64_t sb = res->blocks.strides[0];
+    coeff_t* d = oarrss_data(res) + roff;
+
+    if (d == NULL || nb == 0){
+        return;
+    }
+
+    d[0] = num->re;
+
+    for (b = 1; b < nb; b++){
+        d[(int64_t)b * sb] = num->p_im[b - 1];
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_batch_chunk(void* arg, int64_t chunk, int32_t worker){
+
+    const oarrss_batch_t* B = (const oarrss_batch_t*)arg;
+    int64_t t, r, t0 = chunk * B->group, t1 = t0 + B->group, idx[OARRSS_MAX_SDIM], off, roff;
+    oarrss_t v[2], g[2], out, dst;
+    const oarrss_t* in[2];
+    ssotinum_t num = ssoti_init();
+    ord_t act = 0, a;
+    int32_t i, d;
+    int status = OTI_OK;
+
+    (void)worker;
+
+    if (t1 > B->nbatch){
+        t1 = B->nbatch;
+    }
+
+    oarrss_init_empty(&g[0]);
+    oarrss_init_empty(&g[1]);
+    oarrss_init_empty(&out);
+
+    for (t = t0; t < t1 && status == OTI_OK; t++){
+
+        for (r = t, d = B->bdim - 1; d >= 0; d--){
+            idx[d] = r % B->bshape[d];
+            r     /= B->bshape[d];
+        }
+
+        for (i = 0; i < B->nin && status == OTI_OK; i++){
+
+            for (off = 0, d = 0; d < B->bdim; d++){
+                off += idx[d] * B->xp[i].bst[d];
+            }
+
+            oarrss_core_view(B->x[i], &B->xp[i], off, 0, &v[i]);
+
+            if (oarrss_canon_core(&v[i])){
+                in[i] = &v[i];
+            } else {
+                status = oarrss_gather_core(&v[i], &g[i]);
+                in[i]  = &g[i];
+            }
+
+        }
+
+        if (status == OTI_OK){
+            status = B->fn(in, &out, &num, B->arg, B->dhl);
+        }
+
+        if (status != OTI_OK){
+            break;
+        }
+
+        for (roff = 0, d = 0; d < B->bdim; d++){
+            roff += idx[d] * B->rp.bst[d];
+        }
+
+        if (B->number){
+
+            if (num.nbases != oarrss_nbases(B->res) || num.trc_order != oarrss_trc_order(B->res)){
+                status = OTI_ERR_ARGUMENT;
+                break;
+            }
+
+            oarrss_put_num(B->res, roff, &num);
+            a = (num.act_order < num.trc_order) ? num.act_order : num.trc_order;
+
+        } else {
+
+            if (oarrss_nbases(&out) != oarrss_nbases(B->res)
+                || oarrss_trc_order(&out) != oarrss_trc_order(B->res)){
+                status = OTI_ERR_ARGUMENT;
+                break;
+            }
+
+            oarrss_core_view(B->res, &B->rp, roff, 1, &dst);
+
+            if (oarrss_size(&out) > 0){
+                status = nd_assign(NULL, &out.blocks, &dst.blocks);
+            }
+
+            a = oarrss_act_order(&out);
+
+        }
+
+        act = (a > act) ? a : act;
+
+    }
+
+    B->act[chunk] = act;
+
+    oarrss_free(&g[0]);
+    oarrss_free(&g[1]);
+    oarrss_free(&out);
+    ssoti_free(&num);
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_batch_run(oarrss_batch_t* B, int32_t rdim, const int64_t* rshape,
+                            const bases_t* p_u, bases_t nu, ord_t trc, double ns_item,
+                            oarrss_t* res){
+
+    oarrss_shape_t S;
+    oarrss_t local;
+    oarrss_t* R = res;
+    ord_t act_stack[OARRSS_BATCH_MAX_CHUNKS], act = 0;
+    int64_t nch, c;
+    int32_t d, i;
+    int status, alias = 0, stage;
+
+    if (!oarrss_res_writeable_a(res)){
+        return OTI_ERR_READONLY;
+    }
+
+    S.sdim   = rdim;
+    S.layout = ND_LAYOUT_F;
+
+    for (d = 0; d < rdim; d++){
+        S.ext[d] = (uint64_t)rshape[d];
+    }
+
+    for (i = 0; i < B->nin; i++){
+        alias = alias || oarrss_res_aliases(res, B->x[i])
+                || (res->blocks.buf != NULL && res->blocks.buf == B->x[i]->blocks.buf);
+    }
+
+    stage = !oarrss_res_direct(res) || alias || (B->atomic && oarr_owns(res));
+
+    if (stage){
+        oarrss_init_empty(&local);
+        R = &local;
+    }
+
+    status = oarrss_result_shape_s(R, p_u, nu, &S, trc, NULL);
+
+    if (status != OTI_OK){
+        if (stage){
+            oarrss_free(&local);
+        }
+        return status;
+    }
+
+    B->res = R;
+
+    for (d = 0; d < B->bdim; d++){
+        B->rp.bst[d] = (B->bshape[d] == 1) ? 0 : R->blocks.strides[1 + d];
+    }
+
+    for (d = 0; d < B->rp.ncore; d++){
+        B->rp.strides[d] = (B->rmap[d] < 0) ? 0 : R->blocks.strides[1 + B->rmap[d]];
+    }
+
+    nch      = (B->nbatch + OARRSS_BATCH_MAX_CHUNKS - 1) / OARRSS_BATCH_MAX_CHUNKS;
+    B->group = (nch > 0) ? nch : 1;
+    nch      = (B->nbatch + B->group - 1) / B->group;
+    B->act   = act_stack;
+
+    if (nch >= 2 && !oti_exec_in_parallel()
+        && oti_exec_plan(NULL, B->nbatch, B->group, ns_item) >= 2){
+
+        oti_ctx run = *oti_ctx_default();
+
+        run.exec.nthreads = oti_exec_plan(NULL, B->nbatch, B->group, ns_item);
+        status = oti_parallel_for_blas(&run, nch, oarrss_batch_chunk, B);
+
+    } else if (nch > 0){
+
+        status = oti_serial_for(nch, oarrss_batch_chunk, B);
+
+    }
+
+    if (status == OTI_OK){
+
+        for (c = 0; c < nch; c++){
+            act = (B->act[c] > act) ? B->act[c] : act;
+        }
+
+        oarrss_set_act_order(R, (act < trc) ? act : trc);
+
+        if (stage){
+            status = oarrss_store(&local, res);
+        }
+
+    } else if (stage){
+
+        oarrss_free(&local);
+
+    }
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static double oarrss_batch_ns(uint64_t n, bases_t k, ord_t trc){
+
+    double nb = (double)(1 + (uint64_t)sshelp_ndir_total(k, trc));
+
+    return 500.0 + OARRSS_NS_PAIR * (double)n * (double)n * (double)(n + 1) * nb;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_core_matmul(const oarrss_t* const* x, oarrss_t* res, ssotinum_t* num,
+                              const void* arg, dhelpl_t dhl){
+
+    (void)num;
+    (void)arg;
+
+    return oarrss_matmul_OO_to(x[0], x[1], res, dhl);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_matmul_nd(const oarrss_t* a, const oarrss_t* b, oarrss_t* res, dhelpl_t dhl){
+
+    oarrss_batch_t B;
+    int32_t na = oarrss_ndim(a), nb = oarrss_ndim(b), rdim = 0, d;
+    int64_t rshape[OARRSS_MAX_SDIM + 1], m, ka, kb, n, big;
+    bases_t k1 = oarrss_nbases(a), k2 = oarrss_nbases(b), nu;
+    bases_t u_stack[128], *p_u = u_stack;
+    ord_t trc = (oarrss_trc_order(a) > oarrss_trc_order(b)) ? oarrss_trc_order(a)
+                                                            : oarrss_trc_order(b);
+    int status;
+
+    if (na < 1 || nb < 1){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    m  = (na == 1) ? 1 : oarrss_shape(a, na - 2);
+    ka = oarrss_shape(a, na - 1);
+    kb = (nb == 1) ? oarrss_shape(b, 0) : oarrss_shape(b, nb - 2);
+    n  = (nb == 1) ? 1 : oarrss_shape(b, nb - 1);
+
+    if (ka != kb){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    B.bdim = 0;
+
+    if (oarrss_batch_bcast(a, (na == 1) ? 0 : na - 2, &B.bdim, B.bshape) != OTI_OK
+        || oarrss_batch_bcast(b, (nb == 1) ? 0 : nb - 2, &B.bdim, B.bshape) != OTI_OK){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    for (B.nbatch = 1, d = 0; d < B.bdim; d++){
+        rshape[rdim++] = B.bshape[d];
+        B.nbatch      *= B.bshape[d];
+    }
+
+    if (na > 1){
+        rshape[rdim++] = m;
+    }
+
+    if (nb > 1){
+        rshape[rdim++] = n;
+    }
+
+    if (rdim > OARRSS_MAX_SDIM){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    if ((size_t)k1 + (size_t)k2 > 128){
+        p_u = (bases_t*)malloc(((size_t)k1 + (size_t)k2) * sizeof(bases_t));
+        if (p_u == NULL){
+            return OTI_LINALG_ERR_MEMORY;
+        }
+    }
+
+    nu = sshelp_union_bases(oarrss_bases(a), k1, oarrss_bases(b), k2, p_u, NULL, NULL);
+
+    B.fn     = oarrss_core_matmul;
+    B.arg    = NULL;
+    B.dhl    = dhl;
+    B.nin    = 2;
+    B.x[0]   = a;
+    B.x[1]   = b;
+    B.number = 0;
+    B.atomic = 0;
+
+    oarrss_part(a, (na == 1) ? 1 : 2, (na == 1) ? -1 : 0, B.bdim, B.bshape, &B.xp[0]);
+    oarrss_part(b, (nb == 1) ? 1 : 2, (nb == 1) ? 1 : 0, B.bdim, B.bshape, &B.xp[1]);
+
+    B.rp.ncore    = 2;
+    B.rp.shape[0] = m;
+    B.rp.shape[1] = n;
+    B.rmap[0]     = (na > 1) ? B.bdim : -1;
+    B.rmap[1]     = (nb > 1) ? B.bdim + ((na > 1) ? 1 : 0) : -1;
+
+    big    = (m > n) ? m : n;
+    big    = (ka > big) ? ka : big;
+    status = oarrss_batch_run(&B, rdim, rshape, p_u, nu, trc,
+                              oarrss_batch_ns((uint64_t)big, nu, trc), res);
+
+    if (p_u != u_stack){
+        free(p_u);
+    }
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     MATRIX PRODUCTS     ---------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
@@ -2592,19 +3215,48 @@ int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* re
     oti_basis_map_t ma = {OTI_META_BASES, 0, 0, NULL};
     oti_basis_map_t mb = {OTI_META_BASES, 0, 0, NULL};
     coeff_t *R = NULL, *work, *p_buf = NULL;
-    uint64_t nrows = oarrss_nrows(arr1), ninner = oarrss_ncols(arr1), ncols = oarrss_ncols(arr2);
+    uint64_t nrows, ninner, ncols;
     int32_t sh_layout, src_layout = ND_LAYOUT_F, out_layout = ND_LAYOUT_F;
     int status = OTI_OK, direct, use_c_cc = 0;
-
-    oarrss_init_empty(&a_pack);
-    oarrss_init_empty(&b_pack);
 
     if (!oarrss_res_writeable_a(res)){
         return OTI_ERR_READONLY;
     }
 
+    if (arr1 == NULL || arr2 == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (oarrss_ndim(arr1) != 2 || oarrss_ndim(arr2) != 2){
+        return oarrss_matmul_nd(arr1, arr2, res, dhl);
+    }
+
+    nrows  = oarrss_nrows(arr1);
+    ninner = oarrss_ncols(arr1);
+    ncols  = oarrss_ncols(arr2);
+
+    oarrss_init_empty(&a_pack);
+    oarrss_init_empty(&b_pack);
+
     if (ninner != oarrss_nrows(arr2)){
         return OTI_LINALG_ERR_SIZE;
+    }
+
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        status = oarrss_matmul_OO_to(arr1, arr2, &local, dhl);
+
+        if (status == OTI_OK){
+            status = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return status;
+
     }
 
     sh_layout = oarrss_shared_layout(arr1, arr2);
@@ -2618,7 +3270,8 @@ int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* re
     } else if (sh_layout != ND_LAYOUT_F){
 
         if (!oarrss_block_layout_ok(arr1, ND_LAYOUT_F)){
-            status = oarrss_copy_to(arr1, &a_pack);
+            oarrss_shape_t S1 = oarrss_shape_f(arr1);
+            status = oarrss_pack(arr1, &S1, &a_pack);
             if (status != OTI_OK){
                 goto cleanup;
             }
@@ -2626,7 +3279,8 @@ int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* re
         }
 
         if (!oarrss_block_layout_ok(arr2, ND_LAYOUT_F)){
-            status = oarrss_copy_to(arr2, &b_pack);
+            oarrss_shape_t S2 = oarrss_shape_f(arr2);
+            status = oarrss_pack(arr2, &S2, &b_pack);
             if (status != OTI_OK){
                 goto cleanup;
             }
@@ -2729,16 +3383,22 @@ int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* re
         goto cleanup;
     }
 
-    if ((oarr_owns(res) || oarrss_is_any_view(res))
-        && oarrss_nrows(res) == nrows && oarrss_ncols(res) == ncols
-        && oarrss_block_layout_ok(res, ND_LAYOUT_C)
-        && !oarrss_block_layout_ok(res, ND_LAYOUT_F)){
+    if (!oarr_owns(res) && !oarrss_is_any_view(res)){
+        out_layout = src_layout;
+    } else if ((oarr_owns(res) || oarrss_is_any_view(res))
+               && oarrss_nrows(res) == nrows && oarrss_ncols(res) == ncols
+               && oarrss_block_layout_ok(res, ND_LAYOUT_C)
+               && !oarrss_block_layout_ok(res, ND_LAYOUT_F)){
         out_layout = ND_LAYOUT_C;
     }
 
-    direct = !oarrss_res_aliases(res, a_use) && !oarrss_res_aliases(res, b_use)
-             && (src_layout == out_layout)
-             && oarrss_res_compact_ok(res, src_layout, nrows, ncols);
+    {
+        oarrss_shape_t Sm = oarrss_shape2(nrows, ncols, src_layout);
+
+        direct = !oarrss_res_aliases(res, a_use) && !oarrss_res_aliases(res, b_use)
+                 && (src_layout == out_layout)
+                 && oarrss_res_compact_ok(res, src_layout, &Sm);
+    }
 
     if (!direct && needR > SIZE_MAX - needWork){
         status = OTI_LINALG_ERR_MEMORY;
@@ -2791,33 +3451,23 @@ int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* re
 
     if (!direct){
 
-        if (oarrss_is_any_view(res) && !oarrss_block_layout_ok(res, src_layout)){
+        oarrss_shape_t Sr = oarrss_shape2(nrows, ncols, out_layout);
 
-            status = oarrss_reserve(res, nu, nrows, ncols, trc);
-
-            if (status == OTI_OK){
-                status = oarrss_relayout(res, 0, 0, nu, p_u, trc);
-            }
-
-            if (status == OTI_OK){
-                oarrss_scatter_compact_to(p_buf, src_layout, nu, trc, nrows, ncols, res);
-            }
-
-        } else if (src_layout != out_layout){
+        if (src_layout != out_layout){
 
             coeff_t* p_dst = NULL;
 
-            status = oarrss_result_begin_l(res, p_u, nu, trc, nrows, ncols, out_layout, &p_dst);
+            status = oarrss_result_begin_s(res, p_u, nu, trc, &Sr, &p_dst);
 
             if (status == OTI_OK){
-                oarrss_scatter_compact_to(p_buf, src_layout, nu, trc, nrows, ncols, res);
+                oarrss_scatter_compact_to(p_buf, src_layout, nu, trc, &Sr, res);
             }
 
         } else {
 
             coeff_t* p_dst = NULL;
 
-            status = oarrss_result_begin_l(res, p_u, nu, trc, nrows, ncols, out_layout, &p_dst);
+            status = oarrss_result_begin_s(res, p_u, nu, trc, &Sr, &p_dst);
 
             if (status == OTI_OK && needR > 0){
                 memcpy(p_dst, p_buf, needR * sizeof(coeff_t));
@@ -2850,18 +3500,15 @@ cleanup:
 // *******************************************************************************************************
 int oarrss_transpose_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
 
-    bases_t k = oarrss_nbases(arr1);
-    ord_t trc = oarrss_trc_order(arr1), act = oarrss_act_order(arr1);
-    ndir_t nimag = sshelp_ndir_total(k, trc);
-    size_t nblocks = 1 + nimag, ncoef = 0;
-    uint64_t nrows = oarrss_nrows(arr1), ncols = oarrss_ncols(arr1), size = oarrss_size(arr1);
-    const coeff_t* ad = oarrss_data(arr1);
-    int64_t sb = arr1->blocks.strides[0];
-    int64_t s1 = arr1->blocks.strides[1], s2 = arr1->blocks.strides[2];
+    bases_t k;
+    ord_t trc, act;
+    ndir_t nimag;
+    size_t nblocks, ncoef = 0, b;
+    uint64_t nrows, ncols, size, r, c;
+    const coeff_t* ad;
+    int64_t sb, s1, s2;
     int direct, st = OTI_OK;
     coeff_t *T = NULL, *p_buf = NULL;
-    size_t b;
-    uint64_t r, c;
 
     (void)dhl;
 
@@ -2869,12 +3516,67 @@ int oarrss_transpose_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
         return OTI_ERR_READONLY;
     }
 
+    if (arr1 == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (!oarrss_res_direct(res)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        st = oarrss_transpose_to(arr1, &local, dhl);
+
+        if (st == OTI_OK){
+            st = oarrss_store(&local, res);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return st;
+
+    }
+
+    // Arbitrary rank (0, 1, 3..31): reverse all element axes via a retained view and copy.
+    if (oarrss_ndim(arr1) != 2){
+
+        oarrss_t tv;
+
+        oarrss_init_empty(&tv);
+        st = oarrss_view_transpose(arr1, 0, NULL, &tv);
+
+        if (st == OTI_OK){
+            st = oarrss_copy_to(&tv, res);
+        }
+
+        oarrss_free(&tv);
+        return st;
+
+    }
+
+    k       = oarrss_nbases(arr1);
+    trc     = oarrss_trc_order(arr1);
+    act     = oarrss_act_order(arr1);
+    nimag   = sshelp_ndir_total(k, trc);
+    nblocks = 1 + nimag;
+    nrows   = oarrss_nrows(arr1);
+    ncols   = oarrss_ncols(arr1);
+    size    = oarrss_size(arr1);
+    ad      = oarrss_data(arr1);
+    sb      = arr1->blocks.strides[0];
+    s1      = arr1->blocks.strides[1];
+    s2      = arr1->blocks.strides[2];
+
     if (!oarrss_checked_mul3(nblocks, (size_t)size, 1, &ncoef)){
         return OTI_ERR_MEMORY;
     }
 
-    direct = !oarrss_res_aliases(res, arr1)
-             && oarrss_res_compact_ok(res, ND_LAYOUT_F, ncols, nrows);
+    {
+        oarrss_shape_t St = oarrss_shape2(ncols, nrows, ND_LAYOUT_F);
+
+        direct = !oarrss_res_aliases(res, arr1)
+                 && oarrss_res_compact_ok(res, ND_LAYOUT_F, &St);
+    }
 
     if (direct){
 
@@ -2913,26 +3615,10 @@ int oarrss_transpose_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
 
     if (!direct){
 
-        if (oarrss_is_any_view(res) && !oarrss_block_layout_ok(res, ND_LAYOUT_F)){
+        st = oarrss_result_begin(res, oarrss_bases(arr1), k, trc, ncols, nrows, &T);
 
-            st = oarrss_reserve(res, k, ncols, nrows, trc);
-
-            if (st == OTI_OK){
-                st = oarrss_relayout(res, 0, 0, k, oarrss_bases(arr1), trc);
-            }
-
-            if (st == OTI_OK){
-                oarrss_scatter_compact_to(p_buf, ND_LAYOUT_F, k, trc, ncols, nrows, res);
-            }
-
-        } else {
-
-            st = oarrss_result_begin(res, oarrss_bases(arr1), k, trc, ncols, nrows, &T);
-
-            if (st == OTI_OK && ncoef > 0){
-                memcpy(T, p_buf, ncoef * sizeof(coeff_t));
-            }
-
+        if (st == OTI_OK && ncoef > 0){
+            memcpy(T, p_buf, ncoef * sizeof(coeff_t));
         }
 
         free(p_buf);

@@ -817,18 +817,75 @@ static void oarrss_util_block_to_rowmajor(const coeff_t* blk, uint64_t nrows, ui
 
 
 // *******************************************************************************************************
-void oarrss_get_all_ims_to(const oarrss_t* arr, bases_t nbasis, ord_t order, int derivs,
-                           coeff_t* out){
+int oarrss_get_all_ims_to(const oarrss_t* arr, bases_t nbasis, ord_t order, int derivs,
+                          coeff_t* out){
 
-    bases_t k = oarrss_nbases(arr), u[256], g[256];
-    const bases_t* ab = oarrss_bases(arr);
-    uint64_t m = oarrss_size(arr), nr = oarrss_nrows(arr), nc = oarrss_ncols(arr);
-    ord_t trc = oarrss_trc_order(arr), act = oarrss_act_order(arr);
-    ord_t top = (act < trc) ? act : trc, p, i;
-    const coeff_t* ad = oarrss_data(arr);
-    ndir_t ntot = sshelp_ndir_total(nbasis, order);
+    bases_t k, u[256], g[256];
+    const bases_t* ab;
+    uint64_t m, nr, nc;
+    ord_t trc, act, top, p, i;
+    const coeff_t* ad;
+    ndir_t ntot = 0;
+    int st;
 
-    memset(out, 0, (size_t)(1 + ntot) * m * sizeof(coeff_t));
+    if (arr == NULL || out == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (order > _MAXORDER_OTI){
+        return OTI_ERR_INDEX;
+    }
+
+    // Ranks above 2, C-order 2-D, or strided views: pack into C order and relabel as a 1-D vector
+    // so oarrss_util_block_to_rowmajor() writes C-ordered (ndir, *shape) directly.
+    if (oarrss_ndim(arr) > 2 || !oarrss_canon(arr)){
+
+        oarrss_t t;
+        oarrss_shape_t S = oarrss_shape_of(arr), V;
+
+        oarrss_init_empty(&t);
+        S.layout = ND_LAYOUT_C;
+        V.sdim   = 1;
+        V.layout = ND_LAYOUT_F;
+        V.ext[0] = oarrss_size(arr);
+        st       = oarrss_pack(arr, &S, &t);
+
+        if (st == OTI_OK){
+            oarrss_set_layout_s(&t, (uint64_t)t.blocks.shape[0], &V);
+            st = oarrss_get_all_ims_to(&t, nbasis, order, derivs, out);
+        }
+
+        oarrss_free(&t);
+        return st;
+
+    }
+
+    st = ssoti_nimag_checked(nbasis, order, &ntot);
+
+    if (st != OTI_OK){
+        return st;
+    }
+
+    k   = oarrss_nbases(arr);
+    ab  = oarrss_bases(arr);
+    m   = oarrss_size(arr);
+    nr  = oarrss_nrows(arr);
+    nc  = oarrss_ncols(arr);
+    trc = oarrss_trc_order(arr);
+    act = oarrss_act_order(arr);
+    top = (act < trc) ? act : trc;
+    ad  = oarrss_data(arr);
+
+    if (m != 0 && (1 + (uint64_t)ntot) > SIZE_MAX / sizeof(coeff_t) / m){
+        return OTI_ERR_MEMORY;
+    }
+
+    memset(out, 0, (size_t)((1 + (uint64_t)ntot) * m) * sizeof(coeff_t));
+
+    if (m == 0){
+        return OTI_OK;
+    }
+
     oarrss_util_block_to_rowmajor(ad, nr, nc, 1.0, out, nc);
 
     if (order < top){
@@ -866,6 +923,8 @@ void oarrss_get_all_ims_to(const oarrss_t* arr, bases_t nbasis, ord_t order, int
 
     }
 
+    return OTI_OK;
+
 }
 // -------------------------------------------------------------------------------------------------------
 
@@ -873,16 +932,41 @@ void oarrss_get_all_ims_to(const oarrss_t* arr, bases_t nbasis, ord_t order, int
 // *******************************************************************************************************
 bases_t oarrss_order_max_base(ord_t p, const oarrss_t* arr){
 
-    bases_t k = oarrss_nbases(arr), u[256];
-    const bases_t* ab = oarrss_bases(arr);
-    uint64_t m = oarrss_size(arr);
-    const coeff_t* ad = oarrss_data(arr);
+    bases_t k, u[256];
+    const bases_t* ab;
+    uint64_t m;
+    const coeff_t* ad;
     ndir_t Np, j;
 
-    if (p == 0 || p > oarrss_act_order(arr) || p > oarrss_trc_order(arr) || k == 0){
+    if (arr == NULL){
         return 0;
     }
 
+    if (p == 0 || p > oarrss_act_order(arr) || p > oarrss_trc_order(arr) || oarrss_nbases(arr) == 0){
+        return 0;
+    }
+
+    if (oarrss_compact_layout(arr) == OARRSS_LAYOUT_NONE){
+
+        oarrss_t t;
+        oarrss_shape_t S = oarrss_shape_f(arr);
+        bases_t b = 0;
+
+        oarrss_init_empty(&t);
+
+        if (oarrss_pack(arr, &S, &t) == OTI_OK){
+            b = oarrss_order_max_base(p, &t);
+        }
+
+        oarrss_free(&t);
+        return b;
+
+    }
+
+    k  = oarrss_nbases(arr);
+    ab = oarrss_bases(arr);
+    m  = oarrss_size(arr);
+    ad = oarrss_data(arr);
     Np = sshelp_ndir_order(k, p);
 
     // Colex order: the last nonzero direction has the largest last (= largest) base.
@@ -904,30 +988,68 @@ bases_t oarrss_order_max_base(ord_t p, const oarrss_t* arr){
 
 
 // *******************************************************************************************************
-void oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, coeff_t* out){
+int oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, coeff_t* out){
 
-    bases_t k = oarrss_nbases(arr), u[256], g[256];
-    const bases_t* ab = oarrss_bases(arr);
-    uint64_t m = oarrss_size(arr), nr = oarrss_nrows(arr), nc = oarrss_ncols(arr), ldo = nc * width;
-    const coeff_t* ad = oarrss_data(arr);
+    bases_t k, u[256], g[256];
+    const bases_t* ab;
+    uint64_t m, nr, nc, ldo;
+    const coeff_t* ad;
     ord_t i;
     ndir_t Np, j;
 
+    if (arr == NULL || out == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (oarrss_ndim(arr) > 2){
+        return OTI_ERR_SHAPE;
+    }
+
+    if (!oarrss_canon(arr)){
+
+        oarrss_t t;
+        oarrss_shape_t S = oarrss_shape_f(arr);
+        int st;
+
+        oarrss_init_empty(&t);
+        st = oarrss_pack(arr, &S, &t);
+
+        if (st == OTI_OK){
+            st = oarrss_get_order_im_array_to(p, &t, width, out);
+        }
+
+        oarrss_free(&t);
+        return st;
+
+    }
+
+    k   = oarrss_nbases(arr);
+    ab  = oarrss_bases(arr);
+    m   = oarrss_size(arr);
+    nr  = oarrss_nrows(arr);
+    nc  = oarrss_ncols(arr);
+    ldo = nc * width;
+    ad  = oarrss_data(arr);
+
+    if (width != 0 && (ldo / width != nc || m > SIZE_MAX / sizeof(coeff_t) / width)){
+        return OTI_ERR_MEMORY;
+    }
+
     memset(out, 0, (size_t)m * width * sizeof(coeff_t));
 
-    if (width == 0){
-        return;
+    if (width == 0 || m == 0){
+        return OTI_OK;
     }
 
     if (p == 0){
 
         oarrss_util_block_to_rowmajor(ad, nr, nc, 1.0, out, ldo);
-        return;
+        return OTI_OK;
 
     }
 
     if (p > oarrss_act_order(arr) || p > oarrss_trc_order(arr) || k == 0){
-        return;
+        return OTI_OK;
     }
 
     Np = sshelp_ndir_order(k, p);
@@ -955,6 +1077,8 @@ void oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, co
 
     }
 
+    return OTI_OK;
+
 }
 // -------------------------------------------------------------------------------------------------------
 
@@ -962,12 +1086,21 @@ void oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, co
 // *******************************************************************************************************
 int oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_t* arr){
 
-    uint64_t nr = oarrss_nrows(arr), nc = oarrss_ncols(arr), ldi = nc * width, r, c;
+    uint64_t nr, nc, ldi, r, c;
+    int64_t sb, s1, s2;
     uint8_t *nz = NULL, *mark = NULL;
     bases_t *newb = NULL, nnew;
     ndir_t gidx;
     uint32_t b;
     int any = 0, st = OTI_OK;
+
+    if (arr == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (oarrss_ndim(arr) > 2){
+        return OTI_ERR_SHAPE;
+    }
 
     if (!oarrss_res_writeable(arr)){
         return OTI_ERR_READONLY;
@@ -977,6 +1110,16 @@ int oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_t
         return OTI_OK;
     }
 
+    if (in == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    nr  = oarrss_nrows(arr);
+    nc  = oarrss_ncols(arr);
+    ldi = nc * width;
+    s1  = (oarrss_ndim(arr) >= 1) ? arr->blocks.strides[1] : 0;
+    s2  = (oarrss_ndim(arr) >= 2) ? arr->blocks.strides[2] : 0;
+
     if (p == 0){
 
         coeff_t* ad = oarrss_data(arr);
@@ -984,7 +1127,7 @@ int oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_t
         for (r = 0; r < nr; r++){
 
             for (c = 0; c < nc; c++){
-                ad[r + c * nr] += in[r * ldi + c];
+                ad[(int64_t)r * s1 + (int64_t)c * s2] += in[r * ldi + c];
             }
 
         }
@@ -1048,16 +1191,14 @@ int oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_t
 
     }
 
-    // The sparse sum takes the larger truncation order.
-    if (oarrss_trc_order(arr) < p){
-        st = oarrss_reserve(arr, oarrss_cap_bases(arr), nr, nc, p);
-    }
+    // Grow in place (preserving 0-D/1-D/2-D shape; fails OTI_ERR_BUSY on views or shared roots).
+    st = oarrss_grow_layout(arr, newb, nnew, (p > oarrss_trc_order(arr)) ? p : oarrss_trc_order(arr));
 
     if (st == OTI_OK){
-        st = oarrss_add_bases(newb, nnew, arr);
-    }
 
-    if (st == OTI_OK){
+        sb = arr->blocks.strides[0];
+        s1 = (oarrss_ndim(arr) >= 1) ? arr->blocks.strides[1] : 0;
+        s2 = (oarrss_ndim(arr) >= 2) ? arr->blocks.strides[2] : 0;
 
         for (gidx = 0; gidx < width; gidx++){
 
@@ -1073,12 +1214,13 @@ int oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_t
                 continue;
             }
 
-            blk = oarrss_data(arr) + oarrss_block_index(k, p, l) * oarrss_size(arr);
+            blk = oarrss_data(arr) + (int64_t)oarrss_block_index(k, p, l) * sb;
 
             for (r = 0; r < nr; r++){
 
                 for (c = 0; c < nc; c++){
-                    blk[r + c * nr] += in[r * ldi + c + nc * (uint64_t)gidx];
+                    blk[(int64_t)r * s1 + (int64_t)c * s2] +=
+                        in[r * ldi + c + nc * (uint64_t)gidx];
                 }
 
             }

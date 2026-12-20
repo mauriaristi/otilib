@@ -148,14 +148,15 @@ static int arrss_bits_equal(const arrss_t* a, const arrss_t* b, const char* name
 
     uint64_t e;
 
-    if (a->nrows != b->nrows || a->ncols != b->ncols || a->size != b->size){
+    if (arrss_nrows(a) != arrss_nrows(b) || arrss_ncols(a) != arrss_ncols(b)
+        || arrss_size(a) != arrss_size(b)){
         fprintf(stderr, "  arrss shape mismatch in %s\n", name);
         return 0;
     }
 
-    for (e = 0; e < a->size; e++){
-        const ssotinum_t* ea = &a->p_data[e];
-        const ssotinum_t* eb = &b->p_data[e];
+    for (e = 0; e < arrss_size(a); e++){
+        const ssotinum_t* ea = &arrss_data(a)[e];
+        const ssotinum_t* eb = &arrss_data(b)[e];
         ndir_t nimag, i;
 
         if (ea->nbases != eb->nbases || ea->trc_order != eb->trc_order
@@ -224,7 +225,7 @@ static arrss_t build_arrss(uint64_t nrows, uint64_t ncols, ord_t trc,
     arrss_t a = arrss_zeros(nrows, ncols, trc);
     uint64_t e;
 
-    for (e = 0; e < a.size; e++){
+    for (e = 0; e < arrss_size(&a); e++){
         const bases_t* bs = (e % 3 == 0) ? b1 : (e % 3 == 1) ? b2 : b3;
         bases_t k = (e % 3 == 2) ? 3 : 2;
         ssotinum_t elem = ssoti_create_empty(bs, k, trc);
@@ -236,7 +237,7 @@ static arrss_t build_arrss(uint64_t nrows, uint64_t ncols, ord_t trc,
         }
         elem.act_order = trc;
 
-        ssoti_copy_to(&elem, &a.p_data[e]);
+        ssoti_copy_to(&elem, &arrss_data(&a)[e]);
         ssoti_free(&elem);
     }
 

@@ -17,8 +17,7 @@ cdef class arrss:
         Initialize the owned array handle.
         """
 
-        self.arr = arrss_init()
-        self._ndim = 2
+        arrss_init_empty(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -60,24 +59,19 @@ cdef class arrss:
 
     # ****************************************************************************************************
     @classmethod
-    def zeros(cls, shape, order=0):
+    def zeros(cls, shape, order=0, layout="C"):
         """
-        Create a zero matrix whose elements initially have no active bases.
-
-        Parameters
-        ----------
-        shape : int or tuple of int
-            Logical shape (ndim <= 2).
-        order : int
-            Truncation order of the zero elements.
-
-        Returns
-        -------
-        arrss
-            Zero AoS array.
+        Create a zero AoS array of any shape (0 to 31 dims).
         """
 
-        cdef tuple dims = _creator_dims(shape)
+        cdef tuple dims = _shape_of(shape)
+        cdef int64_t ext[OTI_ND_MAXDIM]
+        cdef int32_t d, ndim = len(dims)
+        cdef arrss_t res
+        cdef ord_t c_ord
+        cdef int status
+
+        _layout_of(layout)
 
         if order < 0 or order > _MAXORDER_OTI:
 
@@ -85,7 +79,24 @@ cdef class arrss:
 
         # end if
 
-        return _nd(arrss.wrap(arrss_zeros(dims[1], dims[2], order)), dims[0])
+        c_ord = <ord_t>order
+
+        for d in range(ndim):
+
+            ext[d] = dims[d]
+
+        # end for
+
+        arrss_init_empty(&res)
+
+        with nogil:
+
+            status = arrss_zeros_nd_to(ndim, ext, c_ord, &res)
+
+        # end with
+
+        _aos_ok("zeros", status, &res)
+        return arrss.wrap(res)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -147,7 +158,7 @@ cdef class arrss:
         # end with
 
         _aos_ok("from_soa", status, &result)
-        return _nd(arrss.wrap(result), value._ndim)
+        return arrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -155,15 +166,16 @@ cdef class arrss:
     # ****************************************************************************************************
     def to_sparse(self):
         """
-        Convert every AoS element to a sparse OTI scalar.
-
-        Returns
-        -------
-        matso
-            Sparse array.
+        Convert every AoS element to a sparse OTI scalar (ndim <= 2).
         """
 
         cdef arrso_t result
+
+        if arrss_ndim(&self.arr) > 2:
+
+            raise ValueError(_ndmsg("rank_limit", "pyoti.sparse", 2))
+
+        # end if
 
         with nogil:
 
@@ -171,7 +183,7 @@ cdef class arrss:
 
         # end with
 
-        return _sparse_like(matso.create(&result), self._ndim)
+        return _sparse_like(matso.create(&result), arrss_ndim(&self.arr))
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -199,7 +211,7 @@ cdef class arrss:
         # end with
 
         _soa_ok("to_soa", status, &result)
-        return _nd(oarrss.wrap(result), self._ndim)
+        return oarrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -208,15 +220,26 @@ cdef class arrss:
     @property
     def shape(self):
         """
-        Return the logical shape (ndim <= 2).
-
-        Returns
-        -------
-        tuple
-            ``(nrows, ncols)``, ``(n,)`` or ``()``.
+        Return the shape tuple (read directly from C).
         """
 
-        return _lshape(self._ndim, self.arr.nrows, self.arr.ncols)
+        cdef int32_t nd = arrss_ndim(&self.arr)
+
+        if nd == 2:
+
+            return (arrss_shape(&self.arr, 0), arrss_shape(&self.arr, 1))
+
+        elif nd == 1:
+
+            return (arrss_shape(&self.arr, 0),)
+
+        elif nd == 0:
+
+            return ()
+
+        # end if
+
+        return tuple([arrss_shape(&self.arr, d) for d in range(nd)])
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -225,15 +248,10 @@ cdef class arrss:
     @property
     def ndim(self):
         """
-        Return the number of logical dimensions.
-
-        Returns
-        -------
-        int
-            0, 1 or 2.
+        Return the number of dimensions.
         """
 
-        return self._ndim
+        return arrss_ndim(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -242,25 +260,15 @@ cdef class arrss:
     def __len__(self):
         """
         Return the length of the first axis.
-
-        Returns
-        -------
-        int
-            ``shape[0]``.
-
-        Raises
-        ------
-        TypeError
-            For a 0-D array.
         """
 
-        if self._ndim == 0:
+        if arrss_ndim(&self.arr) == 0:
 
-            raise TypeError("len() of unsized object")
+            raise TypeError(_ndmsg("zero_len"))
 
         # end if
 
-        return self.arr.nrows
+        return arrss_shape(&self.arr, 0)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -268,26 +276,16 @@ cdef class arrss:
     # ****************************************************************************************************
     def __iter__(self):
         """
-        Iterate over the first axis: rows of a 2-D array, OTI scalars of a 1-D array.
-
-        Returns
-        -------
-        iterator
-            ``A[0], A[1], ...``.
-
-        Raises
-        ------
-        TypeError
-            For a 0-D array.
+        Iterate over the first axis (copies; scalars for 1-D).
         """
 
-        if self._ndim == 0:
+        if arrss_ndim(&self.arr) == 0:
 
-            raise TypeError("iteration over a 0-d array")
+            raise TypeError(_ndmsg("zero_iter"))
 
         # end if
 
-        return (self[i] for i in range(self.arr.nrows))
+        return _aos_iter(self)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -307,11 +305,11 @@ cdef class arrss:
         cdef uint64_t index
         cdef ord_t top = 0
 
-        for index in range(self.arr.size):
+        for index in range(arrss_size(&self.arr)):
 
-            if self.arr.p_data[index].trc_order > top:
+            if arrss_data(&self.arr)[index].trc_order > top:
 
-                top = self.arr.p_data[index].trc_order
+                top = arrss_data(&self.arr)[index].trc_order
 
             # end if
 
@@ -337,9 +335,9 @@ cdef class arrss:
         cdef uint64_t index
         cdef size_t total = sizeof(arrss_t)
 
-        for index in range(self.arr.size):
+        for index in range(arrss_size(&self.arr)):
 
-            total += ssoti_memory_size(&self.arr.p_data[index])
+            total += ssoti_memory_size(&arrss_data(&self.arr)[index])
 
         # end for
 
@@ -352,22 +350,26 @@ cdef class arrss:
     @property
     def T(self):
         """
-        Return a transposed AoS copy (a copy of a 0-D or 1-D array, as NumPy).
-
-        Returns
-        -------
-        arrss
-            Transposed array.
+        Return a transposed AoS copy (axes reversed for ndim > 2).
         """
 
-        cdef arrss_t result = arrss_init()
+        cdef arrss_t result
+        cdef int32_t nd = arrss_ndim(&self.arr)
         cdef int status
 
-        if self._ndim < 2:
+        if nd < 2:
 
             return self.copy()
 
         # end if
+
+        if nd > 2:
+
+            return self.to_soa().T.to_aos()
+
+        # end if
+
+        arrss_init_empty(&result)
 
         with nogil:
 
@@ -388,16 +390,10 @@ cdef class arrss:
     @property
     def nrows(self):
         """
-        Return the number of rows of the 2-D C struct (deprecated in 2.0.0: use ``shape``).
-
-        Returns
-        -------
-        int
-            Row count (1-D: n; 0-D: 1).
+        Return the number of rows (deprecated in 2.0.0; raises AttributeError for ndim > 2).
         """
 
-        _warn_nrows("nrows")
-        return self.arr.nrows
+        return _deprecated_dim(self.shape, 0)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -406,16 +402,10 @@ cdef class arrss:
     @property
     def ncols(self):
         """
-        Return the number of columns of the 2-D C struct (deprecated in 2.0.0: use ``shape``).
-
-        Returns
-        -------
-        int
-            Column count (1-D and 0-D: 1).
+        Return the number of columns (deprecated in 2.0.0; raises AttributeError for ndim > 2).
         """
 
-        _warn_nrows("ncols")
-        return self.arr.ncols
+        return _deprecated_dim(self.shape, 1)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -425,14 +415,9 @@ cdef class arrss:
     def size(self):
         """
         Return the number of elements.
-
-        Returns
-        -------
-        int
-            Rows times columns.
         """
 
-        return self.arr.size
+        return arrss_size(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -475,7 +460,7 @@ cdef class arrss:
         # end with
 
         _aos_ok("copy", status, &copied)
-        return _nd(arrss.wrap(copied), self._ndim)
+        return arrss.wrap(copied)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -679,6 +664,10 @@ cdef class arrss:
 
             other = other.to_aos()
 
+        elif _is_real_ndarray(other):
+
+            other = _soa_from_numpy(other, 0).to_aos()
+
         else:
 
             return NotImplemented
@@ -805,12 +794,12 @@ cdef class arrss:
 
         with nogil:
 
-            for index in range(result.arr.size):
+            for index in range(arrss_size(&result.arr)):
 
-                if result.arr.p_data[index].re < 0:
+                if arrss_data(&result.arr)[index].re < 0:
 
                     negated = ssoti_init()
-                    status = ssoti_neg_to(&result.arr.p_data[index], &negated, _dhl)
+                    status = ssoti_neg_to(&arrss_data(&result.arr)[index], &negated, _dhl)
 
                     if status != 0:
 
@@ -819,8 +808,8 @@ cdef class arrss:
 
                     # end if
 
-                    ssoti_free(&result.arr.p_data[index])
-                    result.arr.p_data[index] = negated
+                    ssoti_free(&arrss_data(&result.arr)[index])
+                    arrss_data(&result.arr)[index] = negated
 
                 # end if
 
@@ -963,7 +952,7 @@ cdef class arrss:
         # end with
 
         _aos_ok("truncate", status, &result)
-        return _nd(arrss.wrap(result), self._ndim)
+        return arrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -995,7 +984,7 @@ cdef class arrss:
         # end with
 
         _aos_ok("truncate_order", status, &result)
-        return _nd(arrss.wrap(result), self._ndim)
+        return arrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1027,7 +1016,7 @@ cdef class arrss:
         # end with
 
         _aos_ok("get_order_im", status, &result)
-        return _nd(arrss.wrap(result), self._ndim)
+        return arrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1053,7 +1042,7 @@ cdef class arrss:
         # end with
 
         _aos_ok("compact", status, &result)
-        return _nd(arrss.wrap(result), self._ndim)
+        return arrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1079,7 +1068,7 @@ cdef class arrss:
         # end with
 
         _aos_ok("neg", status, &result)
-        return _nd(arrss.wrap(result), self._ndim)
+        return arrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1289,7 +1278,7 @@ cdef class arrss:
         # end with
 
         _aos_ok("pow", status, &result)
-        return _nd(arrss.wrap(result), self._ndim)
+        return arrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1297,54 +1286,61 @@ cdef class arrss:
     # ****************************************************************************************************
     def __matmul__(self, other):
         """
-        Multiply two AoS matrices.
-
-        Parameters
-        ----------
-        other : arrss
-            Right matrix.
-
-        Returns
-        -------
-        arrss or NotImplemented
-            Matrix product when supported.
+        Multiply two AoS matrices (1-D/2-D/n-D; real ndarray converted).
         """
 
-        cdef arrss_t result = arrss_init()
+        cdef arrss_t result
         cdef arrss left = self
         cdef arrss right
         cdef arrss product
+        cdef int32_t ln, rn
+        cdef int64_t rdims[OTI_ND_MAXDIM]
         cdef int status
 
-        if not isinstance(other, arrss):
+        if _is_real_ndarray(other):
+
+            other = _soa_from_numpy(other, 0).to_aos()
+
+        elif not isinstance(other, arrss):
 
             return NotImplemented
 
         # end if
 
         right = other
+        ln = arrss_ndim(&left.arr)
+        rn = arrss_ndim(&right.arr)
 
-        if left._ndim == 0 or right._ndim == 0:
+        if ln > 2 or rn > 2:
 
-            raise ValueError(_ndmsg("matmul_zero_d", 0 if left._ndim == 0 else 1))
+            res = _soa_matmul(left.to_soa(), right.to_soa(), False)
+            return res.to_aos() if isinstance(res, oarrss) else res
 
         # end if
 
-        if left._ndim == 1:
+        if ln == 0 or rn == 0:
 
-            # A 1-D left operand is a row (I3): same records, 1 x n.
+            raise ValueError(_ndmsg("matmul_zero_d", 0 if ln == 0 else 1))
+
+        # end if
+
+        if ln == 1:
+
             left = left.copy()
-            left.arr.ncols = left.arr.nrows
-            left.arr.nrows = 1
+            rdims[0] = 1
+            rdims[1] = arrss_shape(&left.arr, 0)
+            _status("matmul", arrss_reshape(2, rdims, &left.arr))
 
         # end if
 
-        if left.arr.ncols != right.arr.nrows:
+        if arrss_ncols(&left.arr) != arrss_nrows(&right.arr):
 
-            raise ValueError(_ndmsg("not_aligned", self.shape, other.shape, left.arr.ncols,
-                                    0 if self._ndim == 1 else 1, right.arr.nrows, 0))
+            raise ValueError(_ndmsg("not_aligned", self.shape, other.shape, arrss_ncols(&left.arr),
+                                    0 if ln == 1 else 1, arrss_nrows(&right.arr), 0))
 
         # end if
+
+        arrss_init_empty(&result)
 
         with nogil:
 
@@ -1355,15 +1351,16 @@ cdef class arrss:
         _aos_ok("matmul", status, &result)
         product = arrss.wrap(result)
 
-        if (<arrss>self)._ndim == 1 and right._ndim == 1:
+        if ln == 1 and rn == 1:
 
-            return ssotinum.wrap(ssoti_copy(&product.arr.p_data[0]))
+            return ssotinum.wrap(ssoti_copy(&arrss_data(&product.arr)[0]))
 
         # end if
 
-        if (<arrss>self)._ndim == 1 or right._ndim == 1:
+        if ln == 1 or rn == 1:
 
-            return _nd(product, 1)
+            rdims[0] = arrss_size(&product.arr)
+            _status("matmul", arrss_reshape(1, rdims, &product.arr))
 
         # end if
 

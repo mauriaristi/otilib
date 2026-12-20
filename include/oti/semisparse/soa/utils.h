@@ -132,18 +132,20 @@ int oarrss_rom_eval_to(const oarrss_t* arr, const coeff_t* deltas, oarrss_t* res
  * @brief Writes every coefficient (or derivative) of an array in the layout of matso.get_all_ims().
  *
  * @p out is a C-ordered (C(nbasis+order, order), nrows, ncols) array: out[d, r, c] holds the
- * coefficient of global position d (see ssoti_get_all_ims_to()) of element (r, c). The function
- * zeroes @p out first. Directions of order above @p order or with a base above @p nbasis are
- * skipped.
+ * coefficient of global position d (see ssoti_get_all_ims_to()) of element (r, c). For a rank above
+ * 2 it is the C-ordered (C(nbasis+order, order), *shape) array. The function zeroes @p out first.
+ * Directions of order above @p order or with a base above @p nbasis are skipped.
  *
- * @param[in]  arr    Array.
+ * @param[in]  arr    Array (any rank, layout or view).
  * @param[in]  nbasis Number of global bases of the layout.
  * @param[in]  order  Highest order of the layout.
  * @param[in]  derivs Nonzero to write derivatives.
- * @param[out] out    Layout, C(nbasis+order, order) * arr->size reals.
+ * @param[out] out    Layout, C(nbasis+order, order) * oarrss_size(arr) reals.
+ *
+ * @return OTI_OK, or a negative OTI_ERR_* status.
  */
-void oarrss_get_all_ims_to(const oarrss_t* arr, bases_t nbasis, ord_t order, int derivs,
-                           coeff_t* out);
+int oarrss_get_all_ims_to(const oarrss_t* arr, bases_t nbasis, ord_t order, int derivs,
+                          coeff_t* out);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -165,14 +167,17 @@ bases_t oarrss_order_max_base(ord_t p, const oarrss_t* arr);
  * @p out is a row-major nrows x (ncols * width) matrix: out[r, c + ncols * g] is the coefficient
  * of element (r, c) along the order-p direction with global index g (the layout of the sparse
  * get_order_im_array()). The function zeroes @p out first; directions with g >= @p width are
- * skipped. Order 0 writes the real block (width 1).
+ * skipped. Order 0 writes the real block (width 1). Ranks 0 and 1 use their n x 1 matricization;
+ * rank > 2 is refused with OTI_ERR_SHAPE.
  *
  * @param[in]  p     Order.
- * @param[in]  arr   Array.
+ * @param[in]  arr   Array, rank <= 2.
  * @param[in]  width Number of global directions in @p out.
  * @param[out] out   Matrix, nrows * ncols * width reals.
+ *
+ * @return OTI_OK, OTI_ERR_SHAPE (rank > 2), or a negative OTI_ERR_* status.
  */
-void oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, coeff_t* out);
+int oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, coeff_t* out);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -182,12 +187,15 @@ void oarrss_get_order_im_array_to(ord_t p, const oarrss_t* arr, ndir_t width, co
  * The inverse layout of oarrss_get_order_im_array_to(): element (r, c) gets
  * in[r, c + ncols * g] added along the global direction (g, p). The active set grows by the bases
  * of every direction with a nonzero value, and the truncation order is raised to @p p when lower
- * (the sparse set_order_im_from_array()). Order 0 adds to the real block.
+ * (the sparse set_order_im_from_array()). Order 0 adds to the real block. Rank > 2 is refused with
+ * OTI_ERR_SHAPE (array unchanged).
  *
  * @param[in]     p     Order.
  * @param[in]     in    Row-major nrows x (ncols * width) matrix.
  * @param[in]     width Number of global directions in @p in.
- * @param[in,out] arr   Array (must own its buffers when it has to grow).
+ * @param[in,out] arr   Array, rank <= 2 (root, or view that already holds the required layout).
+ *
+ * @return OTI_OK, OTI_ERR_SHAPE (rank > 2), OTI_ERR_BUSY, OTI_ERR_READONLY, or OTI_ERR_*.
  */
 int oarrss_add_order_im_array(ord_t p, const coeff_t* in, ndir_t width, oarrss_t* arr);
 // -------------------------------------------------------------------------------------------------------

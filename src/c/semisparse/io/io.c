@@ -154,7 +154,7 @@ static int ssio_shape_ok(int ndim, const uint64_t* shape, uint64_t nrows, uint64
 // extents S[0 .. ndim-1] as uint64 (contracts 11.12, the one v2 header rule).
 static int ssio_header_write(FILE* file, int type, ord_t trc, ord_t act, uint32_t nbases,
                              uint64_t nrows, uint64_t ncols, uint64_t payload, int ndim,
-                             const uint64_t* shape){
+                             const uint64_t* shape, int layout){
 
     uint8_t head[SSIO_HEADER_BYTES];
     const char magic[4] = {(char)0x93, 'O', 'T', 'S'};
@@ -178,7 +178,7 @@ static int ssio_header_write(FILE* file, int type, ord_t trc, ord_t act, uint32_
     memcpy(head + 32, &payload, sizeof(payload));
     memcpy(head + 40, &nd, sizeof(nd));
 
-    head[44] = (uint8_t)((type == SSIO_TYPE_AOS) ? SSIO_LAYOUT_C : SSIO_LAYOUT_F);
+    head[44] = (uint8_t)layout;
 
     if (fwrite(head, 1, sizeof(head), file) != sizeof(head)){
         return SSIO_ERR_IO;
@@ -300,11 +300,9 @@ static int ssio_header_read(FILE* file, ssio_info_t* p_info){
         memcpy(&nd, head + 40, sizeof(nd));
         info.layout = head[44];
 
-        // The layout of the payload is the type's own (SoA F, AoS C; a scalar either); the
-        // develop-only layout of 2026-11-02 (ndim u8 at 40, 'F' / 'C' at 41) fails here.
+        // SoA and scalar accept F (1) or C (2); AoS records are always C (2).
         if (nd > SSIO_MAX_NDIM || (info.type == SSIO_TYPE_SCALAR && nd != 0)
             || (info.layout != SSIO_LAYOUT_F && info.layout != SSIO_LAYOUT_C)
-            || (info.type == SSIO_TYPE_SOA && info.layout != SSIO_LAYOUT_F)
             || (info.type == SSIO_TYPE_AOS && info.layout != SSIO_LAYOUT_C)){
             return SSIO_ERR_FORMAT;
         }
@@ -326,8 +324,43 @@ static int ssio_header_read(FILE* file, ssio_info_t* p_info){
             return SSIO_ERR_TRUNCATED;
         }
 
+        for (i = 0; i < (int)nd; i++){
+            if (info.shape[i] > (uint64_t)INT64_MAX){
+                return SSIO_ERR_FORMAT;
+            }
+        }
+
         if (!ssio_shape_ok(info.ndim, info.shape, info.nrows, info.ncols)){
             return SSIO_ERR_FORMAT;
+        }
+
+        if (info.type == SSIO_TYPE_SOA){
+            ndir_t nimag_chk;
+            uint64_t nz = 1;
+            if (sshelp_ndir_total_checked((bases_t)info.nbases, info.trc_order,
+                                          &nimag_chk) != SSHELP_OK){
+                return SSIO_ERR_FORMAT;
+            }
+            nz = 1 + (uint64_t)nimag_chk;
+            for (i = 0; i < info.ndim; i++){
+                if (info.shape[i] > 0){
+                    if (nz > (uint64_t)(INT64_MAX / (int64_t)sizeof(coeff_t)) / info.shape[i]){
+                        return SSIO_ERR_FORMAT;
+                    }
+                    nz *= info.shape[i];
+                }
+            }
+        } else if (info.type == SSIO_TYPE_AOS){
+            uint64_t lim = (uint64_t)INT64_MAX / sizeof(ssotinum_t);
+            uint64_t nz = 1;
+            for (i = 0; i < info.ndim; i++){
+                if (info.shape[i] > 0){
+                    if (info.shape[i] > lim || nz > lim / info.shape[i]){
+                        return SSIO_ERR_FORMAT;
+                    }
+                    nz *= info.shape[i];
+                }
+            }
         }
 
     }
@@ -557,7 +590,7 @@ int ssoti_save(const char* filename, const ssotinum_t* num){
     }
 
     status = ssio_header_write(file, SSIO_TYPE_SCALAR, num->trc_order, num->act_order, num->nbases, 1,
-        1, payload, 0, NULL);
+        1, payload, 0, NULL, SSIO_LAYOUT_F);
 
     if (status == SSIO_OK){
         status = ssio_labels_write(file, num->p_bases, num->nbases);
@@ -635,16 +668,24 @@ int ssoti_read(const char* filename, ssotinum_t* res){
 // *******************************************************************************************************
 int oarrss_save(const char* filename, const oarrss_t* arr){
 
-    uint64_t shape[2] = {0, 0};
+    uint64_t shape[SSIO_MAX_NDIM];
+    int32_t d, ndim;
 
     if (arr == NULL){
         return SSIO_ERR_ARGUMENT;
     }
 
-    shape[0] = oarrss_nrows(arr);
-    shape[1] = oarrss_ncols(arr);
+    ndim = oarrss_ndim(arr);
 
-    return oarrss_save_shape(filename, arr, 2, shape);
+    if (ndim < 0 || ndim > SSIO_MAX_NDIM){
+        return SSIO_ERR_ARGUMENT;
+    }
+
+    for (d = 0; d < ndim; d++){
+        shape[d] = (uint64_t)oarrss_shape(arr, d);
+    }
+
+    return oarrss_save_shape(filename, arr, (int)ndim, (ndim > 0) ? shape : NULL);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -656,7 +697,10 @@ int oarrss_save_shape(const char* filename, const oarrss_t* arr, int ndim, const
     FILE* file;
     uint64_t payload = 0;
     size_t nreal = 0;
-    int status;
+    int status, io_layout;
+    int32_t c_layout;
+    oarrss_t packed;
+    const oarrss_t* src = arr;
 
     bases_t k;
     const bases_t* abases;
@@ -668,42 +712,63 @@ int oarrss_save_shape(const char* filename, const oarrss_t* arr, int ndim, const
         return SSIO_ERR_ARGUMENT;
     }
 
-    k      = oarrss_nbases(arr);
-    abases = oarrss_bases(arr);
-    trc    = oarrss_trc_order(arr);
-    act    = oarrss_act_order(arr);
-    nrows  = oarrss_nrows(arr);
-    ncols  = oarrss_ncols(arr);
-    size   = oarrss_size(arr);
-    ad     = oarrss_data(arr);
+    oarrss_init_empty(&packed);
+    c_layout = oarrss_compact_layout(arr);
+
+    if (c_layout == OARRSS_LAYOUT_NONE){
+
+        oarrss_shape_t S = oarrss_shape_f(arr);
+
+        if (oarrss_pack(arr, &S, &packed) != OTI_OK){
+            return SSIO_ERR_IO;
+        }
+
+        src      = &packed;
+        c_layout = ND_LAYOUT_F;
+
+    }
+
+    io_layout = (c_layout == ND_LAYOUT_C) ? SSIO_LAYOUT_C : SSIO_LAYOUT_F;
+    k         = oarrss_nbases(src);
+    abases    = oarrss_bases(src);
+    trc       = oarrss_trc_order(src);
+    act       = oarrss_act_order(src);
+    nrows     = oarrss_nrows(src);
+    ncols     = oarrss_ncols(src);
+    size      = oarrss_size(src);
+    ad        = oarrss_data(src);
 
     if ((k > 0 && abases == NULL) || act > trc || size != nrows * ncols
         || !ssio_labels_sorted(abases, k)
         || ndim < 0 || ndim > SSIO_MAX_NDIM || (ndim > 0 && shape == NULL)
         || !ssio_shape_ok(ndim, shape, nrows, ncols)){
+        oarrss_free(&packed);
         return SSIO_ERR_ARGUMENT;
     }
 
     status = ssio_soa_bytes(k, trc, nrows, ncols, &payload);
 
     if (status != SSIO_OK){
+        oarrss_free(&packed);
         return SSIO_ERR_ARGUMENT;
     }
 
     nreal = (size_t)((payload - ssio_labels_bytes(k)) / sizeof(coeff_t));
 
     if (nreal > 0 && ad == NULL){
+        oarrss_free(&packed);
         return SSIO_ERR_ARGUMENT;
     }
 
     file = fopen(filename, "wb");
 
     if (file == NULL){
+        oarrss_free(&packed);
         return SSIO_ERR_OPEN;
     }
 
     status = ssio_header_write(file, SSIO_TYPE_SOA, trc, act, k, nrows, ncols, payload, ndim,
-                               shape);
+                               shape, io_layout);
 
     if (status == SSIO_OK){
         status = ssio_labels_write(file, abases, k);
@@ -721,6 +786,8 @@ int oarrss_save_shape(const char* filename, const oarrss_t* arr, int ndim, const
         remove(filename);
     }
 
+    oarrss_free(&packed);
+
     return status;
 
 }
@@ -733,11 +800,13 @@ int oarrss_read(const char* filename, oarrss_t* res){
     FILE* file;
     ssio_info_t info;
     uint64_t expected;
+    int64_t shape_i64[SSIO_MAX_NDIM];
     bases_t* p_bases = NULL;
     bases_t k;
     oarrss_t arr;
     ndir_t nimag;
-    int status;
+    int32_t d, layout;
+    int status, st_alloc;
 
     if (filename == NULL || res == NULL){
         return SSIO_ERR_ARGUMENT;
@@ -795,8 +864,21 @@ int oarrss_read(const char* filename, oarrss_t* res){
 
     }
 
-    arr = oarrss_zeros(p_bases, k, info.nrows, info.ncols, info.trc_order);
+    for (d = 0; d < info.ndim; d++){
+        shape_i64[d] = (int64_t)info.shape[d];
+    }
+
+    layout = (info.layout == SSIO_LAYOUT_C) ? ND_LAYOUT_C : ND_LAYOUT_F;
+    oarrss_init_empty(&arr);
+    st_alloc = oarrss_zeros_nd_to(p_bases, k, (int32_t)info.ndim,
+                                  (info.ndim > 0) ? shape_i64 : NULL,
+                                  layout, info.trc_order, &arr);
     free(p_bases);
+
+    if (st_alloc != OTI_OK){
+        fclose(file);
+        return (st_alloc == OTI_ERR_MEMORY) ? SSIO_ERR_IO : SSIO_ERR_FORMAT;
+    }
 
     if (info.nrows > 0 && info.ncols > 0 && oarrss_data(&arr) == NULL){
         fclose(file);
@@ -850,16 +932,24 @@ static int ssio_aos_record_bytes(bases_t k, ord_t trc, uint64_t* p_bytes){
 // *******************************************************************************************************
 int arrss_save(const char* filename, const arrss_t* arr){
 
-    uint64_t shape[2] = {0, 0};
+    uint64_t shape[SSIO_MAX_NDIM];
+    int nd, d;
 
     if (arr == NULL){
         return SSIO_ERR_ARGUMENT;
     }
 
-    shape[0] = arr->nrows;
-    shape[1] = arr->ncols;
+    nd = (int)arrss_ndim(arr);
 
-    return arrss_save_shape(filename, arr, 2, shape);
+    if (nd < 0 || nd > SSIO_MAX_NDIM){
+        return SSIO_ERR_ARGUMENT;
+    }
+
+    for (d = 0; d < nd; d++){
+        shape[d] = (uint64_t)arrss_shape(arr, d);
+    }
+
+    return arrss_save_shape(filename, arr, nd, (nd > 0) ? shape : NULL);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -869,20 +959,22 @@ int arrss_save(const char* filename, const arrss_t* arr){
 int arrss_save_shape(const char* filename, const arrss_t* arr, int ndim, const uint64_t* shape){
 
     FILE* file;
-    uint64_t payload = 0, i, bytes;
+    uint64_t payload = 0, i, bytes, sz = arrss_size(arr), nr = arrss_nrows(arr);
+    uint64_t nc = arrss_ncols(arr);
+    const ssotinum_t* p_data = arrss_data(arr);
     ord_t trc = 0, act = 0;
     int status = SSIO_OK;
 
-    if (filename == NULL || arr == NULL || arr->size != arr->nrows * arr->ncols
-        || (arr->size > 0 && arr->p_data == NULL)
+    if (filename == NULL || arr == NULL || sz != nr * nc
+        || (sz > 0 && p_data == NULL)
         || ndim < 0 || ndim > SSIO_MAX_NDIM || (ndim > 0 && shape == NULL)
-        || !ssio_shape_ok(ndim, shape, arr->nrows, arr->ncols)){
+        || !ssio_shape_ok(ndim, shape, nr, nc)){
         return SSIO_ERR_ARGUMENT;
     }
 
-    for (i = 0; i < arr->size; i++){
+    for (i = 0; i < sz; i++){
 
-        const ssotinum_t* num = &arr->p_data[i];
+        const ssotinum_t* num = &p_data[i];
 
         if ((num->nbases > 0 && num->p_bases == NULL)
             || (num->nbases > 0 && num->trc_order > 0 && num->p_im == NULL)
@@ -904,12 +996,12 @@ int arrss_save_shape(const char* filename, const arrss_t* arr, int ndim, const u
         return SSIO_ERR_OPEN;
     }
 
-    status = ssio_header_write(file, SSIO_TYPE_AOS, trc, act, 0, arr->nrows, arr->ncols, payload,
-                               ndim, shape);
+    status = ssio_header_write(file, SSIO_TYPE_AOS, trc, act, 0, nr, nc, payload,
+                               ndim, shape, SSIO_LAYOUT_C);
 
-    for (i = 0; i < arr->size && status == SSIO_OK; i++){
+    for (i = 0; i < sz && status == SSIO_OK; i++){
 
-        const ssotinum_t* num = &arr->p_data[i];
+        const ssotinum_t* num = &p_data[i];
         uint8_t head[8] = {0, 0, 0, 0, 0, 0, 0, 0};
         uint16_t k = (uint16_t)num->nbases;
 
@@ -995,7 +1087,21 @@ int arrss_read(const char* filename, arrss_t* res){
 
     }
 
-    arr = arrss_zeros(info.nrows, info.ncols, 0);
+    arrss_init_empty(&arr);
+    status = arrss_zeros_to(info.nrows, info.ncols, 0, &arr);
+    if (status == OTI_OK && info.ndim != 2){
+        int64_t sh[SSIO_MAX_NDIM];
+        int d;
+        for (d = 0; d < info.ndim; d++){
+            sh[d] = (int64_t)info.shape[d];
+        }
+        status = arrss_reshape(info.ndim, (info.ndim > 0) ? sh : NULL, &arr);
+    }
+    if (status != OTI_OK){
+        arrss_free(&arr);
+        fclose(file);
+        return (status == OTI_ERR_MEMORY) ? SSIO_ERR_IO : SSIO_ERR_FORMAT;
+    }
 
     for (i = 0; i < size && status == SSIO_OK; i++){
 
@@ -1030,8 +1136,8 @@ int arrss_read(const char* filename, arrss_t* res){
             break;
         }
 
-        ssoti_free(&arr.p_data[i]);
-        arr.p_data[i] = num;
+        ssoti_free(&arrss_data(&arr)[i]);
+        arrss_data(&arr)[i] = num;
         consumed += bytes;
 
     }

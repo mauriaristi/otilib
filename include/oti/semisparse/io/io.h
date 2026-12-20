@@ -62,10 +62,11 @@
  * Version 2 follows the one v2 header rule of the three formats (contracts 11.12; 'OTS' keeps byte 9
  * for the label width, so its layout flag is byte 44): the logical shape S of the Python object over
  * the 2-D C struct, matricized as rows = S[0] and columns = the product of S[1..], so (n) is n x 1 and
- * () is 1 x 1. The layout flag must be the type's own (F for SoA, C for AoS; a scalar either). A
- * version-1 file reads back with its stored 2-D shape (ndim 2; 0 for a scalar). The payload is the
- * same in both versions. The header represents ndim up to SSIO_MAX_NDIM; the Python arrays of 2.0
- * development read ndim <= 2 (Phase 8 the rest). The develop-only v2 layout written before this rule
+ * () is 1 x 1. The layout flag is SSIO_LAYOUT_F (1) or SSIO_LAYOUT_C (2): SoA arrays and scalars
+ * accept either (preserving F or C compact element order on round-trip; non-compact SoA views pack
+ * to F), while AoS records are always C order. A version-1 file reads back with its stored 2-D
+ * F-order shape (ndim 2; 0 for a scalar). The payload is the same in both versions. The header
+ * represents ndim up to SSIO_MAX_NDIM (31). The develop-only v2 layout written before this rule
  * (ndim at byte 40, 'F' / 'C' at 41, extents at 48) is not read.
  * @{
  */
@@ -76,7 +77,7 @@
 #define SSIO_MAX_NDIM       31  ///< Largest ndim of a version-2 file (the 'OTD' limit, DNIO_MAXDIM).
 
 #define SSIO_LAYOUT_F        1  ///< v2 layout flag: column-major payload elements (SoA, scalar).
-#define SSIO_LAYOUT_C        2  ///< v2 layout flag: row-major payload elements (AoS records).
+#define SSIO_LAYOUT_C        2  ///< v2 layout flag: row-major payload elements (SoA, scalar, AoS).
 
 #define SSIO_TYPE_SCALAR     1  ///< File holds an ssotinum_t.
 #define SSIO_TYPE_AOS        2  ///< File holds an arrss_t.

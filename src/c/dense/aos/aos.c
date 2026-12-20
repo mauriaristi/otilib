@@ -337,8 +337,9 @@ static int dnaa_same_shape(const arro_t* a, const arro_t* b){
 
 // *******************************************************************************************************
 // A new store of `size` slots holding no element yet (n = 0), wrapped in a retained descriptor of shape
-// (nrows, ncols). On a failure (DN_ERR_MEMORY) nothing remains allocated.
-static int dnaa_store_new(uint64_t nrows, uint64_t ncols, uint64_t size, ndarr_t* out){
+// (nrows, ncols). When `zero != 0`, uses calloc() so callers skip per-element zero initialization.
+// On a failure (DN_ERR_MEMORY) nothing remains allocated.
+static int dnaa_store_new_z(uint64_t nrows, uint64_t ncols, uint64_t size, int zero, ndarr_t* out){
 
     size_t nbytes = dnaa_store_bytes(size);
     dnaa_store_t* st;
@@ -350,7 +351,7 @@ static int dnaa_store_new(uint64_t nrows, uint64_t ncols, uint64_t size, ndarr_t
         return DN_ERR_MEMORY;
     }
 
-    st = (dnaa_store_t*)malloc(nbytes);
+    st = zero ? (dnaa_store_t*)calloc(1, nbytes) : (dnaa_store_t*)malloc(nbytes);
 
     if (st == NULL){
         return DN_ERR_MEMORY;
@@ -368,6 +369,7 @@ static int dnaa_store_new(uint64_t nrows, uint64_t ncols, uint64_t size, ndarr_t
                                                                                           : DN_ERR_MEMORY;
 
 }
+// -------------------------------------------------------------------------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -528,7 +530,9 @@ int arro_resize(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* arr){
     }
 
     // The new store first, so that a failure leaves the array unchanged.
-    status = dnaa_store_new(nrows, ncols, size, &d);
+    // Fresh allocations (old == 0) use calloc() to avoid per-element oti_create_r() calls.
+    keep   = (size < old) ? size : old;
+    status = dnaa_store_new_z(nrows, ncols, size, keep == 0, &d);
 
     if (status != DN_OK){
         return status;
@@ -536,19 +540,24 @@ int arro_resize(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* arr){
 
     // Move the kept element structs (their coefficient buffers change owner), add real zeros.
     st_new = (dnaa_store_t*)nd_buffer_base(d.buf);
-    keep   = (size < old) ? size : old;
 
     if (keep > 0){
         memcpy(st_new->e, arro_data(arr), (size_t)keep * sizeof(otinum_t));
-    }
+        st_new->n = keep;
 
-    st_new->n = keep;
+        for (e = keep; e < size; e++){
 
-    for (e = keep; e < size; e++){
+            st_new->e[e] = oti_create_r(0.0, trc_order);
+            st_new->n    = e + 1;
 
-        st_new->e[e] = oti_create_r(0.0, trc_order);
-        st_new->n    = e + 1;
-
+        }
+    } else {
+        if (trc_order != 0){
+            for (e = 0; e < size; e++){
+                st_new->e[e].trc_order = trc_order;
+            }
+        }
+        st_new->n = size;
     }
 
     // The old store frees the elements past the new size; the moved ones are no longer its own.

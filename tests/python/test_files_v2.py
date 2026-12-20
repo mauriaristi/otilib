@@ -28,11 +28,6 @@ XF_OTS = []   # ots-v2 landed (2026-11-02): markers removed
 XF_OTI = []   # oti-v2 landed (2026-11-02): markers removed
 
 # The one v2 header rule (11.12), all three writers follow it (py header / py-ss header milestones).
-# 'OTS' rank 3: a row that cannot exist yet (no Python holder of a semi-sparse array with more than 2
-# dimensions before Phase 8; the C reader / writer take ndim up to 31)
-XF_OTS_3D = pytest.mark.xfail(strict=True, raises=ValueError,
-                              reason="no 3-D semi-sparse holder in Python before Phase 8")
-
 LAYOUT_BYTE = {"OTD": 9, "OTS": 44, "OTI": 44}   # the layout flag slot of each format
 
 MAGICS = {"OTD": b"\x93OTD", "OTS": b"\x93OTS", "OTI": b"\x93OTI"}
@@ -892,7 +887,7 @@ def test_other_format_files_are_refused(tmp_path, magic):
     pytest.param("OTS", [1, 3], ()),
     pytest.param("OTS", [1, 3], (5,)),
     pytest.param("OTS", [1, 3], (2, 3)),
-    pytest.param("OTS", [1, 3], (2, 3, 4), marks=XF_OTS_3D),
+    pytest.param("OTS", [1, 3], (2, 3, 4)),
     pytest.param("OTI", [1, 2], ()),
     pytest.param("OTI", [1, 2], (5,)),
     pytest.param("OTI", [1, 2], (2, 3))])

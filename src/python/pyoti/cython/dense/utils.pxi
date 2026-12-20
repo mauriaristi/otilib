@@ -17,6 +17,29 @@ cdef extern from "oti/comm.h":
 
 
 # ********************************************************************************************************
+cdef inline bint _is_real_ndarray(object obj):
+    """
+    Return True for a real numeric numpy.ndarray (floating, integer or bool).
+    """
+
+    cdef object dt
+
+    if not isinstance(obj, np.ndarray):
+
+        return False
+
+    # end if
+
+    dt = (<np.ndarray>obj).dtype
+    return (np.issubdtype(dt, np.floating)
+            or np.issubdtype(dt, np.integer)
+            or np.issubdtype(dt, np.bool_))
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
 def _unrank(index, order):
     """
     Return the sorted global base labels of a global direction (index, order).

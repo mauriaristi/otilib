@@ -158,10 +158,8 @@ static feoarrss_t ss_from_fe(const feoarr_t* fe){
 
     feoarrss_t s = feoarrss_init();
 
-    s.arr   = ss_from_oarr(&fe->arr);
-    s.nrows = fearr_nrows(fe);
-    s.ncols = fearr_ncols(fe);
-    s.nip   = fearr_nip(fe);
+    s.arr = ss_from_oarr(&fe->arr);
+    (void)feoarrss_set_shape(fearr_nrows(fe), fearr_ncols(fe), fearr_nip(fe), &s);
 
     return s;
 
@@ -273,7 +271,8 @@ static int fe_matches_ss(const feoarr_t* fe, const feoarrss_t* s, double tol){
     bases_t i;
     int ok = oarr_nact(&fe->arr) == oarrss_nbases(&s->arr)
              && oarr_trc_order(&fe->arr) == oarrss_trc_order(&s->arr)
-             && fearr_nrows(fe) == s->nrows && fearr_ncols(fe) == s->ncols && fearr_nip(fe) == s->nip
+             && fearr_nrows(fe) == feoarrss_nrows(s) && fearr_ncols(fe) == feoarrss_ncols(s)
+             && fearr_nip(fe) == feoarrss_nip(s)
              && oarr_size(&fe->arr) == oarrss_size(&s->arr);
 
     for (i = 0; ok && i < oarrss_nbases(&s->arr); i++){
@@ -1090,12 +1089,9 @@ static void test_dot_integrate(dhelpl_t dhl){
                 feoarrss_t qi = feoarrss_init();
 
                 fearr_from_oarr_to(&integ, 1, &fi);
-                qi.arr   = qint;
-                qi.nrows = 2;
-                qi.ncols = 3;
-                qi.nip   = 1;
-                oarrss_set_matrix_shape(&qi.arr, 1, 6);
+                feoarrss_from_oarrss_to(&qint, 1, &qi);
                 ok = ok && fe_matches_ss(&fi, &qi, TOL_SS);
+                feoarrss_free(&qi);
                 fearr_free(&fi);
             }
             snprintf(ctx, sizeof(ctx), "integrate nip %llu T=%u (%s)", (unsigned long long)nip,

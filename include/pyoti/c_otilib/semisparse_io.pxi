@@ -29,6 +29,8 @@ cdef extern from "oti/semisparse.h" nogil:
         SSIO_TYPE_SCALAR
         SSIO_TYPE_AOS
         SSIO_TYPE_SOA
+        SSIO_LAYOUT_F
+        SSIO_LAYOUT_C
         SSIO_VERSION
         SSIO_MAX_NDIM
 

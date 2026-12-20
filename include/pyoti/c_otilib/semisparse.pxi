@@ -218,6 +218,30 @@ cdef extern from "oti/semisparse.h" nogil:
     int oarrss_get_order_im_to(ord_t order, const oarrss_t *arr, oarrss_t *res)
     int oarrss_compact_to(const oarrss_t *arr, oarrss_t *res)
 
+    int oarrss_zeros_nd_to(const bases_t *bases, bases_t k, int32_t ndim, const int64_t *shape,
+                           int32_t layout, ord_t trc_order, oarrss_t *res)
+    int oarrss_from_real_nd_to(const ndarr_t *data, ord_t trc_order, int32_t layout, oarrss_t *res)
+    int oarrss_from_ssoti_to(const ssotinum_t *num, oarrss_t *res)
+    int oarrss_get_elem_to(const oarrss_t *arr, int32_t n, const int64_t *index, ssotinum_t *res)
+    int oarrss_view_matrix(const oarrss_t *arr, uint64_t nrows, uint64_t ncols, oarrss_t *view)
+    int oarrss_grow_layout(oarrss_t *arr, const bases_t *bases, bases_t k, ord_t trc_order)
+    int oarrss_assign_to(const oarrss_t *src, oarrss_t *dst)
+    int oarrss_view_index(const oarrss_t *src, int32_t nidx, const nd_index_t *idx, oarrss_t *res)
+    int oarrss_view_transpose(const oarrss_t *src, int32_t naxes, const int32_t *axes,
+                              oarrss_t *res)
+    int oarrss_view_reshape(const oarrss_t *src, int32_t ndim, const int64_t *shape,
+                            int32_t layout, oarrss_t *res)
+    int oarrss_reshape_copy_to(const oarrss_t *src, int32_t ndim, const int64_t *shape,
+                               int32_t layout, oarrss_t *res)
+    int oarrss_reshape_root(oarrss_t *arr, int32_t ndim, const int64_t *shape)
+    int oarrss_index_get_to(const oarrss_t *src, int32_t nidx, const nd_index_t *idx, oarrss_t *res)
+    int oarrss_index_set(oarrss_t *dst, int32_t nidx, const nd_index_t *idx, const oarrss_t *src)
+    int oarrss_index_set_o(oarrss_t *dst, int32_t nidx, const nd_index_t *idx,
+                           const ssotinum_t *num)
+    int oarrss_index_set_r(oarrss_t *dst, int32_t nidx, const nd_index_t *idx, coeff_t val)
+    int oarrss_is_shared(const oarrss_t *arr)
+    void oarrss_raise_act(oarrss_t *arr, ord_t act)
+
     int oarrss_sum_OO_to(const oarrss_t *a, const oarrss_t *b, oarrss_t *res, dhelpl_t dhl)
     int oarrss_sum_oO_to(const ssotinum_t *a, const oarrss_t *b, oarrss_t *res, dhelpl_t dhl)
     int oarrss_sum_rO_to(coeff_t a, const oarrss_t *b, oarrss_t *res, dhelpl_t dhl)
@@ -270,24 +294,35 @@ cdef extern from "oti/semisparse.h" nogil:
     int oarrss_lu_solve(const oarrss_lu_t *lu, const oarrss_t *b, oarrss_t *res, dhelpl_t dhl)
     int oarrss_solve_to(const oarrss_t *a, const oarrss_t *b, oarrss_t *res, dhelpl_t dhl)
     int oarrss_inv_to(const oarrss_t *a, oarrss_t *res, dhelpl_t dhl)
+    # OARR_DET_ERROR / OARR_DET_EXACT are declared in dense.pxi (same c_otilib scope).
+    int oarrss_det_ex_to(const oarrss_t *a, int32_t singular, ssotinum_t *res, dhelpl_t dhl)
     int oarrss_det_to(const oarrss_t *a, ssotinum_t *res, dhelpl_t dhl)
+    int oarrss_det_nd_to(const oarrss_t *a, int32_t singular, oarrss_t *res, dhelpl_t dhl)
 
     ctypedef struct arrss_t:
-        ssotinum_t *p_data
-        uint64_t nrows
-        uint64_t ncols
-        uint64_t size
-        flag_t flag
+        # ndarr_t elems (declared later; use the accessors)
+        pass
 
+    ssotinum_t *arrss_data(const arrss_t *a)
+    ndarr_t *arrss_elems(arrss_t *a)
+    int32_t arrss_ndim(const arrss_t *a)
+    int64_t arrss_shape(const arrss_t *a, int32_t d)
+    uint64_t arrss_nrows(const arrss_t *a)
+    uint64_t arrss_ncols(const arrss_t *a)
+    uint64_t arrss_size(const arrss_t *a)
+    void arrss_init_empty(arrss_t *arr)
     arrss_t arrss_init()
     arrss_t arrss_zeros(uint64_t rows, uint64_t cols, ord_t order)
+    int arrss_zeros_to(uint64_t rows, uint64_t cols, ord_t order, arrss_t *res)
+    int arrss_reshape(int32_t ndim, const int64_t *shape, arrss_t *arr)
+    int arrss_zeros_nd_to(int32_t ndim, const int64_t *shape, ord_t order, arrss_t *res)
     int arrss_resize(uint64_t rows, uint64_t cols, ord_t order, arrss_t *arr)
     void arrss_free(arrss_t *arr)
     arrss_t arrss_copy(const arrss_t *arr)
     int arrss_copy_to(const arrss_t *arr, arrss_t *res)
     const ssotinum_t *arrss_get_item_ptr(uint64_t i, uint64_t j, const arrss_t *arr)
     int arrss_set_item(const ssotinum_t *num, uint64_t i, uint64_t j, arrss_t *arr)
-    void arrss_set_item_r(coeff_t value, uint64_t i, uint64_t j, arrss_t *arr)
+    int arrss_set_item_r(coeff_t value, uint64_t i, uint64_t j, arrss_t *arr)
     arrss_t arrss_from_arrso(const arrso_t *arr, dhelpl_t dhl)
     arrso_t arrss_to_arrso(const arrss_t *arr, dhelpl_t dhl)
     int arrss_to_oarrss(const arrss_t *arr, oarrss_t *res)

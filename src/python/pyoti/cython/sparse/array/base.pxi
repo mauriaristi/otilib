@@ -777,6 +777,16 @@ cdef class matso:
     tlhs = type(self)
     trhs = type(other)
 
+    if _is_real_ndarray(self):
+
+      return _sp_from_real_ndarray(self) + other
+
+    elif _is_real_ndarray(other):
+
+      return self + _sp_from_real_ndarray(other)
+
+    # end if
+
     _check_elementwise("addition", self, other, None, True)
 
     if _shapes_differ(self, other):
@@ -872,6 +882,16 @@ cdef class matso:
     tlhs = type(self)
     trhs = type(other)
 
+    if _is_real_ndarray(self):
+
+      return _sp_from_real_ndarray(self) - other
+
+    elif _is_real_ndarray(other):
+
+      return self - _sp_from_real_ndarray(other)
+
+    # end if
+
     _check_elementwise("subtraction", self, other, None, True)
 
     if _shapes_differ(self, other):
@@ -966,6 +986,16 @@ cdef class matso:
     
     tlhs = type(self)
     trhs = type(other)
+
+    if _is_real_ndarray(self):
+
+      return _sp_from_real_ndarray(self) * other
+
+    elif _is_real_ndarray(other):
+
+      return self * _sp_from_real_ndarray(other)
+
+    # end if
 
     _check_elementwise("multiplication", self, other, None, True)
 
@@ -1064,6 +1094,16 @@ cdef class matso:
     tlhs = type(self)
     trhs = type(other)
 
+    if _is_real_ndarray(self):
+
+      return _sp_from_real_ndarray(self) / other
+
+    elif _is_real_ndarray(other):
+
+      return self / _sp_from_real_ndarray(other)
+
+    # end if
+
     _check_elementwise("division", self, other, None, True)
 
     if _shapes_differ(self, other):
@@ -1136,6 +1176,20 @@ cdef class matso:
     """
     #***************************************************************************
 
+    if _is_real_ndarray(self):
+
+      return dot(_sp_from_real_ndarray(self), other)
+
+    elif _is_real_ndarray(other):
+
+      return dot(self, _sp_from_real_ndarray(other))
+
+    elif isinstance(self, np.ndarray) or isinstance(other, np.ndarray):
+
+      return NotImplemented
+
+    # end if
+
     return dot(self, other)
 
   #-----------------------------------------------------------------------------
@@ -1146,6 +1200,16 @@ cdef class matso:
     PURPOSE: Reflected matrix multiplication overload (other @ self).
     """
     #***************************************************************************
+
+    if _is_real_ndarray(other):
+
+      return dot(_sp_from_real_ndarray(other), self)
+
+    elif isinstance(other, np.ndarray):
+
+      return NotImplemented
+
+    # end if
 
     return dot(other, self)
 

@@ -134,10 +134,9 @@ def test_soa_real_and_block_view():
     assert np.shares_memory(writable, view)
     writable[1, 2] = 0.75
     assert zero[1, 2].get_im(1) == pytest.approx(0.75)
-    reference = weakref.ref(zero)
+    # nd_buffer_t tracks the export natively in C: deleting the parent keeps the view valid.
     del zero
     gc.collect()
-    assert reference() is not None
     assert view[1, 2] == pytest.approx(0.75)
 
 # end function

@@ -96,16 +96,16 @@ first, as in NumPy.
 4. Views
 ~~~~~~~~
 
-In ``pyoti.dense``, basic slices, ``.T`` and ``reshape`` of an ``omat`` are **views**: writes through
-them reach the parent (``reshape`` is a view when the memory layout allows it, otherwise a copy; for
-example the reshape of a default ``'F'`` array is a copy, that of a ``layout='C'`` array a view).
-``pyoti.real.dmat`` slices are views too. In ``pyoti.sparse``, ``pyoti.semisparse`` and for AoS
-arrays and Gauss types they are copies. Because the answer depends on the algebra, write code that
-works with both:
+In ``pyoti.dense`` (``omat``) and ``pyoti.semisparse`` (``oarrss``), basic slices, ``.T`` and
+``reshape`` are **views**: writes through them reach the parent (``reshape`` is a view when the
+memory layout allows it, otherwise a copy; for example the reshape of a default ``'F'`` array is a
+copy, that of a ``layout='C'`` array a view). ``pyoti.real.dmat`` slices are views too. In
+``pyoti.sparse``, and for AoS arrays (``arro``, ``arrss``) and Gauss types, they are copies.
+Because the answer depends on the algebra, write code that works with both:
 
 .. code-block:: python
 
-   # before (1.x, dense)                    # after (2.0, dense omat)
+   # before (1.x, dense/semisparse)         # after (2.0, dense omat / semisparse oarrss)
    row = A[0]       # (1, n), a copy        row = A[0]           # (n,), a view
    row[0, 0] = 42.0 # A unchanged           row[0] = 42.0        # A[0, 0] is now 42.0
 
@@ -114,11 +114,8 @@ works with both:
    A[0, :] = new_row      # one subscript: writes into A
 
 A chained assignment such as ``A[1:3][0] = v`` writes into ``A`` only when the first subscript is a view
-(dense ``omat``); elsewhere it writes into a discarded copy. Use one subscript: ``A[1, :] = v``.
-
-.. Phase 8 flag: semi-sparse ``oarrss`` slices, ``.T`` and ``reshape`` become views in the 2.0.0
-   release (contracts A2); until then they are copies. Update the view paragraph above, the
-   checklist and CHANGELOG "Breaking" item 4 when Phase 8 lands.
+(dense ``omat`` or semi-sparse ``oarrss``); elsewhere it writes into a discarded copy. Use one subscript:
+``A[1, :] = v``.
 
 Static array classes (``omatmXnY``, ...) keep the 1.x matrix indexing and copies; they are provisional
 in 2.0 and will follow ``pyoti.dense`` in a later 2.x release.
@@ -209,12 +206,18 @@ pairing), ``trunc_dot`` (a truncated matrix product) and ``gauss_integrate`` kee
 ``solve(A, b)`` follows ``numpy.linalg.solve``; ``solve(csr, b)`` returns the shape of ``b``; ``csr @ b``
 gives ``(m,)`` for ``b`` of shape ``(n,)``.
 
-In ``pyoti.dense``, ``dot`` of operands with more than two dimensions raises ``ValueError`` (use
-``matmul`` or ``@``).
+In ``pyoti.dense`` and ``pyoti.semisparse``, ``dot`` of operands with more than two dimensions
+raises ``ValueError`` (use ``matmul`` or ``@``).
 
-Broadcasting between ``(n,)`` and ``(n, 1)`` gives ``(n, n)`` in ``pyoti.dense`` SoA arrays (``omat``),
-as in NumPy; dense AoS arrays (``arro``), sparse and semi-sparse arrays only broadcast between equal
-shapes, scalars and single-element arrays, and raise ``ValueError`` for anything else.
+Broadcasting follows NumPy in ``pyoti.dense`` (``omat`` and ``arro``) and ``pyoti.semisparse``
+(``oarrss`` and ``arrss``); ``pyoti.sparse`` only broadcasts between equal shapes, scalars and
+single-element arrays, and raises ``ValueError`` for anything else.
+
+``array(x)`` in ``pyoti.dense`` and ``pyoti.semisparse`` never creates a Gauss array unless
+``nip=`` is passed explicitly (Rule C2); a 3-D ``array(x, nip=K)`` takes integration points on axis 0
+``(nip, nrows, ncols)`` and raises ``ValueError`` when ``K != x.shape[0]``. Real numeric NumPy
+arrays (``floating``, ``integer``, ``bool_``) interoperate with ``pyoti.dense``,
+``pyoti.semisparse`` and ``pyoti.sparse`` via ``+ - * / @`` (``__array_ufunc__ = None``).
 
 9. Saved files
 ~~~~~~~~~~~~~~
@@ -264,7 +267,8 @@ Code written for ``set_global_algebra`` should work with ``pyoti.sparse``, ``pyo
 
 * one subscript per assignment (``A[i, :] = v``, not ``A[i:j][k] = v``);
 * no reliance on a slice being a view or a copy; use ``.copy()`` for independence;
-* equal shapes or scalars in elementwise operations (dense ``omat`` alone broadcasts fully);
+* equal shapes or scalars in elementwise operations (``pyoti.dense`` and ``pyoti.semisparse``
+  broadcast fully);
 * ``(n, 1)`` columns where ``fem`` expects them, created explicitly with ``zeros((n, 1))``;
 * ``shape`` instead of ``nrows`` / ``ncols``;
 * size arrays with ``nbases=`` / ``bases=`` / ``order=`` before taking views of them;
@@ -297,10 +301,10 @@ Diagnosing errors
      - A layout change while a view or export is alive. Delete the view, or size the array first
        with ``reserve(...)`` or ``nbases=`` / ``bases=`` / ``order=``.
    * - ``ValueError: broadcasting between shapes ... is supported by pyoti.dense only``
-     - ``(n,)`` mixed with ``(n, 1)`` in sparse or semi-sparse. Use equal shapes or a scalar.
+     - ``(n,)`` mixed with ``(n, 1)`` in ``pyoti.sparse``. Use equal shapes or a scalar.
    * - ``ValueError: ... arrays have at most 2 dimensions``
-     - ``None`` / ``...`` that adds an axis, or ``reshape`` to more than two dimensions, in sparse,
-       ``dmat`` or semi-sparse.
+     - ``None`` / ``...`` that adds an axis, or ``reshape`` to more than two dimensions, in sparse
+       or ``dmat``.
    * - ``MemoryError`` from ``zeros(..., nbases=K)``
      - ``K`` is too large for the memory budget; pass the true number of bases.
 
@@ -310,7 +314,8 @@ Other behaviour changes
 
 * ``bool(A)`` is ``len(A) > 0``: an empty array is ``False`` (1.x: always ``True``).
 * ``pyoti.sparse``: an empty extended slice (``A[:-6:2]``, ``A[5:5:2]``) is empty; 1.x returned one row.
-* ``pyoti.sparse``: ``numpy_array * matso`` raises ``TypeError`` (1.x: ``ValueError``);
+* ``pyoti.sparse``: ``numpy_array * matso`` works for real numeric NumPy dtypes (``floating``,
+  ``integer``, ``bool_``) and raises ``TypeError`` for complex/object/string/bytes/void dtypes;
   ``np.float64(2) * A`` still gives a ``matso``.
 * ``pyoti.real``: ``inv``, ``det`` and ``solve`` of a non-square ``dmat`` raise ``LinAlgError`` (as
   NumPy) instead of ending the process.

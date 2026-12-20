@@ -710,6 +710,10 @@ cdef class arro:
 
             other = other.to_aos()
 
+        elif _is_real_ndarray(other):
+
+            other = _to_aos(_soa_from_numpy(other, 0))
+
         else:
 
             return NotImplemented
@@ -1337,7 +1341,11 @@ cdef class arro:
         cdef arro rhs
         cdef int status
 
-        if not isinstance(other, arro):
+        if _is_real_ndarray(other):
+
+            other = _to_aos(_soa_from_numpy(other, 0))
+
+        elif not isinstance(other, arro):
 
             return NotImplemented
 

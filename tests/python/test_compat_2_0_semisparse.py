@@ -315,18 +315,14 @@ def test_empty_tuple_key_of_a_zero_dimensional_array_gives_a_scalar():
 # ********************************************************************************************************
 def test_newaxis_is_a_rank_error():
     """
-    Row 1: ``A[None]`` raises ``ValueError`` in ``pyoti.semisparse`` until Phase 8 (the rank limit of
-    2, 11.1); ``A[..., 0]`` is supported and gives ``(3,)``.
+    Row 1 (Phase 8): ``A[None]`` inserts a leading axis in ``pyoti.semisparse``; ``A[..., 0]`` gives
+    ``(3,)``.
     """
 
     array, real = _make((3, 4))
 
-    with pytest.raises(ValueError, match="at most 2 dimensions"):
-
-        array[None]
-
-    # end with
-
+    assert array[None].shape == (1, 3, 4)
+    np.testing.assert_array_equal(_real(array[None]), real[None])
     assert array[..., 0].shape == (3,)
 
 # end function
@@ -336,14 +332,12 @@ def test_newaxis_is_a_rank_error():
 # ********************************************************************************************************
 def test_three_dimensional_arrays_are_refused():
     """
-    11.1: ndim > 2 raises ``ValueError("... arrays have at most 2 dimensions")``.
+    Phase 8: semi-sparse supports n-D arrays beyond 2 dimensions.
     """
 
-    with pytest.raises(ValueError, match="at most 2 dimensions"):
-
-        ss.zeros((2, 3, 4))
-
-    # end with
+    arr = ss.zeros((2, 3, 4))
+    assert arr.shape == (2, 3, 4)
+    assert arr.ndim == 3
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -665,21 +659,14 @@ def test_assignment_from_an_overlapping_slice_is_a_snapshot(operation):
 # ********************************************************************************************************
 def test_broadcasting_is_limited_to_equal_shapes_and_scalars():
     """
-    Row 2 / 11.2: semi-sparse supports broadcasting only between equal shapes and against scalars; mixing
-    ``(n,)`` and ``(n, 1)`` raises ``ValueError`` naming ``pyoti.dense`` instead of building an
-    ``(n, n)`` array.
+    Row 2 / Phase 8: semi-sparse supports full NumPy broadcasting including ``(n,)`` and ``(n, 1)``.
     """
 
     x, xreal = _make((4,), 1)
     y, yreal = _make((4, 1), 2)
     z, zreal = _make((4,), 3)
 
-    with pytest.raises(ValueError, match="pyoti.dense only"):
-
-        x + y
-
-    # end with
-
+    np.testing.assert_allclose(_real(x + y), xreal + yreal)
     np.testing.assert_allclose(_real(x + z), xreal + zreal)
     np.testing.assert_allclose(_real(x + 2.0), xreal + 2.0)
     np.testing.assert_allclose(_real(2.0 * x), 2.0 * xreal)
@@ -691,8 +678,7 @@ def test_broadcasting_is_limited_to_equal_shapes_and_scalars():
 # ********************************************************************************************************
 def test_slices_are_copies():
     """
-    Row 4: ``oarrss`` slices and ``.T`` are copies in 7b (views from Phase 8, A2): a write through a
-    slice never reaches the parent. This test pins the 7b behaviour and changes in Phase 8.
+    Row 4 (Phase 8, A2): ``oarrss`` slices and ``.T`` are views; writes reach the parent.
     """
 
     array, real = _make((3, 4))
@@ -700,9 +686,12 @@ def test_slices_are_copies():
     transposed = array.T
 
     row[0] = 42.0
+    assert float(_real(array)[0, 0]) == 42.0
     transposed[0, 0] = 43.0
-
-    np.testing.assert_array_equal(_real(array), real)
+    assert float(_real(array)[0, 0]) == 43.0
+    expected = real.copy()
+    expected[0, 0] = 43.0
+    np.testing.assert_array_equal(_real(array), expected)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -711,15 +700,16 @@ def test_slices_are_copies():
 # ********************************************************************************************************
 def test_chained_assignment_writes_into_a_discarded_copy():
     """
-    Row 4 / S3: ``A[1:3][0] = v`` writes into a discarded copy for ``oarrss`` between 7b and Phase 8,
-    like NumPy fancy indexing; portable code uses one subscript.
+    Row 4 / S3 (Phase 8, A2): ``A[1:3][0] = v`` writes through the view into ``oarrss``.
     """
 
     array, real = _make((4, 3))
 
     array[1:3][0] = 5.0
 
-    np.testing.assert_array_equal(_real(array), real)
+    expected = real.copy()
+    expected[1, :] = 5.0
+    np.testing.assert_array_equal(_real(array), expected)
 
 # end function
 # --------------------------------------------------------------------------------------------------------

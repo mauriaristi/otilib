@@ -1274,8 +1274,16 @@ int csrss_solve_rhs(const csrss_t* K, oarrss_t* u, ord_t n, dhelpl_t dhl){
     csrss_remap_t rK;
     int st = CSRSS_OK;
 
-    if (K->nrows != K->ncols || K->ncols != oarrss_nrows(u)){
+    if (K->nrows != K->ncols || K->ncols != oarrss_nrows(u) || oarrss_ndim(u) != 2){
         return CSRSS_ERR_SIZE;
+    }
+
+    if (!(u->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
+    if (!oarrss_canon(u)){
+        return OTI_ERR_LAYOUT;
     }
 
     if (n == 0 || n > utrc){

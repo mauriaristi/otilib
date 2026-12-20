@@ -400,7 +400,7 @@ cdef oarrss _csr_matmul(csr_matrix K, object other):
     cdef csrss_t view = _csr_view(K)
     cdef int status
 
-    if x._ndim == 0:
+    if oarrss_ndim(&x.arr) == 0:
 
         raise ValueError(_ndmsg("matmul_zero_d", 1))
 
@@ -413,7 +413,14 @@ cdef oarrss _csr_matmul(csr_matrix K, object other):
     # end with
 
     _csr_status("matmul", status)
-    return _same_nd(result, x)
+
+    if oarrss_ndim(&x.arr) == 1:
+
+        _soa_relabel(result, (oarrss_nrows(&result.arr),))
+
+    # end if
+
+    return result
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -697,7 +704,13 @@ def _csr_solve(csr_matrix K, rhs, out=None, solver='SuperLU', solver_args=None):
 
     # end if
 
-    return _finish(_same_nd(u, b), out)
+    if len(b.shape) == 1:
+
+        _soa_relabel(u, b.shape)
+
+    # end if
+
+    return _finish(u, out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -705,6 +718,9 @@ def _csr_solve(csr_matrix K, rhs, out=None, solver='SuperLU', solver_args=None):
 
 # ********************************************************************************************************
 cdef class csr_matrix:
+    # Opt out of NumPy ufunc dispatch so NumPy defers to our operators.
+    __array_ufunc__ = None
+
     """
     Compressed sparse row matrix of semi-sparse OTI numbers, like ``pyoti.sparse.csr_matrix``.
 
@@ -1012,9 +1028,7 @@ cdef class csr_matrix:
             Real part, no copy. The index arrays are read-only int64 in both cases.
         """
 
-        cdef object data = _export_view(self._val, oarrss_data(&self._val.arr),
-                                        oarrss_size(&self._val.arr),
-                                        (oarrss_size(&self._val.arr),), writeable)
+        cdef object data = _soa_export(self._val, 0, writeable).reshape(-1)
         cdef object ordered
 
         real = _sci_spr.csr_matrix((self._nrows, self._ncols), dtype=np.float64)

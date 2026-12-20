@@ -3410,9 +3410,12 @@ int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelp
 
     if (out.n > 0){
 
+        int64_t sa = (A->blocks.shape[0] <= 1) ? (int64_t)(nrows * ninner) : oarr_bstride(A);
+        int64_t sb = (B->blocks.shape[0] <= 1) ? (int64_t)(ninner * ncols) : oarr_bstride(B);
+
         memset(out.p_r, 0, out.n * sizeof(coeff_t));
-        status = dnok_matmul_acc(oarr_data(A), oarr_bstride(A), oarr_nact(A), 0, atop,
-                                 oarr_data(B), oarr_bstride(B), oarr_nact(B), 0, btop,
+        status = dnok_matmul_acc(oarr_data(A), sa, oarr_nact(A), 0, atop,
+                                 oarr_data(B), sb, oarr_nact(B), 0, btop,
                                  out.res_k, trc, nrows, ninner, ncols, 1.0, out.p_r,
                                  (int64_t)(nrows * ncols), work, dhl);
 

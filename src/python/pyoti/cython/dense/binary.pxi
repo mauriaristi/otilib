@@ -275,6 +275,12 @@ cdef object _array_binary(omat left, object other, str op, bint reverse, object 
 
     # end if
 
+    if _is_real_ndarray(other):
+
+        other = _soa_from_numpy(other, 0)
+
+    # end if
+
     if isinstance(other, omat):
 
         # The shapes broadcast (NumPy rules) in C; DN_ERR_SIZE (ValueError) when they cannot.
@@ -512,6 +518,12 @@ cdef object _aos_binary(arro left, object other, str op, bint reverse):
     else:
 
         op_id = 3
+
+    # end if
+
+    if _is_real_ndarray(other):
+
+        other = _to_aos(_soa_from_numpy(other, 0))
 
     # end if
 

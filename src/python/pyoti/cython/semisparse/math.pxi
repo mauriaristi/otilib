@@ -160,7 +160,7 @@ cdef object _unary(object value, str name, object out=None):
         # end with
 
         _soa_ok(name, status, &result)
-        return _finish(_nd(oarrss.wrap(result), array._ndim), out)
+        return _finish(oarrss.wrap(result), out)
 
     elif isinstance(value, arrss):
 
@@ -173,7 +173,7 @@ cdef object _unary(object value, str name, object out=None):
         # end with
 
         _aos_ok(name, status, &aos_result)
-        return _finish(_nd(arrss.wrap(aos_result), aos._ndim), out)
+        return _finish(arrss.wrap(aos_result), out)
 
     # end if
 

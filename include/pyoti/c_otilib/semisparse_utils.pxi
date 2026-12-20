@@ -30,10 +30,10 @@ cdef extern from "oti/semisparse.h" nogil:
     int oarrss_dot_product_OO_to(const oarrss_t *A, const oarrss_t *B, ssotinum_t *res,
                                  dhelpl_t dhl)
     int oarrss_rom_eval_to(const oarrss_t *arr, const coeff_t *deltas, oarrss_t *res)
-    void oarrss_get_all_ims_to(const oarrss_t *arr, bases_t nbasis, ord_t order, int derivs,
-                               coeff_t *out)
+    int oarrss_get_all_ims_to(const oarrss_t *arr, bases_t nbasis, ord_t order, int derivs,
+                              coeff_t *out)
     bases_t oarrss_order_max_base(ord_t p, const oarrss_t *arr)
-    void oarrss_get_order_im_array_to(ord_t p, const oarrss_t *arr, ndir_t width, coeff_t *out)
+    int oarrss_get_order_im_array_to(ord_t p, const oarrss_t *arr, ndir_t width, coeff_t *out)
     int oarrss_add_order_im_array(ord_t p, const coeff_t *inp, ndir_t width, oarrss_t *arr)
     int oarrss_moving_average_to(const oarrss_t *arr, uint64_t size, oarrss_t *res)
     int oarrss_interp1d_o_to(const oarrss_t *xvals, const oarrss_t *yvals, const ssotinum_t *x,

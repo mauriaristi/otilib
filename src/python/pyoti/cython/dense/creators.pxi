@@ -516,7 +516,8 @@ def array(arr, nbases=0, order=0, nip=0, layout="F"):
 
     Shapes follow NumPy (contracts 11.2 C1): a scalar gives a 0-D array, 1-D input a 1-D array, nested
     lists their nesting depth. The truncation order is the larger of ``order`` and the orders of the
-    elements. With ``nip`` (or a 3-D input of Gauss values) the 1.x matrix rule builds a Gauss array.
+    elements. With ``nip > 0`` a Gauss array is built (a 3-D input has shape ``(nip, nrows, ncols)``,
+    with the first axis carrying the integration points; ``nip`` must equal ``shape[0]``).
 
     Parameters
     ----------
@@ -651,19 +652,23 @@ def array(arr, nbases=0, order=0, nip=0, layout="F"):
         dims = (values.shape[0], 1)
         values = values.reshape(values.shape[0], 1)
 
-    elif values.ndim == 2 or values.ndim == 3:
+    elif values.ndim == 2:
 
         dims = (values.shape[0], values.shape[1])
+
+    elif values.ndim == 3:
+
+        if nip != values.shape[0]:
+
+            raise ValueError(_ndmsg("array_nip", nip, values.shape[0]))
+
+        # end if
+
+        dims = (values.shape[1], values.shape[2])
 
     else:
 
         raise ValueError("Error: Can not create an array of such dimensions.")
-
-    # end if
-
-    if values.ndim == 3:
-
-        nip = values.shape[2]
 
     # end if
 
@@ -677,7 +682,7 @@ def array(arr, nbases=0, order=0, nip=0, layout="F"):
 
                 for k in range(nip):
 
-                    result.set_ijk(values[i, j, k], i, j, k)
+                    result.set_ijk(values[k, i, j], i, j, k)
 
                 # end for
 

@@ -112,6 +112,12 @@ cdef object _scalar_binary(otinum left, object other, int op, bint reverse):
 
     # end if
 
+    if _is_real_ndarray(other):
+
+        return _array_binary(_soa_from_numpy(other, 0), left, _OP_NAMES[op], not reverse)
+
+    # end if
+
     rhs = _to_operand(other)
 
     if rhs is None:

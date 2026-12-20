@@ -697,7 +697,7 @@ def test_reshape_refuses_a_wrong_size(alg):
 
 
 # ********************************************************************************************************
-@pytest.mark.parametrize("alg", _algebras(names=("sparse", "semisparse", "real")))
+@pytest.mark.parametrize("alg", _algebras(names=("sparse", "real")))
 def test_reshape_beyond_two_dimensions_is_a_value_error(alg):
     """
     Check that a ``reshape`` to three dimensions raises ``ValueError`` where the rank limit is 2 (F8).

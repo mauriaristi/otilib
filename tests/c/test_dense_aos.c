@@ -334,7 +334,7 @@ static void compare_arro(const char* tag, const arro_t* a, arrso_t* o, const arr
         compare_num_vs_soti(label, &arro_data(a)[e], &o->p_data[e], TOL_SPARSE, dhl);
 
         if (s != NULL){
-            compare_num_vs_ssoti(label, &arro_data(a)[e], &s->p_data[e], TOL_SEMI);
+            compare_num_vs_ssoti(label, &arro_data(a)[e], &arrss_data(s)[e], TOL_SEMI);
         }
 
     }

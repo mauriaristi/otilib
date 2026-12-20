@@ -128,49 +128,55 @@ cdef tuple _lshape(int ndim, uint64_t nrows, uint64_t ncols):
 # ********************************************************************************************************
 cdef object _nd(object value, int ndim):
     """
-    Give a freshly built semi-sparse array its logical ndim (vectors are stored as columns).
-
-    Parameters
-    ----------
-    value : oarrss or arrss or object
-        Array; anything else is returned unchanged.
-    ndim : int
-        Logical ndim; 1 turns a 1 x n struct into n x 1 (same memory order); 0 requires one element.
-
-    Returns
-    -------
-    object
-        ``value``.
+    Reshape a freshly built 2-D array to logical ndim 0 or 1 (vectors stored as columns).
     """
 
-    cdef oarrss soa
-    cdef arrss aos
+    cdef int64_t dims[OTI_ND_MAXDIM]
+    cdef tuple shape
 
-    if isinstance(value, oarrss):
+    if ndim >= 2:
 
-        soa = value
+        return value
 
-        if ndim < 2 and oarrss_nrows(&soa.arr) == 1:
+    # end if
 
-            oarrss_set_matrix_shape(&soa.arr, oarrss_ncols(&soa.arr), 1)
+    shape = value.shape
+
+    if len(shape) == ndim:
+
+        return value
+
+    # end if
+
+    if ndim == 0:
+
+        if value.size == 1:
+
+            if isinstance(value, oarrss):
+
+                _soa_relabel(<oarrss>value, ())
+
+            elif isinstance(value, arrss):
+
+                _status("reshape", arrss_reshape(0, dims, &(<arrss>value).arr))
+
+            # end if
 
         # end if
 
-        soa._ndim = ndim if oarrss_ncols(&soa.arr) == 1 and (
-            ndim == 1 or oarrss_nrows(&soa.arr) == 1) else 2
+    elif ndim == 1:
 
-    elif isinstance(value, arrss):
+        dims[0] = value.size
 
-        aos = value
+        if isinstance(value, oarrss):
 
-        if ndim < 2 and aos.arr.nrows == 1:
+            _soa_relabel(<oarrss>value, (value.size,))
 
-            aos.arr.nrows = aos.arr.ncols
-            aos.arr.ncols = 1
+        elif isinstance(value, arrss):
+
+            _status("reshape", arrss_reshape(1, dims, &(<arrss>value).arr))
 
         # end if
-
-        aos._ndim = ndim if aos.arr.ncols == 1 and (ndim == 1 or aos.arr.nrows == 1) else 2
 
     # end if
 
@@ -183,43 +189,8 @@ cdef object _nd(object value, int ndim):
 # ********************************************************************************************************
 cdef object _same_nd(object result, object like):
     """
-    Give a same-shape result (an elementwise operation, a copy) the logical ndim of its operand.
-
-    Parameters
-    ----------
-    result : object
-        Result; returned unchanged unless it is a semi-sparse array with like's C dimensions.
-    like : object
-        Operand whose logical ndim the result takes.
-
-    Returns
-    -------
-    object
-        ``result``.
+    Return ``result`` directly (n-D C arrays already carry their exact shape).
     """
-
-    cdef int ndim
-
-    if isinstance(like, oarrss):
-
-        ndim = (<oarrss>like)._ndim
-
-    elif isinstance(like, arrss):
-
-        ndim = (<arrss>like)._ndim
-
-    else:
-
-        return result
-
-    # end if
-
-    if ndim != 2 and (isinstance(result, oarrss) or isinstance(result, arrss)) and (
-            result.size == like.size):
-
-        _nd(result, ndim)
-
-    # end if
 
     return result
 
@@ -231,25 +202,15 @@ cdef object _same_nd(object result, object like):
 cdef int _ndim_of(object value):
     """
     Logical ndim of a semi-sparse array, ``len(shape)`` of anything else with a shape.
-
-    Parameters
-    ----------
-    value : object
-        Array.
-
-    Returns
-    -------
-    int
-        Logical ndim.
     """
 
     if isinstance(value, oarrss):
 
-        return (<oarrss>value)._ndim
+        return oarrss_ndim(&(<oarrss>value).arr)
 
     elif isinstance(value, arrss):
 
-        return (<arrss>value)._ndim
+        return arrss_ndim(&(<arrss>value).arr)
 
     # end if
 
@@ -401,160 +362,13 @@ cdef int _check_alloc(object nbytes) except -1:
 
 
 # ********************************************************************************************************
-cdef class _SSExport:
-    """
-    Base object of a NumPy view of an oarrss buffer (``.real``, ``get_block``).
-
-    It keeps the exporting array alive and is registered (weakly) in ``_SS_EXPORTS``, so an operation
-    that would relayout the array can tell that views are alive.
-    """
-
-    cdef object owner
-    cdef object __weakref__
-
-    def __cinit__(self, owner):
-        self.owner = owner
-
-# end class
-# --------------------------------------------------------------------------------------------------------
-
-
-# Live exports of each oarrss / Gauss value: {owner: WeakSet of _SSExport} (both weak).
-_SS_EXPORTS = _weakref.WeakKeyDictionary()
-
-
-# ********************************************************************************************************
-cdef object _export_view(object owner, coeff_t *data, uint64_t count, object shape, bint writeable):
-    """
-    Build a tracked, column-major NumPy view of native coefficients.
-
-    Parameters
-    ----------
-    owner : oarrss or _ssfe
-        Array owning the buffer.
-    data : coeff_t *
-        First coefficient (not NULL when count > 0).
-    count : int
-        Number of coefficients.
-    shape : tuple
-        Shape of the view (Fortran order over the coefficients).
-    writeable : bool
-        Whether the view may be written.
-
-    Returns
-    -------
-    numpy.ndarray
-        The view; an empty array (not shared) when ``count`` is 0.
-    """
-
-    cdef np.npy_intp dims[1]
-    cdef np.ndarray flat
-    cdef _SSExport export
-    cdef object result
-
-    if count == 0 or data == NULL:
-
-        result = np.zeros(shape, dtype=np.float64)
-        result.flags.writeable = writeable
-        return result
-
-    # end if
-
-    dims[0] = count
-    flat = np.PyArray_SimpleNewFromData(1, dims, np.NPY_DOUBLE, <void *>data)
-    export = _SSExport(owner)
-    np.set_array_base(flat, export)
-
-    exports = _SS_EXPORTS.get(owner)
-
-    if exports is None:
-
-        exports = _weakref.WeakSet()
-        _SS_EXPORTS[owner] = exports
-
-    # end if
-
-    exports.add(export)
-    result = flat.reshape(shape, order="F")
-    result.flags.writeable = writeable
-    return result
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef bint _has_exports(object owner):
-    """
-    Whether a ``.real`` or ``get_block`` view of an array is alive.
-
-    Parameters
-    ----------
-    owner : oarrss or _ssfe
-        Array.
-
-    Returns
-    -------
-    bool
-        True while a view lives.
-    """
-
-    exports = _SS_EXPORTS.get(owner)
-
-    return exports is not None and len(exports) > 0
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef int _check_no_exports(object owner) except -1:
-    """
-    Refuse to relayout or swap the buffer of an array with live exports (rule G2's message).
-
-    Parameters
-    ----------
-    owner : oarrss or _ssfe
-        Array about to change its layout.
-
-    Raises
-    ------
-    BufferError
-        A view returned by ``.real`` or ``get_block`` is still alive.
-    """
-
-    if _has_exports(owner):
-
-        raise BufferError(_GROWTH_ERROR)
-
-    # end if
-
-    return 0
-
-# end function
-# --------------------------------------------------------------------------------------------------------
+# Exports are tracked natively by nd_buffer_t (Phase 8); _SS_EXPORTS is retired.
 
 
 # ********************************************************************************************************
 cdef bint _new_labels(const bases_t *have, bases_t nhave, const bases_t *want, bases_t nwant):
     """
     Whether a sorted label set holds a label that another sorted set lacks.
-
-    Parameters
-    ----------
-    have : bases_t *
-        Sorted labels of the array.
-    nhave : int
-        Their number.
-    want : bases_t *
-        Sorted labels of the value.
-    nwant : int
-        Their number.
-
-    Returns
-    -------
-    bool
-        True when ``want`` is not a subset of ``have``.
     """
 
     cdef bases_t i, j = 0
@@ -582,100 +396,18 @@ cdef bint _new_labels(const bases_t *have, bases_t nhave, const bases_t *want, b
 
 
 # ********************************************************************************************************
-cdef int _check_arr_growth(object owner, const oarrss_t *arr, const bases_t *bases, bases_t nbases,
-                           ord_t order) except -1:
-    """
-    Refuse a layout change of a native SoA buffer (an oarrss or a Gauss value's) with live exports.
-
-    Parameters
-    ----------
-    owner : oarrss or _ssfe
-        Python object owning ``arr`` (the key of its exports).
-    arr : oarrss_t *
-        Buffer about to receive a value.
-    bases : bases_t *
-        Sorted labels of the value.
-    nbases : int
-        Their number.
-    order : int
-        Truncation order of the value.
-
-    Raises
-    ------
-    BufferError
-        The value needs new labels or a higher order and a view of ``owner`` is alive.
-    """
-
-    if order > oarrss_trc_order(arr) or _new_labels(
-            oarrss_bases(arr), oarrss_nbases(arr), bases, nbases):
-
-        _check_no_exports(owner)
-
-    # end if
-
-    return 0
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef int _check_ss_growth(oarrss a, const bases_t *bases, bases_t nbases, ord_t order) except -1:
-    """
-    Refuse a layout change (new labels or a higher truncation order) of an array with live exports.
-
-    Parameters
-    ----------
-    a : oarrss
-        Array about to receive a value.
-    bases : bases_t *
-        Sorted labels of the value.
-    nbases : int
-        Their number.
-    order : int
-        Truncation order of the value.
-
-    Raises
-    ------
-    BufferError
-        The value needs a relayout and a view of ``a`` is alive.
-    """
-
-    return _check_arr_growth(a, &a.arr, bases, nbases, order)
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
 cdef np.ndarray _block_writeable(oarrss value, uint64_t index, ord_t order):
     """
-    Internal writable path: an untracked, writable (nrows, ncols) view of one direction block.
-
-    Library setters write through it right away and never hand it to users (contracts 11.11).
-
-    Parameters
-    ----------
-    value : oarrss
-        Array; the direction must be in its active set.
-    index, order : int
-        Global direction (order 0: the real block).
-
-    Returns
-    -------
-    numpy.ndarray
-        Fortran-ordered view of the C block, or an empty array for a zero-size array.
+    Internal writable path: a writable export of one direction block via nd_to_numpy.
     """
 
-    cdef coeff_t *block = oarrss_get_block(index, order, &value.arr)
-    cdef np.npy_intp dims[1]
-    cdef np.ndarray flat
+    cdef int64_t block = _local_block_idx(&value.arr, index, order)
 
-    if block == NULL or oarrss_size(&value.arr) == 0:
+    if block < 0:
 
         if oarrss_size(&value.arr) == 0:
 
-            return np.empty((oarrss_nrows(&value.arr), oarrss_ncols(&value.arr)), dtype=np.float64)
+            return np.empty(value.shape, dtype=np.float64)
 
         # end if
 
@@ -683,10 +415,7 @@ cdef np.ndarray _block_writeable(oarrss value, uint64_t index, ord_t order):
 
     # end if
 
-    dims[0] = oarrss_size(&value.arr)
-    flat = np.PyArray_SimpleNewFromData(1, dims, np.NPY_DOUBLE, <void *>block)
-    np.set_array_base(flat, value)
-    return flat.reshape((oarrss_nrows(&value.arr), oarrss_ncols(&value.arr)), order="F")
+    return _soa_export(value, block, True)
 
 # end function
 # --------------------------------------------------------------------------------------------------------

@@ -25,8 +25,9 @@ Details, before/after recipes and a checklist: [Migrating to OTIlib 2.0](doc/sou
 2. **Creators return NumPy shapes**: `zeros(n)` and `array(1-D)` give `(n,)`, and `array(scalar)`
    gives a 0-D array. Write `zeros((n, 1))` for a column.
 3. **Assignment broadcasts as NumPy does**: an `(n, 1)` column no longer fits an `(n,)` target.
-4. **Views**: in `pyoti.dense` (`omat`) basic slices, `.T` and `reshape` are views and writes reach
-   the parent. Whether a slice result shares memory is algebra-dependent; do not rely on either.
+4. **Views**: in `pyoti.dense` (`omat`) and `pyoti.semisparse` (`oarrss`) basic slices, `.T` and
+   `reshape` are views and writes reach the parent. Whether a slice result shares memory is
+   algebra-dependent; do not rely on either.
 5. **Read-only exports**: `.real` (all algebras), `get_block` and `csr_matrix.real` (all three
    algebras) are read-only. Use `.copy()`, `get_block(d, writeable=True)` or
    `csr_matrix.get_real(writeable=True)`. Unchanged: static arrays (provisional), sparse Gauss
@@ -176,15 +177,52 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
     `oarr_reshape_root` returns `OTI_ERR_BUSY` before `OTI_ERR_LAYOUT` when changing shape on a
     shared/exported root; `oarr_reserve` rejects shrinking `cap` on read-only roots with
     `OTI_ERR_READONLY`; `arrss_zeros`/`arrss_resize` and `ssoti_create_r` enforce `_MAXORDER_OTI`.
-  - Settled contracts (2026-12-19, `PLAN-ndarray-contracts.md` 11.2 and 11.12): Rule C2 (code
-    change deferred) specifies never creating a Gauss array without explicit `nip=`, first-axis
-    `(nip, nrows, ncols)` layout when `nip=` is given, and `ValueError` on mismatched `nip=` or 3-D
-    input in 2-D-only modules; `'OTI'` v2 bytes `32–39` stay reserved-zero with strict rejection.
+  - Settled contracts (2026-12-19, `PLAN-ndarray-contracts.md` 11.2 and 11.12): Rule C2 specifies
+    never creating a Gauss array without explicit `nip=`, first-axis `(nip, nrows, ncols)` layout
+    when `nip=` is given, and `ValueError` on mismatched `nip=` or 3-D input in 2-D-only modules;
+    `'OTI'` v2 bytes `32–39` stay reserved-zero with strict rejection.
+- **Phase 8 — semi-sparse n-D/views, unified `arrss_t`/`feoarrss_t`, 7c linalg, Rule C2, and NumPy protocol:**
+  - `oarrss_t` / `pyoti.semisparse` moved to full n-D (`0 .. OTI_ND_MAXDIM - 1`) with tracked views
+    (basic slices, `.T`, `reshape`), advanced indexing (integer arrays/lists, boolean masks, mixed
+    keys), full NumPy broadcasting via `nd_iter`, `layout='F'|'C'` on creators, `bases=` on `eye`,
+    native `nd_buffer_t` export tracking (retiring `_SS_EXPORTS` / `_SSExport` and the 2-D
+    `_ndim`/`_lk` logical-shape shim), and `'OTS'` v2 n-D save/read (`ndim` at bytes 40–43,
+    `SSIO_LAYOUT_F=1` / `SSIO_LAYOUT_C=2` at byte 44, uint64 extents at byte 64+).
+  - Semi-sparse Phase 7c linear algebra: `oarrss_det_ex_to` / `det(..., singular='error'|'exact')`
+    (closed forms `n <= 3`, LU `slogdet` `n >= 4`, Bird's division-free algorithm with exact
+    `frexp`/`ldexp` row scaling for `'exact'`), atomic `oarrss_det_nd_to`, stacked `matmul`, `solve`
+    (including 1-D `b`), `inv`, `det` via `oarrss_batch_run` + `oti_parallel_for_blas`, and Gauss
+    `solve` (`feoarrss_solve_to`, `feoarrss_det_ex_to`).
+  - `arrss_t` migrated onto `{ ndarr_t elems; }` with `ARRSS_W` static asserts, inline accessors,
+    `arrss_{init_empty,zeros_to,zeros_nd_to,reshape}`, `arrss_set_item_r -> int`, n-D
+    `arrss_to_oarrss`/`arrss_from_oarrss`/I/O, and `READONLY`/`BUSY` enforcement; fresh AoS `zeros`
+    (`keep == 0`) in both `src/c/dense/aos/aos.c` and `src/c/semisparse/array/array.c` use `calloc`
+    and initialize only `trc_order` (and `flag = 1` for `ssotinum_t`).
+  - `feoarrss_t` unified onto `{ oarrss_t arr; }` with `(nblocks, nip, nrows, ncols)` F-order
+    (`OARR_GAUSS`), `feoarrss_{nrows,ncols,nip,init_empty,move,zeros_to,det_ex_to,solve_to}`,
+    `feoarrss_set_shape -> int`, and `READONLY`/`BUSY` rules.
+  - `csrss_solve_rhs` enforces `CSRSS_ERR_SIZE` (`ndim != 2`), `OTI_ERR_READONLY`, and
+    `OTI_ERR_LAYOUT`.
+  - Rule C2 applied in `pyoti.dense` and `pyoti.semisparse` (`array(x)` alone never constructs a
+    Gauss array; 3-D `array(x, nip=K)` takes integration points on axis 0 and raises `ValueError` on
+    mismatch). `pyoti.real` and `pyoti.sparse` Rule C2 remain deferred to Phase 9.
+  - Minimal 2.0.0 NumPy protocol across `pyoti.dense`, `pyoti.semisparse`, and `pyoti.sparse`:
+    `__array_ufunc__ = None` and binary `+ - * / @` between real numeric `np.ndarray`
+    (`floating`, `integer`, `bool_`) and OTI scalars/arrays/Gauss/CSR objects (returning
+    `NotImplemented` for complex/object/str/bytes/void).
+  - Additional fixes: `oarrss_matmul_OO_to`, `oarrss_lu_factor`, `oarrss_lu_solve_impl`,
+    `oarrss_det_ex_to`, and `feoarrss_from_oarrss_to` now F-pack C-order operands where required;
+    `pyoti.semisparse.dot` rejects `ndim > 2` (contracts S15); `oarr_matmul_OO_to` handles
+    `blocks.shape[0] <= 1` with non-default outer stride; `oarrss_lu_factor` frees workspace on
+    `info < 0`; `feoarrss_det_ex_to` checks `OTI_ERR_READONLY` before singular `info > 0`;
+    `ssio_header_read` checks `SSIO_TYPE_AOS` byte-size overflow and `arrss_resize_nd` checks
+    negative extents and `uint64_t` overflow; `arrss_zeros_to` resets all elements on shape change.
 - `A.set(rhs)` is `A[...] = rhs` in every algebra (NumPy broadcasting; sparse was strict).
 - `out=` returns the `out` it was given (1.x returned `None`), also when `out` has extra leading axes
   of extent 1.
-- `bool()` of an empty array is `False` (arrays have a length); `numpy.ndarray * matso` raises
-  `TypeError` (was `ValueError`); `x[i].real` of a 1-D array is a float.
+- `bool()` of an empty array is `False` (arrays have a length); `numpy.ndarray * matso` works for
+  real numeric dtypes (`floating`, `integer`, `bool_`) and raises `TypeError` for others (was
+  `ValueError`); `x[i].real` of a 1-D array is a float.
 - Version-2 `'OTD'`, `'OTS'` and `'OTI'` files share one header rule (contracts 11.12). `'OTI'` files
   are read from Python by a validating Cython decoder (the C reader is no longer called): a corrupt
   file raises `ValueError` instead of terminating the process.

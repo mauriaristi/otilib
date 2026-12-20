@@ -960,6 +960,9 @@ cdef class csr_matrix:
     direction. ``real`` is a SciPy CSR matrix that shares the real block (no copy).
     """
 
+    # Make NumPy defer to the reflected operators of this class instead of broadcasting over it.
+    __array_ufunc__ = None
+
     # ****************************************************************************************************
     def __init__(self, arg1, shape=None, copy=True, preserve_in=False):
         """

@@ -1585,7 +1585,18 @@ def test_gauss_integration_and_output_holders():
         _assert_array_matches(actual_matrix, sparse_matrix_result, bases, order)
         _assert_array_matches(matrix.gauss_integrate(weights), sparse_matrix_result, bases, order)
 
-        matrix_out = ss.oarrss.zeros((1, 1), order=0)
+        # A holder of the wrong shape is refused and keeps its shape (review H8.4, contracts 3.4).
+        wrong_out = ss.oarrss.zeros((actual_matrix.shape[0] + 1, actual_matrix.shape[1]), order=0)
+
+        with pytest.raises(ValueError):
+
+            ss.gauss_integrate(matrix, weights, out=wrong_out)
+
+        # end with
+
+        assert tuple(wrong_out.shape) == (actual_matrix.shape[0] + 1, actual_matrix.shape[1])
+
+        matrix_out = ss.oarrss.zeros(tuple(actual_matrix.shape), order=0)
         assert ss.gauss_integrate(matrix, weights, out=matrix_out) is matrix_out
         _assert_array_matches(matrix_out, sparse_matrix_result, bases, order)
 

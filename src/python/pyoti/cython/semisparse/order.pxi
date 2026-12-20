@@ -46,8 +46,11 @@ cdef object _order_out(object result, object out):
 
         else:
 
-            # 1.x behaviour: an out of another shape takes the result's shape (never with exports).
-            _check_no_exports(out)
+            if oarrss_is_shared(&(<oarrss>out).arr):
+
+                _status("out", OTI_ERR_BUSY)
+
+            # end if
 
             with nogil:
 
@@ -56,7 +59,6 @@ cdef object _order_out(object result, object out):
             # end with
 
             _status("out", status)
-            (<oarrss>out)._ndim = (<oarrss>result)._ndim
 
         # end if
 
@@ -69,7 +71,6 @@ cdef object _order_out(object result, object out):
         # end with
 
         _status("out", status)
-        (<arrss>out)._ndim = (<arrss>result)._ndim
 
     else:
 
@@ -123,7 +124,7 @@ cdef oarrss _order_to_soa(object value, str op):
         # end with
 
         _soa_ok(op, status, &res)
-        return _nd(oarrss.wrap(res), (<arrss>value)._ndim)
+        return oarrss.wrap(res)
 
     # end if
 
@@ -166,7 +167,7 @@ cdef arrss _order_to_aos(oarrss value):
     # end with
 
     _aos_ok("to_aos", status, &res)
-    return _nd(arrss.wrap(res), value._ndim)
+    return arrss.wrap(res)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -362,19 +363,19 @@ cdef object _order_extract(object humdir, object val, object out, bint deriv):
     elif isinstance(val, arrss):
 
         A = val
-        R = arrss.wrap(arrss_zeros(A.arr.nrows, A.arr.ncols, 0))
+        R = arrss.wrap(arrss_zeros(arrss_nrows(&A.arr), arrss_ncols(&A.arr), 0))
 
         with nogil:
 
-            for e in range(A.arr.size):
+            for e in range(arrss_size(&A.arr)):
 
                 if deriv:
 
-                    status = ssoti_extract_deriv_to(idx, order, &A.arr.p_data[e], &R.arr.p_data[e])
+                    status = ssoti_extract_deriv_to(idx, order, &arrss_data(&A.arr)[e], &arrss_data(&R.arr)[e])
 
                 else:
 
-                    status = ssoti_extract_im_to(idx, order, &A.arr.p_data[e], &R.arr.p_data[e])
+                    status = ssoti_extract_im_to(idx, order, &arrss_data(&A.arr)[e], &arrss_data(&R.arr)[e])
 
                 # end if
 
@@ -535,9 +536,11 @@ def get_order_im_array(ordi, tmp):
 
             with nogil:
 
-                oarrss_get_order_im_array_to(c_ordi, &S.arr, c_width, <coeff_t *>res.data)
+                status = oarrss_get_order_im_array_to(c_ordi, &S.arr, c_width, <coeff_t *>res.data)
 
             # end with
+
+            _status("get_order_im_array", status)
 
         # end if
 
@@ -546,14 +549,14 @@ def get_order_im_array(ordi, tmp):
     elif isinstance(tmp, arrss):
 
         A = tmp
-        nr = A.arr.nrows
-        nc = A.arr.ncols
+        nr = arrss_nrows(&A.arr)
+        nc = arrss_ncols(&A.arr)
 
         if ordi > 0:
 
-            for i in range(A.arr.size):
+            for i in range(arrss_size(&A.arr)):
 
-                mbe = ssoti_order_max_base(ordi, &A.arr.p_data[i])
+                mbe = ssoti_order_max_base(ordi, &arrss_data(&A.arr)[i])
                 mb = mbe if mbe > mb else mb
 
             # end for
@@ -567,7 +570,7 @@ def get_order_im_array(ordi, tmp):
 
             for j in range(nc):
 
-                ssoti_scatter_order_im(ordi, &A.arr.p_data[j + i * nc], width, &res[i, j], nc)
+                ssoti_scatter_order_im(ordi, &arrss_data(&A.arr)[j + i * nc], width, &res[i, j], nc)
 
             # end for
 
@@ -632,8 +635,8 @@ def set_order_im_from_array(ordi, arr, tmp):
 
     elif isinstance(tmp, arrss):
 
-        nr = (<arrss>tmp).arr.nrows
-        nc = (<arrss>tmp).arr.ncols
+        nr = arrss_nrows(&(<arrss>tmp).arr)
+        nc = arrss_ncols(&(<arrss>tmp).arr)
 
     else:
 
@@ -663,43 +666,7 @@ def set_order_im_from_array(ordi, arr, tmp):
 
         S = tmp
 
-        if _has_exports(S):
 
-            # A live view forbids a relayout (G1.3): apply the values to a copy and copy them back
-            # only when the layout did not change.
-            trial = S.copy()
-
-            with nogil:
-
-                status = oarrss_add_order_im_array(c_ordi, <coeff_t *>vals.data, width,
-                                                   &(<oarrss>trial).arr)
-
-            # end with
-
-            _status("set_order_im_array", status)
-
-            if not _same_layout(&(<oarrss>trial).arr, &S.arr):
-
-                _check_no_exports(S)
-
-            # end if
-
-            if oarrss_size(&S.arr) > 0:
-
-                with nogil:
-
-                    memcpy(oarrss_data(&S.arr), oarrss_data(&(<oarrss>trial).arr),
-                           (1 + sshelp_ndir_total(oarrss_nbases(&S.arr), oarrss_trc_order(&S.arr)))
-                           * oarrss_size(&S.arr) * sizeof(coeff_t))
-
-                # end with
-
-            # end if
-
-            oarrss_set_act_order(&S.arr, oarrss_act_order(&(<oarrss>trial).arr))
-            return None
-
-        # end if
 
         with nogil:
 
@@ -720,7 +687,7 @@ def set_order_im_from_array(ordi, arr, tmp):
                 for j in range(nc):
 
                     status = ssoti_add_order_im_global(c_ordi, &vals[i, j], width, nc,
-                                                       &A.arr.p_data[j + i * nc])
+                                                       &arrss_data(&A.arr)[j + i * nc])
 
                     if status != 0:
 
@@ -811,15 +778,15 @@ def trunc_dot(ordlhs, lhs, ordrhs, rhs, out=None):
 
     L = _order_to_soa(lhs, "trunc_dot")
     R = _order_to_soa(rhs, "trunc_dot")
-    vectors = (L._ndim == 1) + 2 * (R._ndim == 1)
+    vectors = (oarrss_ndim(&L.arr) == 1) + 2 * (oarrss_ndim(&R.arr) == 1)
 
-    if L._ndim == 0 or R._ndim == 0:
+    if oarrss_ndim(&L.arr) == 0 or oarrss_ndim(&R.arr) == 0:
 
         raise ValueError("trunc_dot: operands must have at least one dimension")
 
     # end if
 
-    if L._ndim == 1:
+    if oarrss_ndim(&L.arr) == 1:
 
         # numpy.dot's rule: a 1-D left operand is a row, a 1-D right operand a column (I3, k6).
         L = _as_row(L)
@@ -943,21 +910,21 @@ def trunc_sub(order, Olhs, Orhs, out=None):
         A = Olhs
         B = Orhs
 
-        if A.arr.nrows != B.arr.nrows or A.arr.ncols != B.arr.ncols:
+        if arrss_nrows(&A.arr) != arrss_nrows(&B.arr) or arrss_ncols(&A.arr) != arrss_ncols(&B.arr):
 
             raise ValueError("trunc_sub: shapes {0} and {1} differ".format(
-                (A.arr.nrows, A.arr.ncols), (B.arr.nrows, B.arr.ncols)))
+                (arrss_nrows(&A.arr), arrss_ncols(&A.arr)), (arrss_nrows(&B.arr), arrss_ncols(&B.arr))))
 
         # end if
 
-        C = arrss.wrap(arrss_zeros(A.arr.nrows, A.arr.ncols, 0))
+        C = arrss.wrap(arrss_zeros(arrss_nrows(&A.arr), arrss_ncols(&A.arr), 0))
 
         with nogil:
 
-            for e in range(A.arr.size):
+            for e in range(arrss_size(&A.arr)):
 
-                status = ssoti_trunc_sub_to(c_ord, &A.arr.p_data[e], &B.arr.p_data[e],
-                                            &C.arr.p_data[e])
+                status = ssoti_trunc_sub_to(c_ord, &arrss_data(&A.arr)[e], &arrss_data(&B.arr)[e],
+                                            &arrss_data(&C.arr)[e])
 
                 if status != 0:
 
@@ -1320,7 +1287,7 @@ def inv_block(arr, out=None):
 
     elif isinstance(arr, arrss):
 
-        if (<arrss>arr).arr.nrows != (<arrss>arr).arr.ncols:
+        if arrss_nrows(&(<arrss>arr).arr) != arrss_ncols(&(<arrss>arr).arr):
 
             raise ValueError("inv_block: matrix must be square")
 
@@ -1493,9 +1460,9 @@ def _order_rom_eval(value, bases, deltas):
             A = value
             bases = []
 
-            for e in range(A.arr.size):
+            for e in range(arrss_size(&A.arr)):
 
-                bases.extend(_order_item_bases(&A.arr.p_data[e]))
+                bases.extend(_order_item_bases(&arrss_data(&A.arr)[e]))
 
             # end for
 
@@ -1533,13 +1500,13 @@ def _order_rom_eval(value, bases, deltas):
     elif isinstance(value, arrss):
 
         A = value
-        R = arrss.wrap(arrss_zeros(A.arr.nrows, A.arr.ncols, 0))
+        R = arrss.wrap(arrss_zeros(arrss_nrows(&A.arr), arrss_ncols(&A.arr), 0))
 
-        for e in range(A.arr.size):
+        for e in range(arrss_size(&A.arr)):
 
-            loc = _order_local_deltas(A.arr.p_data[e].p_bases, A.arr.p_data[e].nbases, gd)
-            val = ssoti_rom_eval(&A.arr.p_data[e], <coeff_t *>loc.data)
-            arrss_set_item_r(val, e // A.arr.ncols, e % A.arr.ncols, &R.arr)
+            loc = _order_local_deltas(arrss_data(&A.arr)[e].p_bases, arrss_data(&A.arr)[e].nbases, gd)
+            val = ssoti_rom_eval(&arrss_data(&A.arr)[e], <coeff_t *>loc.data)
+            arrss_set_item_r(val, e // arrss_ncols(&A.arr), e % arrss_ncols(&A.arr), &R.arr)
 
         # end for
 
@@ -1754,15 +1721,17 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
         c_order = <ord_t>order
 
         S = value
-        res = np.empty((ndir, oarrss_nrows(&S.arr), oarrss_ncols(&S.arr)), dtype=np.float64)
+        res = np.empty((ndir,) + tuple(S.shape), dtype=np.float64)
 
         if res.size > 0:
 
             with nogil:
 
-                oarrss_get_all_ims_to(&S.arr, c_nbasis, c_order, derivs, <coeff_t *>res.data)
+                status = oarrss_get_all_ims_to(&S.arr, c_nbasis, c_order, derivs, <coeff_t *>res.data)
 
             # end with
+
+            _status("get_all_ims", status)
 
         # end if
 
@@ -1771,15 +1740,15 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
     elif isinstance(value, arrss):
 
         A = value
-        nr = A.arr.nrows
-        nc = A.arr.ncols
+        nr = arrss_nrows(&A.arr)
+        nc = arrss_ncols(&A.arr)
         res = np.zeros((ndir, nr, nc), dtype=np.float64)
 
         for i in range(nr):
 
             for j in range(nc):
 
-                ssoti_get_all_ims_to(&A.arr.p_data[j + i * nc], nbasis, order, derivs, &res[0, i, j],
+                ssoti_get_all_ims_to(&arrss_data(&A.arr)[j + i * nc], nbasis, order, derivs, &res[0, i, j],
                                      nr * nc)
 
             # end for

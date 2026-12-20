@@ -348,7 +348,8 @@ static void test_memory_copy_grow(dhelpl_t dhl){
             char label[128];
 
             feoarrss_copy_to(&fe, &copy);
-            check(fe.nrows == 2 && fe.ncols == 3 && fe.nip == NIPS[ni],
+            check(feoarrss_nrows(&fe) == 2 && feoarrss_ncols(&fe) == 3
+                && feoarrss_nip(&fe) == NIPS[ni],
                 "zeros/copy: Gauss shape and points");
             check(oarrss_nrows(&fe.arr) == NIPS[ni] && oarrss_ncols(&fe.arr) == 6,
                 "zeros: embedded array shape");
@@ -356,7 +357,7 @@ static void test_memory_copy_grow(dhelpl_t dhl){
                 && oarrss_trc_order(&copy.arr) == order,
                 "copy: active set and truncation order");
 
-            for (ip = 0; ip < fe.nip; ip++){
+            for (ip = 0; ip < feoarrss_nip(&fe); ip++){
 
                 oarrss_t point = oarrss_init();
                 arrso_t expected;
@@ -364,7 +365,7 @@ static void test_memory_copy_grow(dhelpl_t dhl){
                 feoarrss_get_ip_to(ip, &fe, &point);
                 expected = oarrss_to_arrso(&point, dhl);
                 snprintf(label, sizeof(label), "copy/get_ip order=%u nip=%llu ip=%llu",
-                    (unsigned)order, (unsigned long long)fe.nip, (unsigned long long)ip);
+                    (unsigned)order, (unsigned long long)feoarrss_nip(&fe), (unsigned long long)ip);
                 compare_fe_point(&copy, ip, &expected, dhl, 1e-13, label);
                 oarrss_free(&point);
                 arrso_free(&expected);
@@ -378,7 +379,7 @@ static void test_memory_copy_grow(dhelpl_t dhl){
             check(oarrss_trc_order(&grown.arr) == MAX_ORDER,
                   "grow: order raises and zero extends");
 
-            for (ip = 0; ip < fe.nip; ip++){
+            for (ip = 0; ip < feoarrss_nip(&fe); ip++){
 
                 oarrss_t point = oarrss_init();
                 arrso_t expected;
@@ -398,7 +399,8 @@ static void test_memory_copy_grow(dhelpl_t dhl){
             feoarrss_free(&copy);
             feoarrss_free(&grown);
 
-            check(empty.nip == 0 && empty.nrows == 0 && empty.ncols == 0,
+            check(feoarrss_nip(&empty) == 0 && feoarrss_nrows(&empty) == 0
+                && feoarrss_ncols(&empty) == 0,
                 "free resets Gauss structure");
 
         }
@@ -425,10 +427,11 @@ static void test_set_shape_from_oarrss_and_bcast(dhelpl_t dhl){
     uint64_t e;
 
     feoarrss_from_oarrss_to(&plain, 3, &repeated);
-    check(repeated.nrows == 2 && repeated.ncols == 3 && repeated.nip == 3,
+    check(feoarrss_nrows(&repeated) == 2 && feoarrss_ncols(&repeated) == 3
+        && feoarrss_nip(&repeated) == 3,
         "from_oarrss_to sets metadata");
 
-    for (ip = 0; ip < repeated.nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(&repeated); ip++){
 
         char label[96];
 
@@ -440,14 +443,15 @@ static void test_set_shape_from_oarrss_and_bcast(dhelpl_t dhl){
     feoarrss_from_oarrss_to(&scalar_plain, 3, &scalar_fe);
     feoarrss_bcast_to(&scalar_fe, 2, 3, &broadcast);
     feoarrss_set_shape(2, 3, 3, &broadcast);
-    check(broadcast.nrows == 2 && broadcast.ncols == 3 && broadcast.nip == 3,
+    check(feoarrss_nrows(&broadcast) == 2 && feoarrss_ncols(&broadcast) == 3
+        && feoarrss_nip(&broadcast) == 3,
         "set_shape: labels embedded broadcast array");
 
     for (e = 0; e < broadcast_oracle.size; e++){
         soti_copy_to(&scalar_value.p_data[0], &broadcast_oracle.p_data[e], dhl);
     }
 
-    for (ip = 0; ip < broadcast.nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(&broadcast); ip++){
 
         char label[96];
 
@@ -779,7 +783,7 @@ static void verify_transpose(const feoarrss_t* input, const feoarrss_t* output, 
 
     uint64_t ip;
 
-    for (ip = 0; ip < input->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(input); ip++){
 
         oarrss_t a = oarrss_init(), got = oarrss_init(), expected = oarrss_init();
         arrso_t sparse_a, sparse_expected;
@@ -821,11 +825,12 @@ static void test_transpose(dhelpl_t dhl){
                 feoarrss_t alias = clone_fe(&input);
 
                 feoarrss_transpose_to(&input, &result);
-                check(result.nrows == 3 && result.ncols == 2,
+                check(feoarrss_nrows(&result) == 3 && feoarrss_ncols(&result) == 2,
                     "transpose swaps matrix dimensions");
                 verify_transpose(&input, &result, dhl, "transpose per-point oracle");
                 feoarrss_transpose_to(&alias, &alias);
-                check(alias.nrows == 3 && alias.ncols == 2, "transpose allows aliased result");
+                check(feoarrss_nrows(&alias) == 3 && feoarrss_ncols(&alias) == 2,
+                    "transpose allows aliased result");
                 verify_transpose(&input, &alias, dhl, "aliased transpose per-point oracle");
 
                 feoarrss_free(&input);
@@ -848,7 +853,7 @@ static void verify_matmul_FF(const feoarrss_t* a, const feoarrss_t* b, const feo
 
     uint64_t ip;
 
-    for (ip = 0; ip < a->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(a); ip++){
 
         oarrss_t aa = oarrss_init(), bb = oarrss_init(), got = oarrss_init();
         oarrss_t point_result = oarrss_init();
@@ -885,7 +890,7 @@ static void verify_matmul_FO(const feoarrss_t* a, const oarrss_t* b, const feoar
 
     uint64_t ip;
 
-    for (ip = 0; ip < a->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(a); ip++){
 
         oarrss_t aa = oarrss_init(), got = oarrss_init(), point_result = oarrss_init();
         arrso_t sparse_a, sparse_b, sparse_result;
@@ -919,7 +924,7 @@ static void verify_matmul_OF(const oarrss_t* a, const feoarrss_t* b, const feoar
 
     uint64_t ip;
 
-    for (ip = 0; ip < b->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(b); ip++){
 
         oarrss_t bb = oarrss_init(), got = oarrss_init(), point_result = oarrss_init();
         arrso_t sparse_a, sparse_b, sparse_result;
@@ -1073,7 +1078,7 @@ static void verify_dot_FO(const feoarrss_t* a, const oarrss_t* b, const feoarrss
 
     uint64_t ip;
 
-    for (ip = 0; ip < a->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(a); ip++){
 
         oarrss_t aa = oarrss_init();
         ssotinum_t point_result = ssoti_init();
@@ -1107,7 +1112,7 @@ static void verify_dot_FF(const feoarrss_t* a, const feoarrss_t* b, const feoarr
 
     uint64_t ip;
 
-    for (ip = 0; ip < a->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(a); ip++){
 
         oarrss_t aa = oarrss_init(), bb = oarrss_init();
         ssotinum_t point_result = ssoti_init();
@@ -1276,7 +1281,8 @@ static void test_det_inv(dhelpl_t dhl){
                     inv_status = feoarrss_inv_to(&matrix, &inv, dhl);
                     check(det_status == 0, "det status success");
                     check(inv_status == 0, "inv status success");
-                    check(det.nrows == 1 && det.ncols == 1 && det.nip == nip,
+                    check(feoarrss_nrows(&det) == 1 && feoarrss_ncols(&det) == 1
+                        && feoarrss_nip(&det) == nip,
                         "det output is Gauss scalar");
 
                     for (ip = 0; ip < nip; ip++){

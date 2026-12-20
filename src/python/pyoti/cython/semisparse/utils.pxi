@@ -16,6 +16,61 @@ cdef extern from "oti/comm.h":
 
 
 # ********************************************************************************************************
+cdef inline bint _is_real_ndarray(object obj):
+    """
+    Return True for a real numeric numpy.ndarray (floating, integer or bool).
+    """
+
+    cdef object dt
+
+    if not isinstance(obj, np.ndarray):
+
+        return False
+
+    # end if
+
+    dt = (<np.ndarray>obj).dtype
+    return (np.issubdtype(dt, np.floating)
+            or np.issubdtype(dt, np.integer)
+            or np.issubdtype(dt, np.bool_))
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef int64_t _local_block_idx(const oarrss_t *a, uint64_t index, ord_t order):
+    """
+    Return the local block index of a global direction in ``a``, or -1 if absent.
+    """
+
+    cdef ndir_t local
+
+    if order == 0:
+
+        return 0 if index == 0 else -1
+
+    # end if
+
+    if order > oarrss_trc_order(a):
+
+        return -1
+
+    # end if
+
+    if sshelp_global_to_local(index, order, oarrss_bases(a), oarrss_nbases(a), &local) != 1:
+
+        return -1
+
+    # end if
+
+    return 1 + <int64_t>sshelp_order_offset(oarrss_nbases(a), order) + <int64_t>local
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
 def _unrank(index, order):
     """
     Return the sorted global base labels of a global direction (index, order).
@@ -452,7 +507,11 @@ cdef void _status(str operation, int status) except *:
 
         raise BufferError(_GROWTH_ERROR)
 
-    elif status == OTI_ERR_SHAPE or status == OTI_ERR_LAYOUT or status == OTI_ERR_READONLY:
+    elif status == OTI_ERR_READONLY:
+
+        raise ValueError(_ndmsg("read_only"))
+
+    elif status == OTI_ERR_SHAPE or status == OTI_ERR_LAYOUT:
 
         raise ValueError("{}: {}".format(operation, oti_status_string(status).decode()))
 
@@ -693,8 +752,8 @@ cdef void _raise_soa_order(oarrss value, ord_t order) except *:
 
         with nogil:
 
-            status = oarrss_reserve(&value.arr, oarrss_cap_bases(&value.arr),
-                                    oarrss_nrows(&value.arr), oarrss_ncols(&value.arr), order)
+            status = oarrss_grow_layout(&value.arr, oarrss_bases(&value.arr),
+                                        oarrss_nbases(&value.arr), order)
 
         # end with
 
@@ -825,6 +884,182 @@ cdef bint _soa_has_extra_bases(oarrss out, const oarrss_t *a, const oarrss_t *b)
 
 
 # ********************************************************************************************************
+cdef oarrss _soa_out_target(oarrss out, tuple rshape):
+    """
+    Validate a SoA ``out=`` holder against a result shape (rule S1b) and return the write target.
+    """
+
+    cdef tuple oshape = out.shape
+    cdef int32_t extra = len(oshape) - len(rshape)
+
+    if extra < 0 or oshape[extra:] != rshape or any(x != 1 for x in oshape[:extra]):
+
+        raise ValueError(_ndmsg("out_shape", tuple(oshape), tuple(rshape)))
+
+    # end if
+
+    if not (oarrss_blocks(&out.arr).flags & ND_WRITEABLE):
+
+        raise ValueError(_ndmsg("read_only"))
+
+    # end if
+
+    return out if extra == 0 else out[(0,) * extra + (Ellipsis,)]
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef int _bases_to_buf(object bases, bases_t *buf, int cap) except -1:
+    """
+    Validate a small tuple or list of int base labels straight into ``buf`` without Python
+    temporaries. Returns ``-2`` when the caller should fall back to ``_bases``.
+    """
+
+    cdef Py_ssize_t i, n
+    cdef object item
+    cdef long v, prev = 0
+
+    if type(bases) is tuple:
+
+        n = len(<tuple>bases)
+
+    elif type(bases) is list:
+
+        n = len(<list>bases)
+
+    else:
+
+        return -2
+
+    # end if
+
+    if n == 0:
+
+        return 0
+
+    # end if
+
+    if n > cap:
+
+        return -2
+
+    # end if
+
+    for i in range(n):
+
+        item = bases[i]
+
+        if type(item) is not int:
+
+            return -2
+
+        # end if
+
+        if item < 1 or item > 65535:
+
+            raise ValueError("bases must contain labels from 1 through 65535")
+
+        # end if
+
+        v = <long>item
+
+        if i > 0 and v <= prev:
+
+            raise ValueError("bases must be strictly increasing and unique")
+
+        # end if
+
+        buf[i] = <bases_t>v
+        prev = v
+
+    # end for
+
+    return <int>n
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef inline bint _soa_same_shape(const oarrss_t *a, const oarrss_t *b) noexcept nogil:
+    """
+    Whether two SoA arrays have identical element shapes (zero Python allocation).
+    """
+
+    cdef int32_t d, nd = oarrss_ndim(a)
+
+    if nd != oarrss_ndim(b):
+
+        return False
+
+    # end if
+
+    for d in range(nd):
+
+        if oarrss_shape(a, d) != oarrss_shape(b, d):
+
+            return False
+
+        # end if
+
+    # end for
+
+    return True
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef inline bint _soa_direct_ok_c(object out, const oarrss_t *ref, const oarrss_t *a,
+                                  const oarrss_t *b):
+    """
+    Whether a C ``_to`` function can write directly into ``out`` (matching ``ref``'s shape in C).
+    """
+
+    cdef oarrss soa_out
+
+    if not isinstance(out, oarrss):
+
+        return False
+
+    # end if
+
+    soa_out = <oarrss>out
+
+    if not _soa_same_shape(&soa_out.arr, ref):
+
+        return False
+
+    # end if
+
+    if not (oarrss_blocks(&soa_out.arr).flags & ND_WRITEABLE):
+
+        return False
+
+    # end if
+
+    if oarrss_is_shared(&soa_out.arr):
+
+        return False
+
+    # end if
+
+    if _soa_has_extra_bases(soa_out, a, b):
+
+        return False
+
+    # end if
+
+    return True
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
 cdef bint _soa_direct_ok(object out, tuple rshape, const oarrss_t *a, const oarrss_t *b):
     """
     Whether a C ``_to`` function can write directly into ``out`` without losing reservations.
@@ -846,7 +1081,13 @@ cdef bint _soa_direct_ok(object out, tuple rshape, const oarrss_t *a, const oarr
 
     # end if
 
-    if _has_exports(soa_out):
+    if not (oarrss_blocks(&soa_out.arr).flags & ND_WRITEABLE):
+
+        return False
+
+    # end if
+
+    if oarrss_is_shared(&soa_out.arr):
 
         return False
 
@@ -867,277 +1108,19 @@ cdef bint _soa_direct_ok(object out, tuple rshape, const oarrss_t *a, const oarr
 # ********************************************************************************************************
 cdef int _soa_store_out(oarrss out, oarrss result) except -1:
     """
-    Write ``result`` into ``out`` in place, preserving ``out``'s buffer pointer, layout, shape
-    and ``(bases, order)`` reservation whenever ``result`` fits inside ``out``.
+    Write ``result`` into ``out`` in place via ``oarrss_assign_to``.
     """
 
-    cdef uint64_t nrows = oarrss_nrows(&out.arr)
-    cdef uint64_t ncols = oarrss_ncols(&out.arr)
-    cdef uint64_t m = nrows * ncols
-    cdef bases_t out_k = oarrss_nbases(&out.arr)
-    cdef ord_t out_trc = oarrss_trc_order(&out.arr)
-    cdef bases_t res_k = oarrss_nbases(&result.arr)
-    cdef ord_t res_trc = oarrss_trc_order(&result.arr)
-    cdef const bases_t *ob = oarrss_bases(&out.arr)
-    cdef const bases_t *rb = oarrss_bases(&result.arr)
-    cdef ndarr_t *out_blk = oarrss_blocks(&out.arr)
-    cdef ndarr_t *res_blk = oarrss_blocks(&result.arr)
-    cdef bases_t pos_stack[128]
-    cdef bases_t *pos_ptr = NULL
-    cdef bases_t *pos_heap = NULL
-    cdef coeff_t *tmp = NULL
-    cdef coeff_t *dst
-    cdef size_t nbytes
-    cdef uint64_t nblocks_out, nblocks_res, b, r, c
-    cdef int64_t osb, os1, os2, rsb, rs1, rs2
-    cdef int status = 0
-    cdef bint fits, overlap, out_f, res_f
-    cdef oarrss_t packed
-
-    if not _out_fits(out.shape, result.shape):
-
-        raise ValueError(_ndmsg("out_shape", out.shape, result.shape))
-
-    # end if
-
-    if not (out_blk.flags & ND_WRITEABLE):
-
-        _status("out", OTI_ERR_READONLY)
-
-    # end if
-
-    if out is result:
-
-        return 0
-
-    # end if
-
-    fits = (res_trc <= out_trc and not _new_labels(ob, out_k, rb, res_k))
-
-    if fits:
-
-        if m == 0:
-
-            oarrss_set_act_order(&out.arr, oarrss_act_order(&result.arr))
-            return 0
-
-        # end if
-
-        if _same_layout(&out.arr, &result.arr):
-
-            out_f = _soa_is_f_compact(&out.arr)
-            res_f = _soa_is_f_compact(&result.arr)
-            nblocks_out = 1 + <uint64_t>sshelp_ndir_total(out_k, out_trc)
-            overlap = (oarrss_data(&out.arr) != NULL and oarrss_data(&result.arr) != NULL
-                       and nd_may_share_memory(out_blk, res_blk) != ND_SHARE_NONE)
-
-            if not overlap and out_f and res_f:
-
-                with nogil:
-
-                    memcpy(oarrss_data(&out.arr), oarrss_data(&result.arr),
-                           <size_t>nblocks_out * <size_t>m * sizeof(coeff_t))
-
-                # end with
-
-            else:
-
-                nbytes = <size_t>nblocks_out * <size_t>m * sizeof(coeff_t)
-                tmp = <coeff_t *>malloc(nbytes + 1)
-
-                if tmp == NULL:
-
-                    _status("out", OTI_ERR_MEMORY)
-
-                # end if
-
-                rsb = res_blk.strides[0]
-                rs1 = res_blk.strides[1]
-                rs2 = res_blk.strides[2]
-                osb = out_blk.strides[0]
-                os1 = out_blk.strides[1]
-                os2 = out_blk.strides[2]
-                dst = oarrss_data(&out.arr)
-
-                with nogil:
-
-                    for b in range(nblocks_out):
-
-                        for c in range(ncols):
-
-                            for r in range(nrows):
-
-                                tmp[b * m + r + c * nrows] = (
-                                    oarrss_data(&result.arr)[<int64_t>b * rsb
-                                                             + <int64_t>r * rs1
-                                                             + <int64_t>c * rs2])
-
-                            # end for
-
-                        # end for
-
-                    # end for
-
-                    for b in range(nblocks_out):
-
-                        for c in range(ncols):
-
-                            for r in range(nrows):
-
-                                dst[<int64_t>b * osb + <int64_t>r * os1
-                                    + <int64_t>c * os2] = tmp[b * m + r + c * nrows]
-
-                            # end for
-
-                        # end for
-
-                    # end for
-
-                # end with
-
-                free(tmp)
-
-            # end if
-
-            oarrss_set_act_order(&out.arr, oarrss_act_order(&result.arr))
-            return 0
-
-        # end if
-
-        if res_k <= 128:
-
-            pos_ptr = pos_stack
-
-        else:
-
-            pos_heap = <bases_t *>malloc(<size_t>res_k * sizeof(bases_t))
-
-            if pos_heap == NULL:
-
-                _status("out", OTI_ERR_MEMORY)
-
-            # end if
-
-            pos_ptr = pos_heap
-
-        # end if
-
-        out_f = _soa_is_f_compact(&out.arr)
-        res_f = _soa_is_f_compact(&result.arr)
-        overlap = (oarrss_data(&out.arr) != NULL and oarrss_data(&result.arr) != NULL
-                   and nd_may_share_memory(out_blk, res_blk) != ND_SHARE_NONE)
-        nblocks_out = 1 + <uint64_t>sshelp_ndir_total(out_k, out_trc)
-        oarrss_init_empty(&packed)
-
-        try:
-
-            with nogil:
-
-                c = 0
-
-                for b in range(res_k):
-
-                    while c < out_k and ob[c] < rb[b]:
-
-                        c += 1
-
-                    # end while
-
-                    pos_ptr[b] = <bases_t>c
-
-                # end for
-
-                if res_f and out_f and not overlap:
-
-                    status = oarrss_kernel_expand(&result.arr, pos_ptr, out_k, out_trc,
-                                                  oarrss_data(&out.arr))
-
-                else:
-
-                    if not res_f:
-
-                        status = oarrss_copy_to(&result.arr, &packed)
-
-                    # end if
-
-                    if status == 0:
-
-                        nbytes = <size_t>nblocks_out * <size_t>m * sizeof(coeff_t)
-                        tmp = <coeff_t *>malloc(nbytes + 1)
-
-                        if tmp == NULL:
-
-                            status = OTI_ERR_MEMORY
-
-                        else:
-
-                            status = oarrss_kernel_expand(
-                                &packed if not res_f else &result.arr,
-                                pos_ptr, out_k, out_trc, tmp)
-
-                            if status == 0:
-
-                                osb = out_blk.strides[0]
-                                os1 = out_blk.strides[1]
-                                os2 = out_blk.strides[2]
-                                dst = oarrss_data(&out.arr)
-
-                                for b in range(nblocks_out):
-
-                                    for c in range(ncols):
-
-                                        for r in range(nrows):
-
-                                            dst[<int64_t>b * osb + <int64_t>r * os1
-                                                + <int64_t>c * os2] = tmp[b * m + r + c * nrows]
-
-                                        # end for
-
-                                    # end for
-
-                                # end for
-
-                            # end if
-
-                            free(tmp)
-                            tmp = NULL
-
-                        # end if
-
-                    # end if
-
-                    oarrss_free(&packed)
-
-                # end if
-
-            # end with
-
-        finally:
-
-            if pos_heap != NULL:
-
-                free(pos_heap)
-
-            # end if
-
-        # end try
-
-        _status("out", status)
-        oarrss_set_act_order(&out.arr, oarrss_act_order(&result.arr))
-        return 0
-
-    # end if
-
-    _check_ss_growth(out, rb, res_k, res_trc)
+    cdef oarrss target = _soa_out_target(out, result.shape)
+    cdef int status
 
     with nogil:
 
-        status = oarrss_copy_to(&result.arr, &out.arr)
+        status = oarrss_assign_to(&result.arr, &target.arr)
 
     # end with
 
     _status("out", status)
-    oarrss_set_matrix_shape(&out.arr, nrows, ncols)
     return 0
 
 # end function
@@ -1148,30 +1131,14 @@ cdef int _soa_store_out(oarrss out, oarrss result) except -1:
 cdef object _assign_out(object out, object result):
     """
     Store a freshly computed result into a caller-provided ``out`` holder.
-
-    For ``oarrss``, the result is written in place (no buffer swap), keeping ``out``'s Python
-    identity, native buffer pointer, layout, logical shape and ``(bases, order)`` reservation when
-    the result fits inside it. ``out`` may have the result's shape or extra leading axes of extent
-    1 (rule S1b). Read-only ``out`` raises ``ValueError``; a growth attempt on an array with live
-    exports raises ``BufferError`` (rule G1.3).
-
-    Parameters
-    ----------
-    out : ssotinum or oarrss or arrss
-        Result holder.
-    result : ssotinum or oarrss or arrss
-        Computed result.
-
-    Returns
-    -------
-    ssotinum or oarrss or arrss
-        The holder ``out``.
     """
 
     cdef ssotinum_t stmp
     cdef arrss_t btmp
     cdef arrss aos_out, aos_res
-    cdef uint64_t nrows, ncols
+    cdef int64_t dims[OTI_ND_MAXDIM]
+    cdef int32_t d, ndim
+    cdef tuple oshape
 
     if isinstance(out, ssotinum) and isinstance(result, ssotinum):
 
@@ -1201,21 +1168,40 @@ cdef object _assign_out(object out, object result):
 
     if isinstance(out, arrss) and isinstance(result, arrss):
 
-        if not _out_fits(out.shape, result.shape):
+        oshape = out.shape
 
-            raise ValueError(_ndmsg("out_shape", out.shape, result.shape))
+        if not _out_fits(oshape, result.shape):
+
+            raise ValueError(_ndmsg("out_shape", oshape, result.shape))
 
         # end if
 
         aos_out = out
         aos_res = result
-        nrows = aos_out.arr.nrows
-        ncols = aos_out.arr.ncols
+
+        if not (arrss_elems(&aos_out.arr).flags & ND_WRITEABLE):
+
+            raise ValueError(_ndmsg("read_only"))
+
+        # end if
+
+        ndim = len(oshape)
+
+        for d in range(ndim):
+
+            dims[d] = oshape[d]
+
+        # end for
+
+        if arrss_ndim(&aos_res.arr) != ndim or aos_res.shape != oshape:
+
+            _status("out", arrss_reshape(ndim, dims, &aos_res.arr))
+
+        # end if
+
         btmp = aos_out.arr
         aos_out.arr = aos_res.arr
         aos_res.arr = btmp
-        aos_out.arr.nrows = nrows
-        aos_out.arr.ncols = ncols
         return out
 
     # end if

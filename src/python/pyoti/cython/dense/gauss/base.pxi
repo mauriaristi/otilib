@@ -205,6 +205,29 @@ cdef object _fe_plain(object value):
 
 
 # ********************************************************************************************************
+cdef object _fe_from_real_ndarray(np.ndarray arr):
+    """
+    Convert a real numeric numpy.ndarray for Gauss operations: ndim <= 2 becomes a plain omat
+    (repeated across integration points), ndim == 3 becomes an omatfe with first axis nip.
+    """
+
+    if arr.ndim <= 2:
+
+        return _soa_from_numpy(arr, 0)
+
+    elif arr.ndim == 3:
+
+        return array(arr, nip=arr.shape[0])
+
+    # end if
+
+    raise ValueError(_ndmsg("rank_limit", "pyoti.dense.omatfe", 3))
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
 cdef bint _fe_is_array(object value):
     """
     Tell whether a value is a Gauss-point array (as opposed to a Gauss-point scalar).
@@ -288,6 +311,12 @@ cdef object _fe_binary(_dnfe left, object other, str op, bint reverse):
     # its result object (W5 fix rounds 3-4).
 
     other = _fe_plain(other)
+
+    if _is_real_ndarray(other):
+
+        other = _fe_from_real_ndarray(<np.ndarray>other)
+
+    # end if
 
     if isinstance(other, Real):
 
@@ -785,6 +814,9 @@ cdef class _dnfe:
     (ip, i + j * nrows) is entry (i, j) of the matrix at integration point ip. Every point shares
     one nact (the value is dense over bases 1..nact) and one truncation order.
     """
+
+    # Make NumPy defer to the reflected operators of this class instead of broadcasting over it.
+    __array_ufunc__ = None
 
     # ****************************************************************************************************
     def __cinit__(self):
@@ -3209,6 +3241,18 @@ def _fe_dot(left, right, out=None):
 
     left  = _fe_plain(left)
     right = _fe_plain(right)
+
+    if _is_real_ndarray(left):
+
+        left = _fe_from_real_ndarray(<np.ndarray>left)
+
+    # end if
+
+    if _is_real_ndarray(right):
+
+        right = _fe_from_real_ndarray(<np.ndarray>right)
+
+    # end if
 
     if isinstance(left, _dnfe) and isinstance(right, _dnfe):
 

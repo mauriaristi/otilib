@@ -131,8 +131,9 @@ def save(arr, filename):
     cdef bytes path = _io_path(filename)
     cdef const char *c_path = path
     cdef int status
-    cdef uint64_t shape[2]
+    cdef uint64_t shape_buf[31]
     cdef uint64_t ndim_val
+    cdef int32_t d
     cdef tuple logical
 
     if isinstance(arr, ssotinum):
@@ -145,17 +146,27 @@ def save(arr, filename):
 
     elif isinstance(arr, (oarrss, arrss)):
 
-        # Version 2 records the logical shape, so 0-D and 1-D arrays round-trip (11.12).
+        # Version 2 records the logical shape (0 to 31 dimensions) and layout.
         logical = arr.shape
         ndim_val = <uint64_t>len(logical)
-        shape[0] = logical[0] if len(logical) > 0 else 0
-        shape[1] = logical[1] if len(logical) > 1 else 0
+
+        if ndim_val > SSIO_MAX_NDIM:
+
+            raise ValueError(_ndmsg("rank_limit", "pyoti.semisparse", SSIO_MAX_NDIM))
+
+        # end if
+
+        for d in range(ndim_val):
+
+            shape_buf[d] = logical[d]
+
+        # end for
 
         if isinstance(arr, oarrss):
 
             with nogil:
 
-                status = oarrss_save_shape(c_path, &(<oarrss> arr).arr, ndim_val, shape)
+                status = oarrss_save_shape(c_path, &(<oarrss> arr).arr, ndim_val, shape_buf)
 
             # end with
 
@@ -163,7 +174,7 @@ def save(arr, filename):
 
             with nogil:
 
-                status = arrss_save_shape(c_path, &(<arrss> arr).arr, ndim_val, shape)
+                status = arrss_save_shape(c_path, &(<arrss> arr).arr, ndim_val, shape_buf)
 
             # end with
 
@@ -269,14 +280,6 @@ def read(filename):
 
     # end if
 
-    if info.type != SSIO_TYPE_SCALAR and info.ndim > 2:
-
-        # The one v2 header represents n-D shapes; the arrays get them in Phase 8.
-        raise ValueError("'%s' holds a %d-D semi-sparse array; pyoti.semisparse arrays have at most "
-                         "2 dimensions in this version" % (_os.fsdecode(filename), info.ndim))
-
-    # end if
-
     if info.type == SSIO_TYPE_AOS:
 
         with nogil:
@@ -291,7 +294,7 @@ def read(filename):
 
         # end if
 
-        return _nd(arrss.wrap(aos), info.ndim)
+        return arrss.wrap(aos)
 
     # end if
 
@@ -307,7 +310,7 @@ def read(filename):
 
     # end if
 
-    return _nd(oarrss.wrap(soa), info.ndim)
+    return oarrss.wrap(soa)
 
 # end function
 # --------------------------------------------------------------------------------------------------------

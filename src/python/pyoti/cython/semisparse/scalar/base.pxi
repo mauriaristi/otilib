@@ -1021,6 +1021,10 @@ cdef class ssotinum:
             _status("add", status)
             return result
 
+        elif _is_real_ndarray(other):
+
+            return _array_binary(_soa_from_numpy(other, 0), self, "add", True)
+
         else:
 
             return NotImplemented
@@ -1123,6 +1127,10 @@ cdef class ssotinum:
             _status("sub", status)
             return result
 
+        elif _is_real_ndarray(other):
+
+            return _array_binary(_soa_from_numpy(other, 0), self, "sub", True)
+
         # end if
 
         return NotImplemented
@@ -1163,6 +1171,10 @@ cdef class ssotinum:
         if isinstance(other, (ssotinum, sotinum, Real)):
 
             return ssotinum(other, order=self.order).__sub__(self)
+
+        elif _is_real_ndarray(other):
+
+            return _array_binary(_soa_from_numpy(other, 0), self, "sub", False)
 
         # end if
 
@@ -1219,6 +1231,10 @@ cdef class ssotinum:
             status = ssoti_mul_or_to(&(<ssotinum>self).num, rval, &result.num, _dhl)
             _status("mul", status)
             return result
+
+        elif _is_real_ndarray(other):
+
+            return _array_binary(_soa_from_numpy(other, 0), self, "mul", True)
 
         else:
 
@@ -1322,6 +1338,10 @@ cdef class ssotinum:
             _status("div", status)
             return result
 
+        elif _is_real_ndarray(other):
+
+            return _array_binary(_soa_from_numpy(other, 0), self, "div", True)
+
         # end if
 
         return NotImplemented
@@ -1362,6 +1382,10 @@ cdef class ssotinum:
         if isinstance(other, (ssotinum, sotinum, Real)):
 
             return ssotinum(other, order=self.order).__truediv__(self)
+
+        elif _is_real_ndarray(other):
+
+            return _array_binary(_soa_from_numpy(other, 0), self, "div", False)
 
         # end if
 

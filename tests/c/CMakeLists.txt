@@ -143,3 +143,16 @@ endforeach()
 if(TARGET test_c_unify_status)
     target_compile_definitions(test_c_unify_status PRIVATE OTI_TEST_UNIFY_STATUS_ENABLED=1)
 endif()
+
+# Phase 8 independent C oracle tests (PLAN-ndarray.md "Phase 8"; build-orch/p8-notes/oracle-c.md):
+#   soa_nd        n-D creators, views, BUSY/READONLY, advanced indexing, broadcasting, OTS v2, layouts;
+#   linalg        det_ex (ERROR/EXACT + scaling), det_nd atomicity, stacked matmul/solve/inv + OMP;
+#   aos_gauss_csr arrss_t on ndarr_t, unified feoarrss_t (nblocks, nip, nrows, ncols), csrss_solve_rhs.
+# A test whose source is not written yet is skipped, so the tree always configures.
+foreach(p8_test soa_nd linalg aos_gauss_csr)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_phase8_${p8_test}.c")
+        add_executable(test_c_phase8_${p8_test} test_phase8_${p8_test}.c)
+        target_link_libraries(test_c_phase8_${p8_test} oti oticwrap ${LINK_TARGET_OMP_C})
+        add_test(NAME c_phase8_${p8_test}_test COMMAND test_c_phase8_${p8_test})
+    endif()
+endforeach()

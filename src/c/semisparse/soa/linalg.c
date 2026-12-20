@@ -1,4 +1,4 @@
-// Semi-sparse SoA arrays: linear algebra (LU, solve, inverse, determinant).
+// Semi-sparse SoA arrays: linear algebra (LU, solve, inverse, determinant, 7c stacks & Bird's det).
 
 
 // *******************************************************************************************************
@@ -39,16 +39,25 @@ static ndir_t oarrss_linalg_max_ndir(bases_t k, ord_t trc){
 int oarrss_lu_factor(const oarrss_t* A, oarrss_lu_t* lu){
 
     int info = 0, st;
-    uint64_t n = oarrss_nrows(A);
+    uint64_t n;
+
+    if (A == NULL || lu == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
 
     oarrss_init_empty(&lu->A);
     lu->p_ipiv = NULL;
 
-    if (n != oarrss_ncols(A) || !oti_lapack_fits(n)){
+    n = oarrss_nrows(A);
+
+    if (oarrss_ndim(A) != 2 || n != oarrss_ncols(A) || !oti_lapack_fits(n)){
         return OTI_LINALG_ERR_SIZE;
     }
 
-    st = oarrss_copy_to(A, &lu->A);
+    {
+        oarrss_shape_t Sa = oarrss_shape_f(A);
+        st = oarrss_pack(A, &Sa, &lu->A);
+    }
 
     if (st != OTI_OK){
         oarrss_free(&lu->A);
@@ -63,7 +72,14 @@ int oarrss_lu_factor(const oarrss_t* A, oarrss_lu_t* lu){
     }
 
     if (n > 0){
+
         oti_dgetrf((int)n, (int)n, oarrss_data(&lu->A), (int)n, lu->p_ipiv, &info);
+
+        if (info < 0){
+            oarrss_lu_free(lu);
+            return OTI_ERR_ARGUMENT;
+        }
+
     }
 
     return info;
@@ -75,6 +91,10 @@ int oarrss_lu_factor(const oarrss_t* A, oarrss_lu_t* lu){
 // *******************************************************************************************************
 void oarrss_lu_free(oarrss_lu_t* lu){
 
+    if (lu == NULL){
+        return;
+    }
+
     oarrss_free(&lu->A);
     free(lu->p_ipiv);
 
@@ -84,15 +104,20 @@ void oarrss_lu_free(oarrss_lu_t* lu){
 // -------------------------------------------------------------------------------------------------------
 
 
+static int oarrss_solve_nd(const oarrss_t* K, const oarrss_t* b, oarrss_t* x, dhelpl_t dhl);
+static int oarrss_inv_nd(const oarrss_t* A, oarrss_t* res, dhelpl_t dhl);
+
+
 // *******************************************************************************************************
 // Shared solve body; when b_is_eye != 0, solves A X = I without allocating an identity array.
+// Accepts 2-D b (n, m) or 1-D b (n,) (NumPy 2's linalg.solve rule). Leaves x untouched on singular LU.
 static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_is_eye,
                                 oarrss_t* x, dhelpl_t dhl){
 
     const oarrss_t* A = &lu->A;
     oarrss_t b_pack;
     const oarrss_t* b_use = b;
-    uint64_t n = oarrss_nrows(A), m = b_is_eye ? n : oarrss_ncols(b), sa = n * n, sx = n * m;
+    uint64_t n = oarrss_nrows(A), m, sa = n * n, sx;
     bases_t ka = oarrss_nbases(A), kb = b_is_eye ? 0 : oarrss_nbases(b);
     size_t nb = (size_t)ka + kb;
     bases_t u_stack[128], *p_u = u_stack, *pos_a, *pos_b, nu;
@@ -101,6 +126,7 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
     ord_t act_a = oarrss_act_order(A), act_b = b_is_eye ? 0 : oarrss_act_order(b);
     ord_t atop, act, p, s;
     ndir_t nimag, Np, i;
+    oarrss_shape_t S;
     coeff_t *X = NULL, *work = NULL;
     const coeff_t* Au;
     ndir_t* map_a_buf = NULL;
@@ -108,33 +134,74 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
     oti_basis_map_t mX = {OTI_META_BASES, 0, 0, NULL};
     int status = 0, info = 0, direct_x = 0;
 
-    oarrss_init_empty(&b_pack);
-
     if (x == NULL || !(x->blocks.flags & ND_WRITEABLE)){
         return OTI_ERR_READONLY;
     }
 
-    if ((!b_is_eye && oarrss_nrows(b) != n) || !oti_lapack_fits(n) || !oti_lapack_fits(m)){
+    if (!b_is_eye && b == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (b_is_eye){
+        m = n;
+        S = oarrss_shape2(n, n, ND_LAYOUT_F);
+    } else if (oarrss_ndim(b) == 1){
+        m = 1;
+        S = oarrss_shape_f(b);
+    } else if (oarrss_ndim(b) == 2){
+        m = oarrss_ncols(b);
+        S = oarrss_shape2(n, m, ND_LAYOUT_F);
+    } else {
         return OTI_LINALG_ERR_SIZE;
     }
 
-    for (i = 0; i < n; i++){
+    sx = n * m;
 
+    if (oarrss_ndim(A) != 2 || oarrss_nrows(A) != oarrss_ncols(A)
+        || (!b_is_eye && oarrss_nrows(b) != n) || !oti_lapack_fits(n) || !oti_lapack_fits(m)){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    if (n > 0 && lu->p_ipiv == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    for (i = 0; i < n; i++){
         if (lu->p_ipiv[i] < 1 || (uint64_t)lu->p_ipiv[i] > n){
             return OTI_LINALG_ERR_PIVOT;
         }
+    }
+
+    for (i = 0; i < n; i++){
+        if (oarrss_data(A)[i + i * n] == 0.0){
+            return (int)(i + 1);
+        }
+    }
+
+    if (!oarrss_res_direct(x)){
+
+        oarrss_t local;
+
+        oarrss_init_empty(&local);
+        status = oarrss_lu_solve_impl(lu, b, b_is_eye, &local, dhl);
+
+        if (status == OTI_OK){
+            status = oarrss_store(&local, x);
+        } else {
+            oarrss_free(&local);
+        }
+
+        return status;
 
     }
 
-    // Union of the sets (stack for small base counts).
+    oarrss_init_empty(&b_pack);
+
     if (2 * nb > 128){
-
         p_u = (bases_t*)malloc(2 * nb * sizeof(bases_t));
-
         if (p_u == NULL){
             return OTI_LINALG_ERR_MEMORY;
         }
-
     }
 
     pos_a = p_u + nb;
@@ -152,9 +219,7 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
         }
 
     } else {
-
         nu = sshelp_union_bases(oarrss_bases(A), ka, oarrss_bases(b), kb, p_u, pos_a, pos_b);
-
     }
 
     if (sshelp_ndir_total_checked(nu, trc, &nimag) != SSHELP_OK){
@@ -166,12 +231,10 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
     act  = (atop > 0) ? trc : ((act_b < trc) ? act_b : trc);
 
     for (p = 1; p <= act; p++){
-
         if (!oti_lapack_fits(m * sshelp_ndir_order(nu, p))){
             status = OTI_LINALG_ERR_SIZE;
             goto cleanup;
         }
-
     }
 
     Au = oarrss_data(A);
@@ -205,7 +268,6 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
 
     work = oarrss_linalg_alloc(oarrss_linalg_max_ndir(nu, trc), sx);
 
-    // An empty A has no buffer (Au == NULL) without any allocation failing.
     if (work == NULL || (Au == NULL && sa > 0)){
         status = OTI_LINALG_ERR_MEMORY;
         goto cleanup;
@@ -213,7 +275,9 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
 
     if (!b_is_eye && !oarrss_block_layout_ok(b, ND_LAYOUT_F)){
 
-        status = oarrss_copy_to(b, &b_pack);
+        oarrss_shape_t Sb = oarrss_shape_f(b);
+
+        status = oarrss_pack(b, &Sb, &b_pack);
 
         if (status != OTI_OK){
             goto cleanup;
@@ -223,28 +287,21 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
 
     }
 
-    // Solve directly into x when x is a non-aliased writeable owning F-compact root or empty.
-    direct_x = !oarrss_is_any_view(x) && !oarrss_res_aliases(x, A)
-               && (b_is_eye || !oarrss_res_aliases(x, b))
+    direct_x = !oarrss_res_aliases(x, A) && (b_is_eye || !oarrss_res_aliases(x, b))
                && (!oarr_owns(x)
                    || (oarrss_trc_order(x) <= trc
-                       && !(oarrss_nrows(x) == n && oarrss_ncols(x) == m
+                       && !(oarrss_shape_is(x, &S)
                             && oarrss_block_layout_ok(x, ND_LAYOUT_C)
                             && !oarrss_block_layout_ok(x, ND_LAYOUT_F))));
 
     if (direct_x){
 
-        status = oarrss_reserve(x, nu, n, m, trc);
-
-        if (status == OTI_OK){
-            status = oarrss_relayout(x, 0, 0, nu, p_u, trc);
-        }
+        status = oarrss_result_shape_s(x, p_u, nu, &S, trc, NULL);
 
         if (status != OTI_OK){
             goto cleanup;
         }
 
-        oarrss_set_layout_order(x, 1 + (uint64_t)nimag, n, m, ND_LAYOUT_F);
         X = oarrss_data(x);
 
     } else {
@@ -283,13 +340,10 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
 
     if (n > 0 && m > 0){
 
-        // Order 0: K_re X_0 = B_0 (Au's real block holds the LU factors).
         oti_dgetrs('N', (int)n, (int)m, Au, (int)n, lu->p_ipiv, X, (int)n, &info);
 
         for (p = 1; p <= act; p++){
 
-            // X_p = B_p - sum_s K_s X_{p-s}; one order pair per call so only order p is written
-            // (the kernel reads the order-(p-s) blocks and writes the order-p ones: disjoint).
             for (s = 1; s <= p && s <= atop; s++){
 
                 status = oti_soa_matmul_acc(Au, (int64_t)sa, &ma, s, s,
@@ -302,7 +356,6 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
 
             }
 
-            // All order-p right-hand sides at once: an n x (m * N_p) matrix.
             Np = sshelp_ndir_order(nu, p);
             oti_dgetrs('N', (int)n, (int)(m * Np), Au, (int)n, lu->p_ipiv,
                        X + oarrss_block_index(nu, p, 0) * sx, (int)n, &info);
@@ -313,32 +366,21 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
 
     if (!direct_x){
 
-        // Store (x may alias b; preserve strided views and C-compact same-shape roots).
-        status = oarrss_reserve(x, nu, n, m, trc);
+        oarrss_shape_t Sr = S;
 
-        if (status == OTI_OK){
-            status = oarrss_relayout(x, 0, 0, nu, p_u, trc);
+        if (oarr_owns(x) && oarrss_shape_is(x, &S)
+            && oarrss_block_layout_ok(x, ND_LAYOUT_C)
+            && !oarrss_block_layout_ok(x, ND_LAYOUT_F)){
+            Sr.layout = ND_LAYOUT_C;
         }
+
+        status = oarrss_result_shape_s(x, p_u, nu, &Sr, trc, NULL);
 
         if (status != OTI_OK){
             goto cleanup;
         }
 
-        if (oarrss_is_any_view(x)){
-
-            oarrss_write_compact_to_arr(X, ND_LAYOUT_F, 1 + (uint64_t)nimag, n, m, x);
-
-        } else {
-
-            int32_t out_layout = (oarr_owns(x) && oarrss_nrows(x) == n && oarrss_ncols(x) == m
-                                  && oarrss_block_layout_ok(x, ND_LAYOUT_C)
-                                  && !oarrss_block_layout_ok(x, ND_LAYOUT_F))
-                                 ? ND_LAYOUT_C : ND_LAYOUT_F;
-
-            oarrss_set_layout_order(x, 1 + (uint64_t)nimag, n, m, out_layout);
-            oarrss_write_compact_to_arr(X, ND_LAYOUT_F, 1 + (uint64_t)nimag, n, m, x);
-
-        }
+        oarrss_write_compact_to_arr_s(X, ND_LAYOUT_F, 1 + (uint64_t)nimag, &S, x);
 
     }
 
@@ -369,6 +411,10 @@ cleanup:
 // *******************************************************************************************************
 int oarrss_lu_solve(const oarrss_lu_t* lu, const oarrss_t* b, oarrss_t* x, dhelpl_t dhl){
 
+    if (lu == NULL || b == NULL || x == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
     return oarrss_lu_solve_impl(lu, b, 0, x, dhl);
 
 }
@@ -379,7 +425,17 @@ int oarrss_lu_solve(const oarrss_lu_t* lu, const oarrss_t* b, oarrss_t* x, dhelp
 int oarrss_solve_to(const oarrss_t* K, const oarrss_t* b, oarrss_t* x, dhelpl_t dhl){
 
     oarrss_lu_t lu;
-    int status = oarrss_lu_factor(K, &lu);
+    int status;
+
+    if (K == NULL || b == NULL || x == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (oarrss_ndim(K) != 2 || oarrss_ndim(b) > 2){
+        return oarrss_solve_nd(K, b, x, dhl);
+    }
+
+    status = oarrss_lu_factor(K, &lu);
 
     if (status == 0){
         status = oarrss_lu_solve_impl(&lu, b, 0, x, dhl);
@@ -403,7 +459,15 @@ int oarrss_inv_to(const oarrss_t* A, oarrss_t* res, dhelpl_t dhl){
         return OTI_ERR_READONLY;
     }
 
-    if (oarrss_nrows(A) != oarrss_ncols(A)){
+    if (A == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (oarrss_ndim(A) > 2){
+        return oarrss_inv_nd(A, res, dhl);
+    }
+
+    if (oarrss_ndim(A) != 2 || oarrss_nrows(A) != oarrss_ncols(A)){
         return OTI_LINALG_ERR_SIZE;
     }
 
@@ -450,43 +514,237 @@ static void oarrss_linalg_trace_acc(const coeff_t* P, uint64_t n, ord_t lo, coef
 
 
 // *******************************************************************************************************
-int oarrss_det_to(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
+// Singular check for n <= 3 closed forms (only invoked when the real determinant is exactly 0).
+static int oarrss_linalg_small_info(const coeff_t* a, int64_t step, uint64_t n){
+
+    coeff_t lu[9];
+    int ipiv[3], info = 0;
+    uint64_t e;
+
+    for (e = 0; e < n * n; e++){
+        lu[e] = a[(int64_t)e * step];
+    }
+
+    oti_dgetrf((int)n, (int)n, lu, (int)n, ipiv, &info);
+
+    return info;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+/// Most blocks of a determinant whose closed-form scratch (four arrays) lives on the stack.
+#define OARRSS_DET_STACK 256
+
+typedef struct {
+    const coeff_t* x;
+    const coeff_t* y;
+    int64_t sx;
+    int64_t sy;
+    coeff_t s;
+    int32_t out;
+} oarrss_term_t;
+
+
+// *******************************************************************************************************
+static inline void oarrss_set_term(oarrss_term_t* T, const coeff_t* x, int64_t sx,
+                                   const coeff_t* y, int64_t sy, coeff_t s, int32_t out){
+
+    T->x   = x;
+    T->sx  = sx;
+    T->y   = y;
+    T->sy  = sy;
+    T->s   = s;
+    T->out = out;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_linalg_products(const oarrss_term_t* T, int32_t nt, coeff_t* const* R,
+                                  bases_t k, ord_t trc, ord_t ax, ord_t ay, dhelpl_t dhl){
+
+    ord_t p, q;
+    ndir_t i, j, Np, Nq;
+    int64_t bp, bq, bpq, r;
+    int32_t t;
+    oarrss_pairsrc_t src;
+    int st;
+
+    for (p = 0; p <= ax && p <= trc; p++){
+
+        Np = sshelp_ndir_order(k, p);
+        bp = (int64_t)oarrss_block_index(k, p, 0);
+
+        for (q = 0; q <= ay && p + q <= trc; q++){
+
+            Nq  = sshelp_ndir_order(k, q);
+            bq  = (int64_t)oarrss_block_index(k, q, 0);
+            bpq = (int64_t)oarrss_block_index(k, (ord_t)(p + q), 0);
+
+            if (Np == 0 || Nq == 0){
+                continue;
+            }
+
+            st = oarrss_pairsrc_init(k, p, q, dhl, &src);
+
+            if (st != OTI_OK){
+                return OTI_LINALG_ERR_MEMORY;
+            }
+
+            for (i = 0; i < Np; i++){
+
+                for (j = 0; j < Nq; j++){
+
+                    r = bpq + (int64_t)oarrss_pairsrc_idx(&src, i, j);
+
+                    for (t = 0; t < nt; t++){
+                        R[T[t].out][r] += T[t].s * (T[t].x[(bp + (int64_t)i) * T[t].sx]
+                                                    * T[t].y[(bq + (int64_t)j) * T[t].sy]);
+                    }
+
+                }
+
+            }
+
+            oarrss_pairsrc_free(&src);
+
+        }
+
+    }
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_det_store(const coeff_t* d, const bases_t* bases, bases_t k, ord_t trc,
+                            ord_t atop, ssotinum_t* res){
+
+    uint64_t nb = 1 + (uint64_t)sshelp_ndir_total(k, trc);
+    int st = ssoti_create_empty_to(bases, k, trc, res);
+
+    if (st != OTI_OK){
+        return st;
+    }
+
+    res->re = d[0];
+
+    if (nb > 1){
+        memcpy(res->p_im, d + 1, (size_t)(nb - 1) * sizeof(coeff_t));
+    }
+
+    res->act_order = (k == 0 || atop == 0) ? 0 : trc;
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Closed-form det (n = 1..3) for OARR_DET_ERROR: exact-zero real det consults dgetrf.
+static int oarrss_det_closed(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
+
+    uint64_t n = oarrss_nrows(A), nb, b;
+    int64_t m = (int64_t)(n * n);
+    int32_t c, c1, c2;
+    bases_t k = oarrss_nbases(A);
+    ord_t trc = oarrss_trc_order(A), act_a = oarrss_act_order(A);
+    ord_t atop = (act_a < trc) ? act_a : trc, ac;
+    const coeff_t* a = oarrss_data(A);
+    coeff_t stack[4 * OARRSS_DET_STACK], *buf = stack, *R[3];
+    oarrss_term_t T[6];
+    int status = OTI_OK;
+
+    nb = 1 + (uint64_t)sshelp_ndir_total(k, trc);
+
+    if (nb > OARRSS_DET_STACK){
+        buf = oarrss_linalg_alloc(4, nb);
+        if (buf == NULL){
+            return OTI_LINALG_ERR_MEMORY;
+        }
+    }
+
+    memset(buf, 0, (size_t)(4 * nb) * sizeof(coeff_t));
+    R[0] = buf;
+
+    if (n == 1){
+
+        for (b = 0; b < nb; b++){
+            buf[b] = a[(int64_t)b * m];
+        }
+
+    } else if (n == 2){
+
+        oarrss_set_term(&T[0], a, m, a + 3, m, 1.0, 0);
+        oarrss_set_term(&T[1], a + 2, m, a + 1, m, -1.0, 0);
+        status = oarrss_linalg_products(T, 2, R, k, trc, atop, atop, dhl);
+
+    } else {
+
+        for (c = 0; c < 3; c++){
+            c1 = (c + 1) % 3;
+            c2 = (c + 2) % 3;
+            R[c] = buf + (1 + c) * nb;
+            oarrss_set_term(&T[2 * c], a + 1 + 3 * c1, m, a + 2 + 3 * c2, m, 1.0, c);
+            oarrss_set_term(&T[2 * c + 1], a + 1 + 3 * c2, m, a + 2 + 3 * c1, m, -1.0, c);
+        }
+
+        status = oarrss_linalg_products(T, 6, R, k, trc, atop, atop, dhl);
+
+        if (status == OTI_OK){
+            ac = (2 * (unsigned)atop < trc) ? (ord_t)(2 * atop) : trc;
+            for (c = 0; c < 3; c++){
+                oarrss_set_term(&T[c], a + 3 * c, m, R[c], 1, 1.0, 0);
+            }
+            R[0] = buf;
+            status = oarrss_linalg_products(T, 3, R, k, trc, atop, ac, dhl);
+        }
+
+    }
+
+    if (status == OTI_OK && (buf[0] != 0.0 || (status = oarrss_linalg_small_info(a, 1, n)) == 0)){
+        status = oarrss_det_store(buf, oarrss_bases(A), k, trc, atop, res);
+    }
+
+    if (buf != stack){
+        free(buf);
+    }
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// LU det (n >= 4) for OARR_DET_ERROR with NumPy's slogdet rule sign * exp(sum log|u_ii|).
+static int oarrss_det_lu(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
 
     uint64_t n = oarrss_nrows(A), sa = n * n, r;
-    oarrss_t A_pack;
-    const oarrss_t* A_use = A;
     bases_t k = oarrss_nbases(A);
     ord_t trc = oarrss_trc_order(A), act_a = oarrss_act_order(A);
     ord_t atop = (act_a < trc) ? act_a : trc, mo;
-    const coeff_t* ad;
-    ndir_t nimag = 0;
-    coeff_t *LU = NULL, *M = NULL, *P = NULL, *Q = NULL, *work = NULL, *tmp, det0 = 1.0;
+    const coeff_t* ad = oarrss_data(A);
+    ndir_t nimag = 0, nimag_a = 0;
+    coeff_t *LU = NULL, *M = NULL, *P = NULL, *Q = NULL, *work = NULL, *tmp;
+    coeff_t sign = 1.0, logabs = 0.0, det0;
     int *ipiv = NULL, info = 0, status = 0;
     ssotinum_t t = ssoti_init();
 
-    oarrss_init_empty(&A_pack);
-
-    if (oarrss_nrows(A) != oarrss_ncols(A) || !oti_lapack_fits(n)){
+    if (sshelp_ndir_total_checked(k, trc, &nimag) != SSHELP_OK){
         return OTI_LINALG_ERR_SIZE;
     }
 
-    if (sshelp_ndir_total_checked(k, trc, &nimag) != SSHELP_OK || !oti_lapack_fits(n * nimag)){
+    nimag_a = sshelp_ndir_total(k, atop);
+
+    if (!oti_lapack_fits(n * nimag_a)){
         return OTI_LINALG_ERR_SIZE;
     }
-
-    if (!oarrss_block_layout_ok(A, ND_LAYOUT_F)){
-
-        status = oarrss_copy_to(A, &A_pack);
-
-        if (status != OTI_OK){
-            goto cleanup;
-        }
-
-        A_use = &A_pack;
-
-    }
-
-    ad = oarrss_data(A_use);
 
     LU   = oarrss_linalg_alloc(1, sa);
     ipiv = (int*)malloc((size_t)n * sizeof(int) + 1);
@@ -496,39 +754,39 @@ int oarrss_det_to(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
         goto cleanup;
     }
 
-    // det of the real part from its LU factors.
     if (sa > 0){
         memcpy(LU, ad, (size_t)sa * sizeof(coeff_t));
     }
 
     if (n > 0){
         oti_dgetrf((int)n, (int)n, LU, (int)n, ipiv, &info);
-    }
-
-    if (info > 0){
-        status = info;
-        goto cleanup;
+        if (info != 0){
+            status = (info > 0) ? info : OTI_ERR_ARGUMENT;
+            goto cleanup;
+        }
     }
 
     for (r = 0; r < n; r++){
-
-        det0 *= LU[r + r * n];
-
+        coeff_t u = LU[r + r * n];
         if (ipiv[r] != (int)(r + 1)){
-            det0 = -det0;
+            sign = -sign;
         }
-
+        if (u < 0.0){
+            sign = -sign;
+        }
+        logabs += log(fabs(u));
     }
+
+    det0 = (n == 0) ? 1.0 : sign * exp(logabs);
 
     if (k == 0 || atop == 0 || n == 0){
-
-        ssoti_set_r(det0, res);
-        res->trc_order = trc;
+        status = ssoti_create_empty_to(oarrss_bases(A), k, trc, res);
+        if (status == OTI_OK){
+            res->re = det0;
+        }
         goto cleanup;
-
     }
 
-    // M = A_re^-1 (A - A_re): imaginary blocks only, all solved with one dgetrs.
     M    = oarrss_linalg_alloc(1 + nimag, sa);
     P    = oarrss_linalg_alloc(1 + nimag, sa);
     Q    = oarrss_linalg_alloc(1 + nimag, sa);
@@ -539,11 +797,10 @@ int oarrss_det_to(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
         goto cleanup;
     }
 
-    memset(M, 0, (size_t)sa * sizeof(coeff_t));
-    memcpy(M + sa, ad + sa, (size_t)(nimag * sa) * sizeof(coeff_t));
-    oti_dgetrs('N', (int)n, (int)(n * nimag), LU, (int)n, ipiv, M + sa, (int)n, &info);
+    memset(M, 0, (size_t)((1 + nimag) * sa) * sizeof(coeff_t));
+    memcpy(M + sa, ad + sa, (size_t)(nimag_a * sa) * sizeof(coeff_t));
+    oti_dgetrs('N', (int)n, (int)(n * nimag_a), LU, (int)n, ipiv, M + sa, (int)n, &info);
 
-    // t = sum_m (-1)^(m+1) tr(M^m) / m. P holds M^(m-1), with orders m-1 .. trc.
     status = ssoti_create_empty_to(oarrss_bases(A), k, trc, &t);
 
     if (status != OTI_OK){
@@ -573,7 +830,6 @@ int oarrss_det_to(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
 
     t.act_order = trc;
 
-    // det = det0 * exp(t).
     status = ssoti_exp_to(&t, res, dhl);
 
     if (status == OTI_OK){
@@ -582,7 +838,6 @@ int oarrss_det_to(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
 
 cleanup:
 
-    oarrss_free(&A_pack);
     ssoti_free(&t);
     free(LU);
     free(ipiv);
@@ -592,6 +847,457 @@ cleanup:
     free(work);
 
     return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Bird's division-free determinant over A's active bases with exact power-of-two row scaling
+// (frexp/ldexp; zero rounding error on finite normal entries; skips zero and non-finite rows).
+static int oarrss_det_bird(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
+
+    uint64_t n = oarrss_nrows(A), it, i, j, b, nb;
+    int64_t m = (int64_t)(n * n), total_exp = 0;
+    bases_t k = oarrss_nbases(A);
+    ord_t trc = oarrss_trc_order(A), act_a = oarrss_act_order(A);
+    ord_t atop = (act_a < trc) ? act_a : trc;
+    oarrss_shape_t S = oarrss_shape2(n, n, ND_LAYOUT_F);
+    oarrss_t As, F, M;
+    coeff_t *Fb, *Mb, s;
+    ndir_t nimag, d;
+    int status, scale_ok = 1;
+    int* row_exp = NULL;
+
+    oarrss_init_empty(&As);
+    oarrss_init_empty(&F);
+    oarrss_init_empty(&M);
+
+    status = oarrss_copy_to(A, &As);
+
+    if (status != OTI_OK){
+        return status;
+    }
+
+    nb = 1 + (uint64_t)sshelp_ndir_total(k, trc);
+    row_exp = (int*)calloc((size_t)n + 1, sizeof(int));
+
+    if (row_exp == NULL){
+        oarrss_free(&As);
+        return OTI_LINALG_ERR_MEMORY;
+    }
+
+    // Power-of-two row scaling: row r scaled by 2^(-row_exp[r]) keeps max entry in [0.5, 1.0).
+    for (i = 0; i < n; i++){
+
+        double max_abs = 0.0;
+        int finite = 1;
+
+        for (b = 0; b < nb && finite; b++){
+            const coeff_t* Ab = oarrss_data(&As) + (int64_t)b * m;
+            for (j = 0; j < n; j++){
+                double v = Ab[i + j * n];
+                if (!isfinite(v)){
+                    finite = 0;
+                    break;
+                }
+                if (fabs(v) > max_abs){
+                    max_abs = fabs(v);
+                }
+            }
+        }
+
+        if (finite && max_abs > 0.0){
+            int e = 0;
+            (void)frexp(max_abs, &e);
+            row_exp[i] = e;
+            total_exp += e;
+        }
+
+    }
+
+    if (total_exp > (int64_t)(INT_MAX / 2) || total_exp < (int64_t)(INT_MIN / 2)){
+        scale_ok = 0;
+        total_exp = 0;
+    }
+
+    if (scale_ok && total_exp != 0){
+        for (b = 0; b < nb; b++){
+            coeff_t* Ab = oarrss_data(&As) + (int64_t)b * m;
+            for (j = 0; j < n; j++){
+                for (i = 0; i < n; i++){
+                    if (row_exp[i] != 0){
+                        Ab[i + j * n] = ldexp(Ab[i + j * n], -row_exp[i]);
+                    }
+                }
+            }
+        }
+    }
+
+    free(row_exp);
+    status = oarrss_copy_to(&As, &F);
+
+    for (it = 1; it < n && status == OTI_OK; it++){
+
+        status = oarrss_result_shape_s(&M, oarrss_bases(&F), oarrss_nbases(&F), &S,
+                                       oarrss_trc_order(&F), NULL);
+
+        if (status != OTI_OK){
+            break;
+        }
+
+        nb = 1 + (uint64_t)sshelp_ndir_total(oarrss_nbases(&F), oarrss_trc_order(&F));
+
+        for (b = 0; b < nb; b++){
+
+            Fb = oarrss_data(&F) + (int64_t)b * m;
+            Mb = oarrss_data(&M) + (int64_t)b * m;
+
+            for (j = 0; j < n; j++){
+                for (i = 0; i < n; i++){
+                    Mb[i + j * n] = (i < j) ? Fb[i + j * n] : 0.0;
+                }
+            }
+
+            for (s = 0.0, i = n; i-- > 0; ){
+                Mb[i + i * n] = 0.0 - s;
+                s += Fb[i + i * n];
+            }
+
+        }
+
+        oarrss_set_act_order(&M, oarrss_act_order(&F));
+        status = oarrss_matmul_OO_to(&M, &As, &F, dhl);
+
+    }
+
+    if (status == OTI_OK){
+        status = oarrss_get_item_to(0, 0, &F, res);
+    }
+
+    if (status == OTI_OK){
+
+        nimag = sshelp_ndir_total(res->nbases, res->trc_order);
+
+        if (n % 2 == 0){
+            res->re = 0.0 - res->re;
+            for (d = 0; d < nimag; d++){
+                res->p_im[d] = 0.0 - res->p_im[d];
+            }
+        }
+
+        if (total_exp != 0){
+            res->re = ldexp(res->re, (int)total_exp);
+            for (d = 0; d < nimag; d++){
+                res->p_im[d] = ldexp(res->p_im[d], (int)total_exp);
+            }
+        }
+
+        res->act_order = (k == 0 || atop == 0) ? 0 : trc;
+
+    }
+
+    oarrss_free(&As);
+    oarrss_free(&F);
+    oarrss_free(&M);
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarrss_det_ex_to(const oarrss_t* A, int32_t singular, ssotinum_t* res, dhelpl_t dhl){
+
+    oarrss_t A_pack;
+    const oarrss_t* A_use = A;
+    uint64_t n;
+    int status;
+
+    if (A == NULL || res == NULL || (singular != OARR_DET_ERROR && singular != OARR_DET_EXACT)){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    n = oarrss_nrows(A);
+
+    if (oarrss_ndim(A) != 2 || n != oarrss_ncols(A) || !oti_lapack_fits(n)){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    if (n == 0){
+        status = ssoti_create_empty_to(oarrss_bases(A), oarrss_nbases(A), oarrss_trc_order(A),
+                                       res);
+        if (status == OTI_OK){
+            res->re = 1.0;
+        }
+        return status;
+    }
+
+    oarrss_init_empty(&A_pack);
+
+    if (!oarrss_block_layout_ok(A, ND_LAYOUT_F)){
+        oarrss_shape_t Sa = oarrss_shape_f(A);
+        status = oarrss_pack(A, &Sa, &A_pack);
+        if (status != OTI_OK){
+            return status;
+        }
+        A_use = &A_pack;
+    }
+
+    if (singular == OARR_DET_EXACT){
+        status = oarrss_det_bird(A_use, res, dhl);
+    } else if (n <= 3){
+        status = oarrss_det_closed(A_use, res, dhl);
+    } else {
+        status = oarrss_det_lu(A_use, res, dhl);
+    }
+
+    oarrss_free(&A_pack);
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarrss_det_to(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
+
+    return oarrss_det_ex_to(A, OARR_DET_ERROR, res, dhl);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// -------------------------------------------------------------------------------------------------------
+// ------------------------------     BATCHED SOLVE, INV, DET (7c)     -----------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+static int oarrss_core_solve(const oarrss_t* const* x, oarrss_t* res, ssotinum_t* num,
+                             const void* arg, dhelpl_t dhl){
+
+    (void)num;
+    (void)arg;
+
+    return oarrss_solve_to(x[0], x[1], res, dhl);
+
+}
+
+
+static int oarrss_core_inv(const oarrss_t* const* x, oarrss_t* res, ssotinum_t* num,
+                           const void* arg, dhelpl_t dhl){
+
+    (void)num;
+    (void)arg;
+
+    return oarrss_inv_to(x[0], res, dhl);
+
+}
+
+
+static int oarrss_core_det(const oarrss_t* const* x, oarrss_t* res, ssotinum_t* num,
+                           const void* arg, dhelpl_t dhl){
+
+    (void)res;
+
+    return oarrss_det_ex_to(x[0], *(const int32_t*)arg, num, dhl);
+
+}
+
+
+static int oarrss_square_batch(const oarrss_t* A, oarrss_batch_t* B, int64_t* n){
+
+    int32_t nd = oarrss_ndim(A), d;
+
+    if (nd < 2 || oarrss_shape(A, nd - 1) != oarrss_shape(A, nd - 2)
+        || !oti_lapack_fits((uint64_t)oarrss_shape(A, nd - 1))){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    *n      = oarrss_shape(A, nd - 1);
+    B->bdim = 0;
+
+    if (oarrss_batch_bcast(A, nd - 2, &B->bdim, B->bshape) != OTI_OK){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    for (B->nbatch = 1, d = 0; d < B->bdim; d++){
+        B->nbatch *= B->bshape[d];
+    }
+
+    return OTI_OK;
+
+}
+
+
+// *******************************************************************************************************
+static int oarrss_solve_nd(const oarrss_t* K, const oarrss_t* b, oarrss_t* x, dhelpl_t dhl){
+
+    oarrss_batch_t B;
+    int64_t n, m, rshape[OARRSS_MAX_SDIM + 1];
+    int32_t bd = oarrss_ndim(b), rdim = 0, d;
+    bases_t k1 = oarrss_nbases(K), k2 = oarrss_nbases(b), nu;
+    bases_t u_stack[128], *p_u = u_stack;
+    ord_t trc = (oarrss_trc_order(K) > oarrss_trc_order(b)) ? oarrss_trc_order(K)
+                                                            : oarrss_trc_order(b);
+    int status;
+
+    if (!oarrss_res_writeable_a(x)){
+        return OTI_ERR_READONLY;
+    }
+
+    if (oarrss_square_batch(K, &B, &n) != OTI_OK || bd < 1
+        || oarrss_shape(b, (bd == 1) ? 0 : bd - 2) != n){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    m = (bd == 1) ? 1 : oarrss_shape(b, bd - 1);
+
+    if (bd > 2 && oarrss_batch_bcast(b, bd - 2, &B.bdim, B.bshape) != OTI_OK){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    for (B.nbatch = 1, d = 0; d < B.bdim; d++){
+        rshape[rdim++] = B.bshape[d];
+        B.nbatch      *= B.bshape[d];
+    }
+
+    rshape[rdim++] = n;
+
+    if (bd > 1){
+        rshape[rdim++] = m;
+    }
+
+    if (rdim > OARRSS_MAX_SDIM || !oti_lapack_fits((uint64_t)m)){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    if ((size_t)k1 + (size_t)k2 > 128){
+        p_u = (bases_t*)malloc(((size_t)k1 + (size_t)k2) * sizeof(bases_t));
+        if (p_u == NULL){
+            return OTI_LINALG_ERR_MEMORY;
+        }
+    }
+
+    nu = sshelp_union_bases(oarrss_bases(K), k1, oarrss_bases(b), k2, p_u, NULL, NULL);
+
+    B.fn     = oarrss_core_solve;
+    B.arg    = NULL;
+    B.dhl    = dhl;
+    B.nin    = 2;
+    B.x[0]   = K;
+    B.x[1]   = b;
+    B.number = 0;
+    B.atomic = 0;
+
+    oarrss_part(K, 2, 0, B.bdim, B.bshape, &B.xp[0]);
+    oarrss_part(b, (bd == 1) ? 1 : 2, 0, B.bdim, B.bshape, &B.xp[1]);
+
+    B.rp.ncore    = (bd == 1) ? 1 : 2;
+    B.rp.shape[0] = n;
+    B.rp.shape[1] = m;
+    B.rmap[0]     = B.bdim;
+    B.rmap[1]     = B.bdim + 1;
+
+    status = oarrss_batch_run(&B, rdim, rshape, p_u, nu, trc,
+                              oarrss_batch_ns((uint64_t)n, nu, trc), x);
+
+    if (p_u != u_stack){
+        free(p_u);
+    }
+
+    return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_inv_nd(const oarrss_t* A, oarrss_t* res, dhelpl_t dhl){
+
+    oarrss_batch_t B;
+    int64_t n, rshape[OARRSS_MAX_SDIM + 1];
+    int32_t d;
+
+    if (!oarrss_res_writeable_a(res)){
+        return OTI_ERR_READONLY;
+    }
+
+    if (oarrss_square_batch(A, &B, &n) != OTI_OK){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    for (d = 0; d < B.bdim; d++){
+        rshape[d] = B.bshape[d];
+    }
+
+    rshape[B.bdim]     = n;
+    rshape[B.bdim + 1] = n;
+
+    B.fn     = oarrss_core_inv;
+    B.arg    = NULL;
+    B.dhl    = dhl;
+    B.nin    = 1;
+    B.x[0]   = A;
+    B.x[1]   = NULL;
+    B.number = 0;
+    B.atomic = 0;
+
+    oarrss_part(A, 2, 0, B.bdim, B.bshape, &B.xp[0]);
+
+    B.rp.ncore    = 2;
+    B.rp.shape[0] = n;
+    B.rp.shape[1] = n;
+    B.rmap[0]     = B.bdim;
+    B.rmap[1]     = B.bdim + 1;
+
+    return oarrss_batch_run(&B, B.bdim + 2, rshape, oarrss_bases(A), oarrss_nbases(A),
+                            oarrss_trc_order(A),
+                            oarrss_batch_ns((uint64_t)n, oarrss_nbases(A), oarrss_trc_order(A)),
+                            res);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarrss_det_nd_to(const oarrss_t* A, int32_t singular, oarrss_t* res, dhelpl_t dhl){
+
+    oarrss_batch_t B;
+    int64_t n;
+
+    if (A == NULL || res == NULL || (singular != OARR_DET_ERROR && singular != OARR_DET_EXACT)){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (!(res->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+
+    if (oarrss_square_batch(A, &B, &n) != OTI_OK){
+        return OTI_LINALG_ERR_SIZE;
+    }
+
+    B.fn     = oarrss_core_det;
+    B.arg    = &singular;
+    B.dhl    = dhl;
+    B.nin    = 1;
+    B.x[0]   = A;
+    B.x[1]   = NULL;
+    B.number = 1;
+    B.atomic = 1;
+
+    oarrss_part(A, 2, 0, B.bdim, B.bshape, &B.xp[0]);
+
+    B.rp.ncore = 0;
+    B.rmap[0]  = -1;
+    B.rmap[1]  = -1;
+
+    return oarrss_batch_run(&B, B.bdim, B.bshape, oarrss_bases(A), oarrss_nbases(A),
+                            oarrss_trc_order(A),
+                            oarrss_batch_ns((uint64_t)n, oarrss_nbases(A), oarrss_trc_order(A)),
+                            res);
 
 }
 // -------------------------------------------------------------------------------------------------------

@@ -187,7 +187,7 @@ these local documents and are for context only.
   - Per-array metadata goes in the control block's extra zone (`nd_alloc_extra`), never in a separate
     allocation. Arrays created and released inside one call use `ND_ALLOC_SCRATCH` and are released on
     the allocating thread before returning. They cannot be exported (`OTI_ERR_BUSY`).
-  - 2-D C structs (`dmat`, `matso`, semi-sparse AoS) carry a logical shape `_lk` (0: 2-D, 1: 1-D stored
+  - 2-D C structs (`dmat`, `matso`) carry a logical shape `_lk` (0: 2-D, 1: 1-D stored
     n x 1, 2: 0-D stored 1 x 1). The key parser is `pyoti.real.key2d` (`real/ndarray/key2d.pxi`).
     `'OTI'` v2 lives in `sparse/array/io_v2.pxi`; the C `arrso_save` / `arrso_read` are frozen and
     unused from Python.
@@ -228,29 +228,35 @@ these local documents and are for context only.
 - **Order limit.** Truncation orders and direction orders are limited to `_MAXORDER_OTI` (150) in
   both Python (`ValueError: order must be between 0 and 150`) and C (`OTI_ERR_INDEX` / empty / `NaN`).
   All `exit()` paths and `#pragma omp` directives under `src/c/semisparse/` were removed in Phase U.
-- **Unified with dense (`oarrss_t = oarr_t`, Phase U).** `oarrss_t` is `typedef oarr_t oarrss_t;`
-  and `oarrss_lu_t` is `typedef oarr_lu_t oarrss_lu_t;`, with `OTI_META_BASES` / `OTI_META_EMBEDDED`
-  in the `nd_alloc_extra` zone (`NDB_INLINE_MAX` = 65536). Use `oarrss_*` inline accessors and
-  `oarrss_init_empty()` (never 560-byte `oarrss_init()` copies). Mutating/allocating C functions
-  return `int` (`OTI_OK` or negative `OTI_ERR_*`), and `ssoti_e_to` / `ssoti_to_soti_to` are the
-  status-returning companions. `oarrss_mul_*`, `oarrss_matmul_OO_to`, and `oarrss_lu_solve` read
-  operands in place through workspace basis remap tables (`oti_basis_map_t`) without expanding
-  operands to the union layout. Real-only arrays (`cap_bases == 0`) skip label allocation in
-  `meta.c`. Python `oarrss`, `arrss`, and `_ssfe` carry `@cython.freelist(32)`, release the GIL
-  (`with nogil:`) around non-O(1) C calls, and write `out=` in place.
-- **Logical shape over 2-D C structs.**
-  - `oarrss` / `arrss` carry `_ndim` (0, 1 or 2): `(n,)` is stored n x 1 and `()` is 1 x 1.
-  - Every Python path that builds an array from an operand must keep its ndim (`_nd` / `_same_nd` in
-    `semisparse/shape.pxi`); a vector switches between n x 1 and 1 x n by swapping the header
-    dimensions only.
-- **Exports are tracked.**
-  - `.real`, `get_block` and Gauss `.real` are views registered in `_SS_EXPORTS`.
-  - Any path that relayouts or swaps a buffer must call `_check_ss_growth` / `_check_arr_growth` /
-    `_check_no_exports` first, or `_assign_out` / `_fe_replace` for `out=`.
+- **Unified with dense & Phase 8 n-D (`oarrss_t = oarr_t`, `arrss_t`, `feoarrss_t`).** `oarrss_t` is
+  `typedef oarr_t oarrss_t;` and `oarrss_lu_t` is `typedef oarr_lu_t oarrss_lu_t;`, with
+  `OTI_META_BASES` / `OTI_META_EMBEDDED` in the `nd_alloc_extra` zone (`NDB_INLINE_MAX` = 65536).
+  `arrss_t` is `{ ndarr_t elems; }` (with `ARRSS_W` static asserts and `calloc` fast path for fresh
+  `zeros`), and `feoarrss_t` is `{ oarrss_t arr; }` shaped `(nblocks, nip, nrows, ncols)` F-order
+  (`OARR_GAUSS`). Use `oarrss_*` / `arrss_*` / `feoarrss_*` inline accessors and `*_init_empty()`
+  (never 560-byte `oarrss_init()` copies). Mutating/allocating C functions return `int` (`OTI_OK` or
+  negative `OTI_ERR_*`), and `ssoti_e_to` / `ssoti_to_soti_to` are the status-returning companions.
+  `oarrss_mul_*`, `oarrss_matmul_OO_to`, and `oarrss_lu_solve` read operands in place through
+  workspace basis remap tables (`oti_basis_map_t`) without expanding operands to the union layout.
+  Real-only arrays (`cap_bases == 0`) skip label allocation in `meta.c`. Python `oarrss`, `arrss`,
+  and `_ssfe` carry `@cython.freelist(32)`, release the GIL (`with nogil:`) around non-O(1) C calls,
+  and write `out=` in place.
+- **Full n-D, tracked views, and native exports (Phase 8).**
+  - `oarrss` and `arrss` are n-D (`0 .. OTI_ND_MAXDIM - 1`); the 2-D `_ndim`/`_lk` shims and the
+    Python `_SS_EXPORTS` / `_SSExport` registry are gone. `shape` and `ndim` read directly from C;
+    deprecated `nrows` / `ncols` raise `AttributeError` above 2-D.
+  - `.real`, `get_block`, and Gauss `.real` export via `nd_to_numpy` (tracked natively by
+    `nd_buffer_t`); growth/relayout with live views or exports raises `BufferError` (`OTI_ERR_BUSY`).
+  - `oarrss` basic slices, `.T`, and `reshape` are views (in `semisparse/ndarray.pxi`), with
+    advanced indexing (int arrays/lists, bool masks, mixed keys), full NumPy broadcasting, and
+    `layout='F'|'C'` on creators (`bases=` on `eye`). `arrss` slices are copies and support full
+    NumPy broadcasting.
   - Library writers use `_block_writeable` (or `_soa_blocks` on fresh arrays), never the public
     `get_block`.
-- **`'OTS'` v2** keeps the 64-byte header: ndim, layout and shape live in bytes 40-63, and v1 files
-  read back as 2-D.
+- **`'OTS'` v2** keeps the 64-byte header plus n-D extents: `ndim` (`0..31`) at bytes 40-43,
+  layout flag (`SSIO_LAYOUT_F=1` / `SSIO_LAYOUT_C=2`) at byte 44, and uint64 extents at byte 64+.
+  v1 files read back as 2-D F-order. Note that 0-D and 1-D compact arrays are both C- and
+  F-contiguous, so they emit `SSIO_LAYOUT_F` (`1`).
 - **Block offsets in kernels.** `oarrss_block_index(k, p, i)` and `sshelp_order_offset(k, p)` compute
   a binomial coefficient on every call. Compute the order's first block once per order and add the
   local index (`bp + i`), never call them per direction or per direction pair: per-pair calls were
@@ -283,10 +289,12 @@ these local documents and are for context only.
   MiB total (`SSHELP_CACHE_DEFAULT_MB`), overridable with the `OTI_SS_TABLE_CACHE_MB` environment
   variable (MiB, read once, on the first table build); past the budget it silently keeps using the
   rank fallback (always correct, just slower). Freed by `dhelp_free()`.
-- **`det`/`inv` need a nonsingular real part**: unlike the sparse types' closed forms for n <= 3
-  (`_OTI_LINALG_CLOSED_FORM_MAX`), the semi-sparse SoA linear algebra (`src/c/semisparse/soa/linalg.c`)
-  always goes through the real LU factorization first, with no closed-form fallback at any size, so
-  a singular real part fails at every n, not just above the closed-form cutoff.
+- **Phase 7c linear algebra (`det(singular=)` and stacks)**: `oarrss_det_ex_to` supports
+  `OARR_DET_ERROR` (closed forms `n <= 3`, LU `slogdet` `n >= 4`; singular real part fails) and
+  `OARR_DET_EXACT` (Bird's division-free algorithm with exact `frexp`/`ldexp` row scaling).
+  `oarrss_det_nd_to` is atomic, and stacked `matmul` / `solve` (incl. 1-D `b`) / `inv` / `det` run
+  through `oarrss_batch_run` + `oti_parallel_for_blas` (mirroring dense 7c). `OARR_DET_*` enum
+  constants are declared in `dense.pxi` only to avoid duplicate Cython enum names.
 - **OpenMP vs. threaded BLAS: don't nest them.** Elementwise operations (scalar kernels run over
   array elements) parallelize with OpenMP; SoA `matmul` and `solve`/`inv`/`det` (one `dgemm` /
   `dgetrf` per order) rely on BLAS's own threading instead. Running both nested oversubscribes the
@@ -307,25 +315,32 @@ these local documents and are for context only.
 - **Assignment raises the truncation order.** `A[i, j] = x` and slice assignment on SoA/AoS arrays
   (and Gauss types) raise the array's truncation order to the value's, zero-extending the entries
   already there, and grow the active set; `f = zeros((n, 1)); f[i, 0] = f[i, 0] + x` keeps every
-  derivative of `x`. Indexing is NumPy's from 2.0.0 (ndim <= 2 until Phase 8; contracts 11.3):
-  `A[i]` is a 1-D array, `A[i, j]` an `ssotinum` copy, `f = zeros((n, 1)); f[i, 0] = ...` keeps its
-  column, and negative indices work in every algebra. `oarrss` slices are copies until Phase 8 makes
-  them views; assignment broadcasts as NumPy does (a column does not fit a 1-D target).
+  derivative of `x`. Indexing is NumPy's from 2.0.0 (`oarrss` / `arrss` are n-D with tracked views
+  on `oarrss` from Phase 8): `A[i]` drops axis 0, `A[i, j]` is an `ssotinum` copy, `f = zeros((n, 1));
+  f[i, 0] = ...` keeps its column, and negative indices work in every algebra. `oarrss` basic slices,
+  `.T`, and `reshape` are views; `arrss` slices are copies. Assignment broadcasts as NumPy does (a
+  column does not fit a 1-D target). `dot` rejects `ndim > 2` (contracts S15).
+- **Rule C2 and minimal NumPy protocol (Phase 8).** In `pyoti.dense` and `pyoti.semisparse`,
+  `array(x)` never builds a Gauss array unless `nip=` is given explicitly; 3-D `array(x, nip=K)` takes
+  integration points on axis 0 `(nip, nrows, ncols)` and raises `ValueError` on mismatch.
+  `pyoti.dense`, `pyoti.semisparse`, and `pyoti.sparse` set `__array_ufunc__ = None` and support
+  `+ - * / @` with real numeric `np.ndarray` (`floating`, `integer`, `bool_`), returning
+  `NotImplemented` for complex/object/str/bytes/void.
 - **`sum`, `abs` and `pow` are module functions** of `pyoti.semisparse` and shadow the builtins inside
   every `.pxi` of `semisparse.pyx`; use `_builtins.sum` / `_builtins.abs` there (`import builtins as
   _builtins` is in `semisparse/utils.pxi`). Cython also rejects generator expressions other than
   inlined `all`/`any`/`sum` inside `cdef` functions; use list comprehensions.
 - **Gauss-point layout.** A `feoarrss_t` (Python `ssotife` scalar, `oarrssfe` matrix) embeds one
-  `oarrss_t` of shape `nip x (nrows * ncols)`: entry (i, j) at point ip is element
-  (ip, i + j*nrows), points fastest, one active set for all points. Elementwise operations and
+  `oarrss_t` (`{ oarrss_t arr; }`) of shape `(nblocks, nip, nrows, ncols)` F-order (`OARR_GAUSS`),
+  points fastest, one active set for all points (matching `feoarr_t`). Elementwise operations and
   functions are the SoA kernels on it; a Gauss x plain matrix product, `dot_product` with a plain
   array and `gauss_integrate` are single SoA matrix products on reinterpreted shapes. Gauss scalars
   broadcast over Gauss arrays point by point; plain OTI values are the same at every point. `.real`,
   `get_im`, `get_deriv` return NumPy of shape `(nip,)` / `(nip, nrows, ncols)` (sparse returns real
   Gauss types); from 2.0.0 `.real` is a read-only view. Gauss types keep the matrix indexing rule
-  (`G[i]` is `(1, ncols)`, a copy); point access is `get_ip` / `set_ip`. Gauss `det`/`inv` use closed
-  forms for n <= 3 (a singular real part gives inf/nan, no status) and LU per point above (status on a
-  singular real part).
+  (`G[i]` is `(1, ncols)`, a copy); point access is `get_ip` / `set_ip`. Gauss `det` supports
+  `singular='error'|'exact'` (`feoarrss_det_ex_to`, checking `OTI_ERR_READONLY` before singular
+  `info > 0`), and Gauss `solve` (`feoarrss_solve_to`) solves per point.
 - **`dot_product` pairs entries row-major**, as sparse does (the kernels pair column-major, which is
   the same for equal shapes and vectors; otherwise the transposes are paired).
 - **FEM with semi-sparse.** `pyoti.fem.set_global_algebra(pyoti.semisparse)` builds mesh
@@ -525,8 +540,8 @@ these local documents and are for context only.
   `BufferError("cannot grow an array with live block views or exports; ...")` (`_check_growth` /
   `_check_no_block_views` in `dense/utils.pxi`). Writing into a root grows it when nothing is alive;
   writing through a view never changes the layout and raises when the value does not fit. Same-layout
-  writes are allowed and reach the view. Semi-sparse has the same guard from 2.0.0 (a Python
-  registry until `oarrss` moves onto `nd_buffer_t`).
+  writes are allowed and reach the view. Semi-sparse has the same guard natively on `nd_buffer_t`
+  (Phase 8 retired the Python `_SS_EXPORTS` registry).
 - **Exports are read-only (2.0.0, contracts 11.11).** `.real`, `get_block(d)` and `csr_matrix.real`
   are read-only; write with `get_block(d, writeable=True)` or `K.get_real(writeable=True)`. Library
   code writes through the internal `_block_writeable(arr, d)` (Cython, never returned to users), not

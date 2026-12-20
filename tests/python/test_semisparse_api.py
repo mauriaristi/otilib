@@ -772,10 +772,11 @@ def test_array_indexing(layout, order, pattern):
 
     # end for
 
-    # The result is an independent copy (semi-sparse slices become views in Phase 8).
+    # SoA slices are tracked views from Phase 8 (A2); AoS slices remain copies.
     block = array[0]
     block[0] = 42.0
-    assert array[0, 0].real == reference[0, 0].real
+    expected_val = 42.0 if layout == "soa" else reference[0, 0].real
+    assert array[0, 0].real == expected_val
 
     for bad in (3, (3, 0), (0, 4), 1.5, (0, 1, 2), "a"):
 
@@ -1220,11 +1221,7 @@ def test_array_creators(order):
     assert_array_matches(ss.eye(3, order=order), sp.eye(3, order=order), order)
     assert ss.eye(3, nbases=2, order=order).order == order
 
-    with pytest.raises(ValueError):
-
-        ss.zeros((2, 3, 4))
-
-    # end with
+    assert ss.zeros((2, 3, 4)).shape == (2, 3, 4)
 
     with pytest.raises(ValueError):
 
@@ -1277,11 +1274,9 @@ def test_array_from_nested_lists(order, pattern):
     assert_array_matches(ss.array(ss.array([firsts])), sp.array([first]), order)
     assert_array_matches(ss.array(sp.array([first])), sp.array([first]), order)
 
-    with pytest.raises(ValueError):
-
-        ss.array(np.zeros((1, 1, 1, 1)))
-
-    # end with
+    arr4d = ss.array(np.zeros((1, 1, 1, 1)))
+    assert arr4d.shape == (1, 1, 1, 1)
+    assert arr4d.ndim == 4
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -1837,8 +1832,16 @@ def test_get_block_of_zero_size_arrays(shape):
 # pyoti.semisparse, reason)}. The names listed are the exact semi-sparse parameters, so the test also
 # fails when an entry becomes stale (after a rename, delete its entry).
 NAME_ALLOW_LIST = {
-    "zeros": (["shape_in", "nbases", "order", "nip", "bases"],
-              "intentional: the semi-sparse extra bases= comes last"),
+    "zeros": (["shape_in", "nbases", "order", "nip", "bases", "layout"],
+              "intentional: semi-sparse extras bases= and layout= (Phase 8)"),
+    "ones": (["shape_in", "nbases", "order", "nip", "layout"],
+             "intentional: Phase 8 layout= keyword"),
+    "eye": (["size", "nbases", "order", "nip", "layout", "bases"],
+            "intentional: Phase 8 layout= and bases= keywords"),
+    "array": (["arr", "nbases", "order", "nip", "layout"],
+              "intentional: Phase 8 layout= keyword"),
+    "det": (["arr", "out", "singular"],
+            "intentional: Phase 7c/8 singular= keyword"),
     "lil_matrix.tocsr": (["preserve_in"], "intentional: extra keyword of the semi-sparse builder"),
     # Pending renames owned by other work packages (see build-orch/briefs/WPN-report.md).
 }

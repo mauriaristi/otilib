@@ -12,8 +12,7 @@ and ``build-orch/briefs/U-oracle-py.md``:
 * Cross-algebra parity rows reuse the namespace and outcome helpers of
   ``tests/python/test_parity_2_0.py``.
 
-Semi-sparse ``layout=`` and non-trivial broadcasting are marked ``xfail(strict=True)`` on the
-current ``99fa4f76`` tree where those features have not landed yet.
+Semi-sparse ``layout=`` and non-trivial broadcasting are covered here for Phase 8 parity.
 """
 
 import numpy as np
@@ -22,16 +21,6 @@ import pytest
 import pyoti.dense as dn
 import pyoti.semisparse as ss
 import tests.python.test_parity_2_0 as p2
-
-_XFAIL_SS_LAYOUT = pytest.mark.xfail(
-    strict=True,
-    reason="Phase U: semi-sparse creators do not accept layout= yet",
-)
-
-_XFAIL_SS_BCAST = pytest.mark.xfail(
-    strict=True,
-    reason="Phase U/8: semi-sparse broadcasting beyond equal shapes and scalars",
-)
 
 _LAYOUTS = ("F", "C")
 _LAYOUT_PAIRS = (("F", "F"), ("F", "C"), ("C", "F"), ("C", "C"))
@@ -567,7 +556,6 @@ def test_semisparse_views_match_compact_f(view_name):
 
 
 # ********************************************************************************************************
-@_XFAIL_SS_LAYOUT
 @pytest.mark.parametrize("la,lb", (("F", "C"), ("C", "F"), ("C", "C")))
 @pytest.mark.parametrize("op", ("sum", "mul", "matmul"))
 def test_semisparse_c_and_mixed_layouts_match_compact_f(la, lb, op):
@@ -626,7 +614,6 @@ def test_semisparse_scalar_and_equal_broadcast(sa, sb):
 
 
 # ********************************************************************************************************
-@_XFAIL_SS_BCAST
 @pytest.mark.parametrize("sa,sb", (((2, 3), (3,)), ((2, 3), (1, 3)), ((2, 1), (1, 3))))
 def test_semisparse_general_broadcast_matches_dense(sa, sb):
     """

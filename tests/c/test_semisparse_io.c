@@ -111,7 +111,7 @@ static arrss_t make_aos(uint64_t nrows, uint64_t ncols){
     arrss_t arr = arrss_zeros(nrows, ncols, 0);
     uint64_t i;
 
-    for (i = 0; i < arr.size; i++){
+    for (i = 0; i < arrss_size(&arr); i++){
 
         ssotinum_t num = make_scalar(SETS[i % 4], SIZES[i % 4], (ord_t)(1 + i % 4),
             (ord_t)(1 + (i % 3)));
@@ -174,13 +174,13 @@ static int same_aos(const arrss_t* a, const arrss_t* b){
 
     uint64_t i;
 
-    if (a->nrows != b->nrows || a->ncols != b->ncols){
+    if (arrss_nrows(a) != arrss_nrows(b) || arrss_ncols(a) != arrss_ncols(b)){
         return 0;
     }
 
-    for (i = 0; i < a->size; i++){
+    for (i = 0; i < arrss_size(a); i++){
 
-        if (!same_scalar(&a->p_data[i], &b->p_data[i])){
+        if (!same_scalar(&arrss_data(a)[i], &arrss_data(b)[i])){
             return 0;
         }
 
@@ -431,7 +431,8 @@ static void test_bad_files(void){
     // Missing file, and missing directory on save.
     remove(PATH);
     check(ssoti_read(PATH, &s) == SSIO_ERR_OPEN && s.nbases == 0, "scalar read: missing file");
-    check(arrss_read(PATH, &a) == SSIO_ERR_OPEN && a.size == 0, "AoS read: missing file");
+    check(arrss_read(PATH, &a) == SSIO_ERR_OPEN && arrss_size(&a) == 0,
+        "AoS read: missing file");
     check(oarrss_read(PATH, &o) == SSIO_ERR_OPEN && oarrss_size(&o) == 0,
           "SoA read: missing file");
     check(ssio_peek(PATH, &info) == SSIO_ERR_OPEN, "peek: missing file");
@@ -497,7 +498,8 @@ static void test_bad_files(void){
     for (cut = 4; cut < n; cut += 23){
 
         spit(PATH, buf, cut);
-        check(arrss_read(PATH, &a) == SSIO_ERR_TRUNCATED && a.size == 0, "AoS truncated file");
+        check(arrss_read(PATH, &a) == SSIO_ERR_TRUNCATED && arrss_size(&a) == 0,
+            "AoS truncated file");
 
     }
 
@@ -616,14 +618,16 @@ static void test_bad_files(void){
         head[6] = SSIO_TYPE_AOS;
         head[12] = head[13] = head[14] = head[15] = 0;
         spit(PATH, head, 64);
-        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && a.size == 0, "AoS claiming 2^80 elements");
+        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && arrss_size(&a) == 0,
+            "AoS claiming 2^80 elements");
 
         // 2^20 x 2^20 fits in 64 bits but not in the file.
         rows = 1ULL << 20;
         memcpy(head + 16, &rows, sizeof(rows));
         memcpy(head + 24, &rows, sizeof(rows));
         spit(PATH, head, 64);
-        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && a.size == 0, "AoS claiming 2^40 elements");
+        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && arrss_size(&a) == 0,
+            "AoS claiming 2^40 elements");
 
         memcpy(head + 12, buf + 12, 4);
         head[6] = SSIO_TYPE_SOA;
@@ -651,7 +655,8 @@ static void test_bad_files(void){
         buf[64 + 2] = 0xFF;
         buf[64 + 3] = 0xFF;
         spit(PATH, buf, n);
-        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && a.size == 0, "AoS record with a huge k");
+        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && arrss_size(&a) == 0,
+            "AoS record with a huge k");
         free(buf);
     }
 

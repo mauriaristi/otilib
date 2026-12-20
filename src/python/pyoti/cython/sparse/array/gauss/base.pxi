@@ -5,6 +5,9 @@
 # ::::::::::::::::::::::::::::::::::     CLASS  matsofe    :::::::::::::::::::::::::::::::::::::::::::
 # ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 cdef class matsofe:
+  # Opt out of NumPy ufunc dispatch so ndarray (op) matsofe reaches our binary slots.
+  __array_ufunc__ = None
+
   #---------------------------------------------------------------------------------------------------
   #------------------------------------   DEFINITION OF ATTRIBUTES   ---------------------------------
   #---------------------------------------------------------------------------------------------------
@@ -1036,6 +1039,18 @@ cdef class matsofe:
     tlhs = type(self)
     trhs = type(other)
 
+    if _is_real_ndarray(self):
+
+      self = _sp_from_real_ndarray(self)
+      tlhs = type(self)
+
+    elif _is_real_ndarray(other):
+
+      other = _sp_from_real_ndarray(other)
+      trhs = type(other)
+
+    # end if
+
     _check_elementwise("addition", self, other)
     
     if (tlhs == trhs):     # FF
@@ -1153,6 +1168,18 @@ cdef class matsofe:
     tlhs = type(self)
     trhs = type(other)
 
+    if _is_real_ndarray(self):
+
+      self = _sp_from_real_ndarray(self)
+      tlhs = type(self)
+
+    elif _is_real_ndarray(other):
+
+      other = _sp_from_real_ndarray(other)
+      trhs = type(other)
+
+    # end if
+
     _check_elementwise("subtraction", self, other)
     
     if (tlhs == trhs):     # FF
@@ -1268,6 +1295,18 @@ cdef class matsofe:
     
     tlhs = type(self)
     trhs = type(other)
+
+    if _is_real_ndarray(self):
+
+      self = _sp_from_real_ndarray(self)
+      tlhs = type(self)
+
+    elif _is_real_ndarray(other):
+
+      other = _sp_from_real_ndarray(other)
+      trhs = type(other)
+
+    # end if
 
     _check_elementwise("multiplication", self, other)
     
@@ -1386,6 +1425,18 @@ cdef class matsofe:
     tlhs = type(self)
     trhs = type(other)
 
+    if _is_real_ndarray(self):
+
+      self = _sp_from_real_ndarray(self)
+      tlhs = type(self)
+
+    elif _is_real_ndarray(other):
+
+      other = _sp_from_real_ndarray(other)
+      trhs = type(other)
+
+    # end if
+
     _check_elementwise("division", self, other)
     
     if (tlhs == trhs):     # FF
@@ -1470,6 +1521,52 @@ cdef class matsofe:
     return matsofe.create(&res)
 
   #-----------------------------------------------------------------------------------------------------
+
+  #***************************************************************************************************
+  def __matmul__(self, other):
+    """
+    PURPOSE: Matrix multiplication overload (self @ other). Equivalent to dot(self, other).
+    """
+    #***************************************************************************
+
+    if _is_real_ndarray(self):
+
+      return dot(_sp_from_real_ndarray(self), other)
+
+    elif _is_real_ndarray(other):
+
+      return dot(self, _sp_from_real_ndarray(other))
+
+    elif isinstance(self, np.ndarray) or isinstance(other, np.ndarray):
+
+      return NotImplemented
+
+    # end if
+
+    return dot(self, other)
+
+  #---------------------------------------------------------------------------------------------------
+
+  #***************************************************************************************************
+  def __rmatmul__(self, other):
+    """
+    PURPOSE: Reflected matrix multiplication overload (other @ self).
+    """
+    #*************************************************************************************************
+
+    if _is_real_ndarray(other):
+
+      return dot(_sp_from_real_ndarray(other), self)
+
+    elif isinstance(other, np.ndarray):
+
+      return NotImplemented
+
+    # end if
+
+    return dot(other, self)
+
+  #---------------------------------------------------------------------------------------------------
 
   #***************************************************************************************************
   def __pow__(self, n,z):

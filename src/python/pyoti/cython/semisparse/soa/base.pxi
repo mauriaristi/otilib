@@ -15,11 +15,10 @@ cdef class oarrss:
     # ****************************************************************************************************
     def __cinit__(self):
         """
-        Initialize an empty owned C array (logically 2-D until a creator says otherwise).
+        Initialize an empty owned C array.
         """
 
         oarrss_init_empty(&self.arr)
-        self._ndim = 2
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -61,18 +60,20 @@ cdef class oarrss:
 
     # ****************************************************************************************************
     @classmethod
-    def zeros(cls, shape, bases=(), order=0):
+    def zeros(cls, shape, bases=(), order=0, layout="F"):
         """
-        Allocate a zero SoA matrix over a sorted set of global bases.
+        Allocate a zero SoA array over a sorted set of global bases.
 
         Parameters
         ----------
         shape : int or tuple of int
-            Logical shape (ndim <= 2).
+            Shape (0 to 31 dimensions).
         bases : iterable of int
             Strictly increasing global basis labels.
         order : int
             Truncation order.
+        layout : str
+            ``'F'`` (default) or ``'C'``.
 
         Returns
         -------
@@ -80,10 +81,14 @@ cdef class oarrss:
             Zero array.
         """
 
-        cdef list active = _bases(bases)
-        cdef np.ndarray[np.uint16_t, ndim=1] labels = np.asarray(active, dtype=np.uint16)
+        cdef bases_t stack_lbl[64]
         cdef bases_t *ptr = NULL
-        cdef tuple dims = _creator_dims(shape)
+        cdef bases_t nlbl
+        cdef int nlbl_i
+        cdef list active
+        cdef np.ndarray[np.uint16_t, ndim=1] labels
+        cdef tuple dims = _shape_of(shape)
+        cdef int32_t lay = _layout_of(layout)
 
         if order < 0 or order > _MAXORDER_OTI:
 
@@ -91,14 +96,26 @@ cdef class oarrss:
 
         # end if
 
+        nlbl_i = _bases_to_buf(bases, stack_lbl, 64)
+
+        if nlbl_i >= 0:
+
+            ptr = stack_lbl if nlbl_i > 0 else NULL
+            nlbl = <bases_t>nlbl_i
+            return _soa_zeros_nd(dims, ptr, nlbl, <ord_t>order, lay)
+
+        # end if
+
+        active = _bases(bases)
+        labels = np.asarray(active, dtype=np.uint16)
+
         if active:
 
             ptr = <bases_t *>labels.data
 
         # end if
 
-        _check_alloc(comb(len(active) + order, order) * dims[1] * dims[2] * 8)
-        return _nd(oarrss.wrap(oarrss_zeros(ptr, len(active), dims[1], dims[2], order)), dims[0])
+        return _soa_zeros_nd(dims, ptr, <bases_t>len(active), <ord_t>order, lay)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -127,16 +144,18 @@ cdef class oarrss:
 
     # ****************************************************************************************************
     @classmethod
-    def from_real(cls, value, order=0):
+    def from_real(cls, value, order=0, layout="F"):
         """
-        Copy a real NumPy array (ndim <= 2) into a column-major SoA array of the same shape.
+        Copy a real NumPy array of any shape (0 to 31 dims) into a SoA array.
 
         Parameters
         ----------
         value : array_like
-            Real array of ndim 0, 1 or 2.
+            Real array.
         order : int
             Truncation order.
+        layout : str
+            ``'F'`` (default) or ``'C'``.
 
         Returns
         -------
@@ -144,32 +163,13 @@ cdef class oarrss:
             Real-valued semi-sparse array.
         """
 
-        cdef np.ndarray[np.float64_t, ndim=2, mode="fortran"] data
-        cdef coeff_t *ptr = NULL
-        cdef object source = np.asarray(value, dtype=np.float64)
-        cdef int ndim = source.ndim
-
-        if ndim > 2:
-
-            raise ValueError(_RANK_ERROR)
-
-        # end if
-
-        data = np.asfortranarray(source.reshape(source.shape + (1,) * (2 - ndim)))
-
         if order < 0 or order > _MAXORDER_OTI:
 
             raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
         # end if
 
-        if data.size:
-
-            ptr = <coeff_t *>data.data
-
-        # end if
-
-        return _nd(oarrss.wrap(oarrss_from_real(ptr, data.shape[0], data.shape[1], order)), ndim)
+        return _soa_from_numpy(value, <ord_t>order, _layout_of(layout))
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -177,15 +177,16 @@ cdef class oarrss:
     # ****************************************************************************************************
     def to_sparse(self):
         """
-        Convert the SoA matrix into a sparse OTI matrix.
-
-        Returns
-        -------
-        matso
-            Newly allocated sparse matrix.
+        Convert the SoA array (ndim <= 2) into a sparse OTI matrix.
         """
 
         cdef arrso_t result
+
+        if oarrss_ndim(&self.arr) > 2:
+
+            raise ValueError(_ndmsg("rank_limit", "pyoti.sparse", 2))
+
+        # end if
 
         with nogil:
 
@@ -193,7 +194,7 @@ cdef class oarrss:
 
         # end with
 
-        return _sparse_like(matso.create(&result), self._ndim)
+        return _sparse_like(matso.create(&result), oarrss_ndim(&self.arr))
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -219,7 +220,7 @@ cdef class oarrss:
         # end with
 
         _aos_ok("to_aos", status, &result)
-        return _nd(arrss.wrap(result), self._ndim)
+        return arrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -228,15 +229,26 @@ cdef class oarrss:
     @property
     def shape(self):
         """
-        Return the logical shape (ndim <= 2 until Phase 8).
-
-        Returns
-        -------
-        tuple
-            ``(nrows, ncols)``, ``(n,)`` or ``()``.
+        Return the shape tuple (read directly from the C descriptor).
         """
 
-        return _lshape(self._ndim, oarrss_nrows(&self.arr), oarrss_ncols(&self.arr))
+        cdef int32_t nd = oarrss_ndim(&self.arr)
+
+        if nd == 2:
+
+            return (oarrss_shape(&self.arr, 0), oarrss_shape(&self.arr, 1))
+
+        elif nd == 1:
+
+            return (oarrss_shape(&self.arr, 0),)
+
+        elif nd == 0:
+
+            return ()
+
+        # end if
+
+        return tuple([oarrss_shape(&self.arr, d) for d in range(nd)])
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -245,15 +257,10 @@ cdef class oarrss:
     @property
     def ndim(self):
         """
-        Return the number of logical dimensions.
-
-        Returns
-        -------
-        int
-            0, 1 or 2.
+        Return the number of dimensions.
         """
 
-        return self._ndim
+        return oarrss_ndim(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -262,25 +269,15 @@ cdef class oarrss:
     def __len__(self):
         """
         Return the length of the first axis.
-
-        Returns
-        -------
-        int
-            ``shape[0]``.
-
-        Raises
-        ------
-        TypeError
-            For a 0-D array.
         """
 
-        if self._ndim == 0:
+        if oarrss_ndim(&self.arr) == 0:
 
-            raise TypeError("len() of unsized object")
+            raise TypeError(_ndmsg("zero_len"))
 
         # end if
 
-        return oarrss_nrows(&self.arr)
+        return oarrss_shape(&self.arr, 0)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -288,26 +285,16 @@ cdef class oarrss:
     # ****************************************************************************************************
     def __iter__(self):
         """
-        Iterate over the first axis: rows of a 2-D array, OTI scalars of a 1-D array.
-
-        Returns
-        -------
-        iterator
-            ``A[0], A[1], ...``.
-
-        Raises
-        ------
-        TypeError
-            For a 0-D array.
+        Iterate over the first axis (views for ndim >= 2, scalars for ndim == 1).
         """
 
-        if self._ndim == 0:
+        if oarrss_ndim(&self.arr) == 0:
 
-            raise TypeError("iteration over a 0-d array")
+            raise TypeError(_ndmsg("zero_iter"))
 
         # end if
 
-        return (self[i] for i in range(oarrss_nrows(&self.arr)))
+        return _soa_iter(self)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -325,6 +312,51 @@ cdef class oarrss:
         """
 
         return oarrss_trc_order(&self.arr)
+
+    # end function
+    # ----------------------------------------------------------------------------------------------------
+
+    # ****************************************************************************************************
+    @property
+    def act_order(self):
+        """
+        Return the active order (highest order that may hold nonzero entries).
+        """
+
+        return oarrss_act_order(&self.arr)
+
+    # end function
+    # ----------------------------------------------------------------------------------------------------
+
+    # ****************************************************************************************************
+    def add_bases(self, bases):
+        """
+        Add global basis labels to the active set in place (raises ``BufferError`` when shared).
+        """
+
+        cdef list active = _bases(sorted(set(bases)))
+        cdef np.ndarray[np.uint16_t, ndim=1] labels
+        cdef bases_t *ptr
+        cdef bases_t nlbl
+        cdef int status
+
+        if not active:
+
+            return
+
+        # end if
+
+        labels = np.asarray(active, dtype=np.uint16)
+        ptr = <bases_t *>labels.data
+        nlbl = <bases_t>len(active)
+
+        with nogil:
+
+            status = oarrss_add_bases(ptr, nlbl, &self.arr)
+
+        # end with
+
+        _status("add_bases", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -392,33 +424,13 @@ cdef class oarrss:
     @property
     def T(self):
         """
-        Return a transposed copy of every coefficient block (a copy of a 0-D or 1-D array, as NumPy).
-
-        Returns
-        -------
-        oarrss
-            Transposed copy (a view from Phase 8).
+        Return the transpose as a tracked view (axes reversed; 1-D/0-D unchanged).
         """
 
-        cdef oarrss_t result
-        cdef int status
+        cdef oarrss result = oarrss.__new__(oarrss)
 
-        if self._ndim < 2:
-
-            return self.copy()
-
-        # end if
-
-        oarrss_init_empty(&result)
-
-        with nogil:
-
-            status = oarrss_transpose_to(&self.arr, &result, _dhl)
-
-        # end with
-
-        _soa_ok("T", status, &result)
-        return oarrss.wrap(result)
+        _soa_ok("transpose", oarrss_view_transpose(&self.arr, 0, NULL, &result.arr), &result.arr)
+        return result
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -426,49 +438,13 @@ cdef class oarrss:
     # ****************************************************************************************************
     def get_block(self, humdir, writeable=False):
         """
-        Return a read-only (or, on request, writable) Fortran-ordered NumPy view of one direction block.
-
-        The view keeps the array alive and is tracked: while it lives, an operation that would
-        relayout the array (new base labels, a higher truncation order) raises ``BufferError``.
-
-        Parameters
-        ----------
-        humdir : int or list or tuple
-            Direction in any pyoti.sparse format, or a rawdir; 0 or [] selects the real block.
-        writeable : bool, optional
-            Return a writable view. For an imaginary direction the active order is raised to the
-            truncation order first, so values written there are never ignored.
-
-        Returns
-        -------
-        numpy.ndarray
-            The array's logical shape, sharing native memory; an empty array (not shared) for a
-            zero-size array.
-
-        Raises
-        ------
-        KeyError
-            The direction is outside the array's active set.
+        Return one direction block as a NumPy view tracked by nd_buffer_t (read-only by default).
         """
 
         cdef tuple pair = _direction(humdir)
-        cdef coeff_t *block = oarrss_get_block(pair[0], pair[1], &self.arr)
-        cdef ndir_t local
+        cdef int64_t block = _local_block_idx(&self.arr, pair[0], pair[1])
 
-        if block == NULL and oarrss_size(&self.arr) == 0:
-
-            # A zero-size array has no native buffer: the block of a direction in the set is empty.
-            if pair[1] == 0 or (pair[1] <= oarrss_trc_order(&self.arr) and sshelp_global_to_local(
-                    pair[0], pair[1], oarrss_bases(&self.arr), oarrss_nbases(&self.arr),
-                    &local) == 1):
-
-                return _export_view(self, NULL, 0, self.shape, writeable)
-
-            # end if
-
-        # end if
-
-        if block == NULL:
+        if block < 0:
 
             raise KeyError("direction is not in the array's active set")
 
@@ -476,11 +452,11 @@ cdef class oarrss:
 
         if writeable and pair[1] > 0:
 
-            oarrss_set_act_order(&self.arr, oarrss_trc_order(&self.arr))
+            oarrss_raise_act(&self.arr, oarrss_trc_order(&self.arr))
 
         # end if
 
-        return _export_view(self, block, oarrss_size(&self.arr), self.shape, writeable)
+        return _soa_export(self, block, writeable)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -492,16 +468,10 @@ cdef class oarrss:
     @property
     def nrows(self):
         """
-        Return the number of rows of the 2-D C struct (deprecated in 2.0.0: use ``shape``).
-
-        Returns
-        -------
-        int
-            Row count (1-D: n; 0-D: 1).
+        Return the number of rows (deprecated in 2.0.0; raises AttributeError for ndim > 2).
         """
 
-        _warn_nrows("nrows")
-        return oarrss_nrows(&self.arr)
+        return _deprecated_dim(self.shape, 0)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -510,16 +480,10 @@ cdef class oarrss:
     @property
     def ncols(self):
         """
-        Return the number of columns of the 2-D C struct (deprecated in 2.0.0: use ``shape``).
-
-        Returns
-        -------
-        int
-            Column count (1-D and 0-D: 1).
+        Return the number of columns (deprecated in 2.0.0; raises AttributeError for ndim > 2).
         """
 
-        _warn_nrows("ncols")
-        return oarrss_ncols(&self.arr)
+        return _deprecated_dim(self.shape, 1)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -581,7 +545,7 @@ cdef class oarrss:
         # end with
 
         _soa_ok("copy", status, &copied)
-        return _nd(oarrss.wrap(copied), self._ndim)
+        return oarrss.wrap(copied)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -589,51 +553,13 @@ cdef class oarrss:
     # ****************************************************************************************************
     def reshape(self, *shape, order='C'):
         """
-        Return a copy with a new logical shape (C order, as NumPy's default; ndim <= 2).
-
-        Parameters
-        ----------
-        *shape : int or tuple of int
-            New shape; one extent may be -1.
-        order : str, optional
-            Only ``'C'`` (NumPy's row-major order), as ``matso.reshape``.
-
-        Returns
-        -------
-        oarrss
-            Reshaped copy.
+        Return a view when strides allow it, else a copy, with a new shape.
         """
 
         cdef object target = shape[0] if len(shape) == 1 and not isinstance(
             shape[0], (int, np.integer)) else shape
-        cdef tuple dims
-        cdef object order_map
-        cdef oarrss result
 
-        if order != 'C':
-
-            raise ValueError("reshape: only order='C' is supported")
-
-        # end if
-
-        target = np.empty(self.shape, dtype=np.int8).reshape(target).shape
-        dims = _creator_dims(target)
-        result = oarrss.wrap(oarrss_zeros(oarrss_bases(&self.arr), oarrss_nbases(&self.arr),
-                                          dims[1], dims[2], oarrss_trc_order(&self.arr)))
-        oarrss_set_act_order(&result.arr, oarrss_act_order(&self.arr))
-
-        if oarrss_size(&self.arr) > 0:
-
-            # Position of every source element (in row-major order) in the column-major blocks.
-            order_map = np.arange(oarrss_size(&self.arr)).reshape(
-                (oarrss_ncols(&self.arr), oarrss_nrows(&self.arr))).T.reshape(-1)
-            _soa_blocks(result)[:, np.arange(oarrss_size(&result.arr)).reshape(
-                (oarrss_ncols(&result.arr), oarrss_nrows(&result.arr))).T.reshape(-1)] = (
-                    _soa_blocks(self)[:, order_map])
-
-        # end if
-
-        return _nd(result, dims[0])
+        return _soa_reshape(self, target, order)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -643,17 +569,7 @@ cdef class oarrss:
         """
         Grow the layout now (labels and truncation order) so later assignments never relayout (G4).
 
-        Parameters
-        ----------
-        bases : iterable of int, optional
-            Labels to add to the active set.
-        order : int, optional
-            Truncation order to raise to.
-
-        Raises
-        ------
-        BufferError
-            The layout must change and a ``.real`` / ``get_block`` view is alive.
+        Raises ``BufferError`` when a view or export is alive (``OTI_ERR_BUSY``).
         """
 
         cdef list active = _bases(sorted(set(bases))) if bases is not None else []
@@ -675,22 +591,13 @@ cdef class oarrss:
 
         # end if
 
-        _check_ss_growth(self, ptr, len(active), top)
-        _check_alloc(comb(len(set(active).union(self.active_bases)) + top, top)
-                     * oarrss_size(&self.arr) * 8)
-        _raise_soa_order(self, top)
+        with nogil:
 
-        if active:
+            status = oarrss_grow_layout(&self.arr, ptr, nlbl, top)
 
-            with nogil:
+        # end with
 
-                status = oarrss_add_bases(ptr, nlbl, &self.arr)
-
-            # end with
-
-            _status("reserve", status)
-
-        # end if
+        _status("reserve", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -894,6 +801,10 @@ cdef class oarrss:
 
             other = other.to_soa()
 
+        elif _is_real_ndarray(other):
+
+            other = _soa_from_numpy(other, 0)
+
         else:
 
             return NotImplemented
@@ -1014,10 +925,23 @@ cdef class oarrss:
             Elementwise absolute value.
         """
 
-        cdef oarrss result = _nd(oarrss.wrap(oarrss_copy(&self.arr)), self._ndim)
+        cdef oarrss_t copied
+        cdef oarrss result
         cdef np.ndarray blocks
+        cdef int status
 
-        if oarrss_size(&self.arr) > 0:
+        oarrss_init_empty(&copied)
+
+        with nogil:
+
+            status = oarrss_copy_to(&self.arr, &copied)
+
+        # end with
+
+        _soa_ok("abs", status, &copied)
+        result = oarrss.wrap(copied)
+
+        if oarrss_size(&result.arr) > 0:
 
             blocks = _soa_blocks(result)
             blocks *= np.where(blocks[0] < 0, -1.0, 1.0)
@@ -1161,7 +1085,7 @@ cdef class oarrss:
         # end with
 
         _soa_ok("truncate", status, &result)
-        return _nd(oarrss.wrap(result), self._ndim)
+        return oarrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1195,7 +1119,7 @@ cdef class oarrss:
         # end with
 
         _soa_ok("truncate_order", status, &result)
-        return _nd(oarrss.wrap(result), self._ndim)
+        return oarrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1229,7 +1153,7 @@ cdef class oarrss:
         # end with
 
         _soa_ok("get_order_im", status, &result)
-        return _nd(oarrss.wrap(result), self._ndim)
+        return oarrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1257,7 +1181,7 @@ cdef class oarrss:
         # end with
 
         _soa_ok("compact", status, &result)
-        return _nd(oarrss.wrap(result), self._ndim)
+        return oarrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1453,7 +1377,7 @@ cdef class oarrss:
         # end with
 
         _soa_ok("neg", status, &result)
-        return _nd(oarrss.wrap(result), self._ndim)
+        return oarrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1496,7 +1420,7 @@ cdef class oarrss:
         # end with
 
         _soa_ok("pow", status, &result)
-        return _nd(oarrss.wrap(result), self._ndim)
+        return oarrss.wrap(result)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1520,13 +1444,17 @@ cdef class oarrss:
             Product.
         """
 
-        if not isinstance(other, oarrss):
+        if _is_real_ndarray(other):
+
+            other = _soa_from_numpy(other, 0)
+
+        elif not isinstance(other, oarrss):
 
             return NotImplemented
 
         # end if
 
-        return _soa_matmul(self, other)
+        return _soa_matmul(self, <oarrss>other, False)
 
     # end function
     # ----------------------------------------------------------------------------------------------------

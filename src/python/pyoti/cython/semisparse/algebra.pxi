@@ -54,9 +54,16 @@ def dot(lhs, rhs, out=None):
 
     # end if
 
-    if out is not None and isinstance(lhs, oarrss) and isinstance(rhs, oarrss) and isinstance(out, oarrss):
+    if isinstance(lhs, oarrss) and isinstance(rhs, oarrss):
 
-        return _soa_matmul(lhs, rhs, out)
+        return _soa_matmul(lhs, rhs, True, out)
+
+    # end if
+
+    if isinstance(lhs, arrss) and isinstance(rhs, arrss) and (
+            arrss_ndim(&(<arrss>lhs).arr) > 2 or arrss_ndim(&(<arrss>rhs).arr) > 2):
+
+        raise ValueError("dot: arrays of more than two dimensions are not supported; use matmul")
 
     # end if
 
@@ -122,7 +129,7 @@ def matmul(lhs, rhs, out=None):
 
     if out is not None and isinstance(lhs, oarrss) and isinstance(rhs, oarrss) and isinstance(out, oarrss):
 
-        return _soa_matmul(lhs, rhs, out)
+        return _soa_matmul(lhs, rhs, False, out)
 
     # end if
 

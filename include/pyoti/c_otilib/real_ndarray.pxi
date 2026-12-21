@@ -428,8 +428,23 @@ cdef extern from "oti/real/ndarray.h" nogil:
     int nd_nrm2(oti_ctx* ctx, const ndarr_t* x, double* res)
     int nd_asum(oti_ctx* ctx, const ndarr_t* x, double* res)
     int nd_iamax(oti_ctx* ctx, const ndarr_t* x, int64_t* res)
+    int nd_tensordot(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, int32_t naxes,
+                     const int32_t* axes_a, const int32_t* axes_b, ndarr_t* res)
+    int nd_tensordot_to(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, int32_t naxes,
+                        const int32_t* axes_a, const int32_t* axes_b, ndarr_t* out)
+    int nd_kron(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, ndarr_t* res)
+    int nd_kron_to(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, ndarr_t* out)
+    int nd_einsum(oti_ctx* ctx, const char* subscripts, const ndarr_t* a, const ndarr_t* b,
+                  ndarr_t* res)
+    int nd_einsum_to(oti_ctx* ctx, const char* subscripts, const ndarr_t* a, const ndarr_t* b,
+                     ndarr_t* out)
 
     # real/ndarray/linalg.h
+    cdef enum:
+        ND_QR_REDUCED
+        ND_QR_COMPLETE
+        ND_QR_R
+
     ctypedef struct nd_lu_t:
         ndarr_t lu
         int* ipiv
@@ -456,6 +471,17 @@ cdef extern from "oti/real/ndarray.h" nogil:
                             int32_t trans, int32_t unit_diagonal, ndarr_t* res)
     int nd_solve_triangular_to(oti_ctx* ctx, const ndarr_t* t, const ndarr_t* b, int32_t lower,
                                int32_t trans, int32_t unit_diagonal, ndarr_t* out)
+    int nd_qr(oti_ctx* ctx, const ndarr_t* a, int32_t mode, ndarr_t* q, ndarr_t* r)
+    int nd_lstsq(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, double rcond, ndarr_t* x,
+                 ndarr_t* residuals, int64_t* rank, ndarr_t* s)
+    int nd_eigh(oti_ctx* ctx, const ndarr_t* a, int32_t lower, int32_t eigvals_only, ndarr_t* w,
+                ndarr_t* v)
+    int nd_geigh(oti_ctx* ctx, const ndarr_t* a, const ndarr_t* b, int32_t lower, int32_t eigvals_only,
+                 ndarr_t* w, ndarr_t* v)
+    int nd_svd(oti_ctx* ctx, const ndarr_t* a, int32_t full_matrices, int32_t compute_uv, ndarr_t* u,
+               ndarr_t* s, ndarr_t* vt)
+    int nd_eig(oti_ctx* ctx, const ndarr_t* a, int32_t compute_vr, ndarr_t* wr, ndarr_t* wi,
+               ndarr_t* vr)
 
     # real/ndarray/compat_darr.h
     cdef enum:

@@ -255,6 +255,9 @@ cdef extern from "oti/dense.h" nogil:
     int oarr_pow_to(const oarr_t* arr1, coeff_t e, oarr_t* res, dhelpl_t dhl)
     int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl)
     int oarr_transpose_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl)
+    int oarr_tensordot_to(const oarr_t* A, const oarr_t* B, int32_t naxes, const int32_t* axes_a,
+                          const int32_t* axes_b, oarr_t* res, dhelpl_t dhl)
+    int oarr_kron_to(const oarr_t* A, const oarr_t* B, oarr_t* res, dhelpl_t dhl)
 
     # soa/linalg.h
     cdef enum:
@@ -269,6 +272,15 @@ cdef extern from "oti/dense.h" nogil:
     int oarr_det_ex_to(const oarr_t* A, int32_t singular, otinum_t* res, dhelpl_t dhl)
     int oarr_det_to(const oarr_t* A, otinum_t* res, dhelpl_t dhl)
     int oarr_det_nd_to(const oarr_t* A, int32_t singular, oarr_t* res, dhelpl_t dhl)
+    int oarr_eigh_to(const oarr_t* A, int32_t lower, int32_t eigvals_only, double tol, oarr_t* w,
+                     oarr_t* V, dhelpl_t dhl)
+    int oarr_geigh_to(const oarr_t* K, const oarr_t* M, int32_t lower, const int64_t* subset_idx,
+                      int64_t n_subset, int32_t eigvals_only, double tol, oarr_t* w, oarr_t* V,
+                      dhelpl_t dhl)
+    int oarr_qr_to(const oarr_t* A, double tol, oarr_t* Q, oarr_t* R, dhelpl_t dhl)
+    int oarr_lstsq_to(const oarr_t* A, const oarr_t* b, double tol, oarr_t* x, dhelpl_t dhl)
+    int oarr_svd_to(const oarr_t* A, int32_t compute_uv, double tol, oarr_t* U, oarr_t* s, oarr_t* Vt,
+                    dhelpl_t dhl)
 
     # aos/aos.h
     ctypedef struct arro_t:

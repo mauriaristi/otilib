@@ -544,4 +544,19 @@ int oarrss_transpose_to(const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
+/**
+ * @brief Generalized tensor contraction (numpy.tensordot) over union active bases.
+ */
+int oarrss_tensordot_to(const oarrss_t* A, const oarrss_t* B, int32_t naxes, const int32_t* axes_a,
+                        const int32_t* axes_b, oarrss_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Kronecker product (numpy.kron) over union active bases.
+ */
+int oarrss_kron_to(const oarrss_t* A, const oarrss_t* B, oarrss_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
 #endif

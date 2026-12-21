@@ -162,4 +162,48 @@ int oarr_det_nd_to(const oarr_t* A, int32_t singular, oarr_t* res, dhelpl_t dhl)
 /** @} */
 // -------------------------------------------------------------------------------------------------------
 
+
+/**
+ * @name Residual-based Tier-2 linear algebra (2025_IJNME.pdf, src/c/dense/soa/linalg_tier2.c)
+ * @{
+ */
+
+/**
+ * @brief Symmetric eigendecomposition A V = V diag(w), V^T V = I via order-by-order HYPAD residual
+ *        lifting in the real eigenbasis. tol < 0 uses 1e-12 * max(1, max|w0|). Repeated eigenvalues
+ *        (when act_order > 0) return positive info > 0.
+ */
+int oarr_eigh_to(const oarr_t* A, int32_t lower, int32_t eigvals_only, double tol,
+                 oarr_t* w, oarr_t* V, dhelpl_t dhl);
+
+/**
+ * @brief Generalized symmetric eigendecomposition K V = M V diag(w), V^T M V = I (M SPD) using the
+ *        bordered (n+1)x(n+1) real tangent (2025_IJNME.pdf Eqs. 10-12). subset_idx == NULL computes
+ *        all n modes; otherwise computes the n_subset modes listed in subset_idx (0-based).
+ */
+int oarr_geigh_to(const oarr_t* K, const oarr_t* M, int32_t lower, const int64_t* subset_idx,
+                  int64_t n_subset, int32_t eigvals_only, double tol,
+                  oarr_t* w, oarr_t* V, dhelpl_t dhl);
+
+/**
+ * @brief Reduced QR factorization A = Q R, Q^T Q = I (handles m >= n and m < n; full rank).
+ */
+int oarr_qr_to(const oarr_t* A, double tol, oarr_t* Q, oarr_t* R, dhelpl_t dhl);
+
+/**
+ * @brief Full-rank least squares (m >= n) or minimum-norm (m < n) solve via KKT residuals.
+ *        b may be 1-D (m,) or 2-D (m, nrhs).
+ */
+int oarr_lstsq_to(const oarr_t* A, const oarr_t* b, double tol, oarr_t* x, dhelpl_t dhl);
+
+/**
+ * @brief Reduced SVD A = U diag(s) Vt via decoupled 2x2 residual solves (handles m >= n and m < n;
+ *        nonzero distinct singular values). U and Vt may be NULL when compute_uv == 0.
+ */
+int oarr_svd_to(const oarr_t* A, int32_t compute_uv, double tol,
+                oarr_t* U, oarr_t* s, oarr_t* Vt, dhelpl_t dhl);
+
+/** @} */
+// -------------------------------------------------------------------------------------------------------
+
 #endif

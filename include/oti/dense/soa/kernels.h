@@ -180,6 +180,42 @@ int oti_soa_matmul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, 
                        coeff_t alpha, coeff_t* R, int64_t sr, coeff_t* work, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
+
+// -------------------------------------------------------------------------------------------------------
+// ------------------   SHARED RESIDUAL-BASED TIER-2 SOLVERS & KRONECKER   -------------------------------
+// -------------------------------------------------------------------------------------------------------
+// Raw canonical column-major SoA engines shared by dense (oarr_*_to) and semi-sparse (oarrss_*_to).
+// All inputs are compact F-order blocks over (k, trc) (block stride = matrix element count).
+// Residual-based lifting follows 2025_IJNME.pdf (Steps I-IV): order-0 real solve, once-factored
+// real tangent, and order-by-order real multi-RHS solves for p = 1..trc.
+
+int oti_soa_eigh_core(const coeff_t* A, uint64_t n, bases_t k, ord_t trc, ord_t act_A,
+                      int32_t lower, int32_t eigvals_only, double tol,
+                      coeff_t* W, coeff_t* V, dhelpl_t dhl);
+
+int oti_soa_geigh_core(const coeff_t* K, const coeff_t* M, uint64_t n, bases_t k, ord_t trc,
+                       ord_t act_K, ord_t act_M, int32_t lower,
+                       const int64_t* subset_idx, int64_t n_subset, int32_t eigvals_only,
+                       double tol, coeff_t* W, coeff_t* V, dhelpl_t dhl);
+
+int oti_soa_qr_core(const coeff_t* A, uint64_t m, uint64_t n, bases_t k, ord_t trc, ord_t act_A,
+                    double tol, coeff_t* Q, coeff_t* R, dhelpl_t dhl);
+
+int oti_soa_lstsq_core(const coeff_t* A, const coeff_t* b, uint64_t m, uint64_t n, uint64_t nrhs,
+                       bases_t k, ord_t trc, ord_t act_A, ord_t act_b, double tol,
+                       coeff_t* X, dhelpl_t dhl);
+
+int oti_soa_svd_core(const coeff_t* A, uint64_t m, uint64_t n, bases_t k, ord_t trc, ord_t act_A,
+                     int32_t compute_uv, double tol,
+                     coeff_t* U, coeff_t* S, coeff_t* Vt, dhelpl_t dhl);
+
+int oti_soa_kron_core(const coeff_t* A, int32_t ndim_a, const int64_t* sh_a, const int64_t* st_a,
+                      int64_t blk_a, const oti_basis_map_t* ma, ord_t act_a,
+                      const coeff_t* B, int32_t ndim_b, const int64_t* sh_b, const int64_t* st_b,
+                      int64_t blk_b, const oti_basis_map_t* mb, ord_t act_b,
+                      coeff_t* R, int64_t blk_r, bases_t k, ord_t trc, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
 #ifdef __cplusplus
 }
 #endif

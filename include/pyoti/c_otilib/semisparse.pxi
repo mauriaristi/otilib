@@ -288,6 +288,10 @@ cdef extern from "oti/semisparse.h" nogil:
     int oarrss_erf_to(const oarrss_t *a, oarrss_t *res, dhelpl_t dhl)
     int oarrss_matmul_OO_to(const oarrss_t *a, const oarrss_t *b, oarrss_t *res, dhelpl_t dhl)
     int oarrss_transpose_to(const oarrss_t *a, oarrss_t *res, dhelpl_t dhl)
+    int oarrss_tensordot_to(const oarrss_t *a, const oarrss_t *b, int32_t naxes,
+                            const int32_t *axes_a, const int32_t *axes_b, oarrss_t *res,
+                            dhelpl_t dhl)
+    int oarrss_kron_to(const oarrss_t *a, const oarrss_t *b, oarrss_t *res, dhelpl_t dhl)
 
     int oarrss_lu_factor(const oarrss_t *a, oarrss_lu_t *lu)
     void oarrss_lu_free(oarrss_lu_t *lu)
@@ -298,6 +302,15 @@ cdef extern from "oti/semisparse.h" nogil:
     int oarrss_det_ex_to(const oarrss_t *a, int32_t singular, ssotinum_t *res, dhelpl_t dhl)
     int oarrss_det_to(const oarrss_t *a, ssotinum_t *res, dhelpl_t dhl)
     int oarrss_det_nd_to(const oarrss_t *a, int32_t singular, oarrss_t *res, dhelpl_t dhl)
+    int oarrss_eigh_to(const oarrss_t *a, int32_t lower, int32_t eigvals_only, double tol,
+                        oarrss_t *w, oarrss_t *V, dhelpl_t dhl)
+    int oarrss_geigh_to(const oarrss_t *K, const oarrss_t *M, int32_t lower,
+                        const int64_t *subset_idx, int64_t n_subset, int32_t eigvals_only,
+                        double tol, oarrss_t *w, oarrss_t *V, dhelpl_t dhl)
+    int oarrss_qr_to(const oarrss_t *a, double tol, oarrss_t *Q, oarrss_t *R, dhelpl_t dhl)
+    int oarrss_lstsq_to(const oarrss_t *a, const oarrss_t *b, double tol, oarrss_t *x, dhelpl_t dhl)
+    int oarrss_svd_to(const oarrss_t *a, int32_t compute_uv, double tol,
+                      oarrss_t *U, oarrss_t *s, oarrss_t *Vt, dhelpl_t dhl)
 
     ctypedef struct arrss_t:
         # ndarr_t elems (declared later; use the accessors)

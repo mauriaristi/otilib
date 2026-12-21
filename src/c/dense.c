@@ -47,6 +47,9 @@
 // Linear algebra: LU, solve, inverse, determinant.
 #include "dense/soa/linalg.c"
 
+// Residual-based Tier-2 linear algebra (2025_IJNME.pdf) and OTI tensor contractions.
+#include "dense/soa/linalg_tier2.c"
+
 // Order and derivative plumbing, truncated products, rom_eval, interp1d.
 #include "dense/soa/utils.c"
 

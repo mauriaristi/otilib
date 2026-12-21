@@ -148,4 +148,27 @@ int oarrss_det_nd_to(const oarrss_t* A, int32_t singular, oarrss_t* res, dhelpl_
 /** @} */
 // -------------------------------------------------------------------------------------------------------
 
+
+/**
+ * @name Residual-based Tier-2 linear algebra (2025_IJNME.pdf, src/c/semisparse/soa/linalg_tier2.c)
+ * @{
+ */
+
+int oarrss_eigh_to(const oarrss_t* A, int32_t lower, int32_t eigvals_only, double tol,
+                   oarrss_t* w, oarrss_t* V, dhelpl_t dhl);
+
+int oarrss_geigh_to(const oarrss_t* K, const oarrss_t* M, int32_t lower, const int64_t* subset_idx,
+                    int64_t n_subset, int32_t eigvals_only, double tol,
+                    oarrss_t* w, oarrss_t* V, dhelpl_t dhl);
+
+int oarrss_qr_to(const oarrss_t* A, double tol, oarrss_t* Q, oarrss_t* R, dhelpl_t dhl);
+
+int oarrss_lstsq_to(const oarrss_t* A, const oarrss_t* b, double tol, oarrss_t* x, dhelpl_t dhl);
+
+int oarrss_svd_to(const oarrss_t* A, int32_t compute_uv, double tol,
+                  oarrss_t* U, oarrss_t* s, oarrss_t* Vt, dhelpl_t dhl);
+
+/** @} */
+// -------------------------------------------------------------------------------------------------------
+
 #endif

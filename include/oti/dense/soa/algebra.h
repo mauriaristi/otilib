@@ -631,4 +631,19 @@ int oarr_transpose_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 
+/**
+ * @brief Generalized tensor contraction (numpy.tensordot) over SoA direction blocks.
+ */
+int oarr_tensordot_to(const oarr_t* A, const oarr_t* B, int32_t naxes, const int32_t* axes_a,
+                      const int32_t* axes_b, oarr_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Kronecker product (numpy.kron) over SoA direction blocks.
+ */
+int oarr_kron_to(const oarr_t* A, const oarr_t* B, oarr_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
 #endif

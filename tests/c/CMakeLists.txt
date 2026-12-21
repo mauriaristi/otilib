@@ -85,6 +85,15 @@ foreach(nd_test core views iter ufunc reduce blas linalg linalg_tier2 tensor ind
     endif()
 endforeach()
 
+# Wave 2 OTI residual-based Tier-2 solvers and contractions (dense + semi-sparse).
+foreach(t2_test dense_tier2 semisparse_tier2)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_${t2_test}.c")
+        add_executable(test_c_${t2_test} test_${t2_test}.c)
+        target_link_libraries(test_c_${t2_test} oti oticwrap ${LINK_TARGET_OMP_C})
+        add_test(NAME c_${t2_test}_test COMMAND test_c_${t2_test})
+    endif()
+endforeach()
+
 # Execution layer: oti_ctx, oti_parallel_for, determinism (Phase X).
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_exec.c")
     add_executable(test_c_exec test_exec.c)

@@ -170,7 +170,18 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   (`oti_rom_eval_*`, `oarr_rom_eval_*`), and `sparse` (`soti_rom_eval_bases`,
   `arrso_rom_eval_real_1pt_to`, `ssoti_from_soti_pruned`, `oarrss_from_arrso_pruned`,
   `oarrss_to_arrso_to`); tests in `tests/python/test_rom_eval.py` and benchmark script in
-  `tools/bench_rom_eval.py`.
+  `tools/bench_rom_eval.py`. Headline speedups vs legacy `rom_eval*` (macOS arm64, AppleClang,
+  OpenBLAS, OpenMP):
+  - Scalar 1-pt (`k2..8, p2..6`): 1.00–1.25x (`sparse`), 3.36–11.62x (`semisparse`), 2.43–3.67x
+    (`dense`).
+  - Bulk real scalar sweep (`100k` points, `k3p4`): 3.35–4.04x 1T across all three algebras, plus
+    2.89–3.04x multi-threaded scaling at 4T.
+  - Bulk real array sweeps: outer (`200` × `1000` points) 37.8x (`sparse`), 12.5x (`semisparse`),
+    5.3x (`dense`); elementwise (`200` elements) 102x (`semisparse`), 32.6x (`dense`).
+  - Bulk OTI sweeps: `50` × `50` outer 95x (`sparse`), 1095x (`semisparse`), 1475x (`dense`);
+    `200` × 1 pt 58x (`sparse`), 304x (`semisparse`), 484x (`dense`); `500`-pt scalar sweep 78x
+    (`sparse`), 90x (`semisparse`), 136x (`dense`).
+  - Active-variable pruning (`k10 -> 2`, `p4`, `10k` points): 232–267x across all three algebras.
 
 ### Changed
 

@@ -279,7 +279,8 @@ static void olp_probe_win32(oti_lapack_provider_t* t){
     f = olp_lookup_mod(hmod, "openblas_set_num_threads_local");
 
     if (f == NULL){
-        f = olp_lookup_mod(hmod, "mkl_set_num_threads_local");
+        // MKL's C entry point (int(int)) is PascalCase; lowercase is the Fortran entry point (int(const int*)).
+        f = olp_lookup_mod(hmod, "MKL_Set_Num_Threads_Local");
     }
     if (f != NULL){
         t->set_threads_local = f;
@@ -494,7 +495,8 @@ static void olp_probe_posix(oti_lapack_provider_t* t){
     f = olp_lookup_own(handle, prov, "openblas_set_num_threads_local");
 
     if (f == NULL){
-        f = olp_lookup_own(handle, prov, "mkl_set_num_threads_local");
+        // MKL's C entry point (int(int)) is PascalCase; lowercase is the Fortran entry point (int(const int*)).
+        f = olp_lookup_own(handle, prov, "MKL_Set_Num_Threads_Local");
     }
     if (f != NULL){
         t->set_threads_local = f;

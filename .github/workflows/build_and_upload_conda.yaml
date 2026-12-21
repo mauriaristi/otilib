@@ -64,6 +64,7 @@ jobs:
   build_and_upload:
     needs: version_check
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

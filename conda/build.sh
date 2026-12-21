@@ -17,11 +17,11 @@ cd build
 # Python3_EXECUTABLE / Python_EXECUTABLE: use the host Python for Cython builds.
 cmake ${CMAKE_ARGS} -DOTI_BLA_VENDOR=Generic -DCMAKE_PREFIX_PATH="$PREFIX" \
       -DPython3_EXECUTABLE="$PYTHON" -DPython_EXECUTABLE="$PYTHON" ..
-make
+make -j"${CPU_COUNT:-2}"
 
 # Native (C / Fortran / C++) test suite. This runs in the build environment, where the compilers
 # and the freshly built binaries are available, so a package is only produced if the compiled
 # library actually works on this platform.
-ctest --output-on-failure
+ctest --output-on-failure --timeout 300 -j"${CPU_COUNT:-2}"
 
 cp -r pyoti "$SP_DIR/pyoti"

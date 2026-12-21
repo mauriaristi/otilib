@@ -72,7 +72,7 @@ extern "C" {
  * batch loops in parallel with LOCAL CONTROL or OTI_BLAS_CAP_OMP_NESTED.
  * @{
  */
-#define OTI_BLAS_CAP_LOCAL_THREADS    0x1 ///< int set_threads_local(int): MKL mkl_set_num_threads_local,
+#define OTI_BLAS_CAP_LOCAL_THREADS    0x1 ///< int set_threads_local(int): MKL MKL_Set_Num_Threads_Local,
                                           ///< OpenBLAS openblas_set_num_threads_local (when exported).
 #define OTI_BLAS_CAP_ACCEL_THREADING  0x2 ///< Accelerate BLASSetThreading / BLASGetThreading, per thread
                                           ///< (macOS >= 15; set only if a test call returns 0).

@@ -32,7 +32,7 @@ if errorlevel 1 exit /b 1
 
 :: Native (C / Fortran / C++) test suite (prepend build\pyoti so tests find liboti.dll).
 set "PATH=%CD%\build\pyoti;%PATH%"
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure --timeout 300 -j %CPU_COUNT%
 if errorlevel 1 exit /b 1
 
 :: Install the built Python package into the host site-packages directory.

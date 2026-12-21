@@ -144,7 +144,11 @@ def _inspect_elf(path):
 def test_extension_linkage_and_rpaths():
     pkg_dir = _pyoti_dir()
     ext = "*.pyd" if sys.platform == "win32" else "*.so"
-    top_sos = sorted(glob.glob(os.path.join(pkg_dir, ext)))
+    lib_real = os.path.realpath(_liboti_path())
+    top_sos = sorted(
+        p for p in glob.glob(os.path.join(pkg_dir, ext))
+        if os.path.realpath(p) != lib_real
+    )
     static_sos = sorted(glob.glob(os.path.join(pkg_dir, "static", ext)))
 
     assert len(top_sos) >= 7, f"Unexpected top-level extensions: {top_sos}"

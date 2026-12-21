@@ -694,7 +694,20 @@ int oarrdss_det_ex_to(const oarrdss_t* A, int32_t singular, dssotinum_t* res){
     act = dgoa_clip_act(a, trc);
 
     if (n == 0){
-        st = dssoti_create_empty_to(oarrdss_bases(a), k, trc, res);
+        bases_t stk[128], *heap = NULL;
+        const bases_t* pb = oarrdss_bases(a);
+        if (k > 0 && pb == NULL && oarrdss_is_dense(a)){
+            bases_t bu, *buf = stk;
+            if (k > 128){
+                buf = (bases_t*)malloc((size_t)k * sizeof(bases_t));
+                if (buf == NULL){ oarrdss_free(&pa); return OTI_ERR_MEMORY; }
+                heap = buf;
+            }
+            for (bu = 0; bu < k; bu++){ buf[bu] = (bases_t)(bu + 1u); }
+            pb = buf;
+        }
+        st = dssoti_create_empty_to(pb, k, trc, res);
+        free(heap);
         if (st == OTI_OK){
             res->re = 1.0;
             res->act_order = 0;
@@ -787,7 +800,25 @@ int oarrdss_det_ex_to(const oarrdss_t* A, int32_t singular, dssotinum_t* res){
         }
         det0 = sgn * exp(logabs);
 
-        st = dssoti_create_empty_to(oarrdss_bases(a), k, trc, &L);
+        {
+            bases_t stk[128], *heap = NULL;
+            const bases_t* pb = oarrdss_bases(a);
+            if (k > 0 && pb == NULL && oarrdss_is_dense(a)){
+                bases_t bu, *buf = stk;
+                if (k > 128){
+                    buf = (bases_t*)malloc((size_t)k * sizeof(bases_t));
+                    if (buf == NULL){
+                        free(ipiv); free(lu); oarrdss_free(&pa);
+                        return OTI_ERR_MEMORY;
+                    }
+                    heap = buf;
+                }
+                for (bu = 0; bu < k; bu++){ buf[bu] = (bases_t)(bu + 1u); }
+                pb = buf;
+            }
+            st = dssoti_create_empty_to(pb, k, trc, &L);
+            free(heap);
+        }
         if (st == OTI_OK && k > 0 && act > 0){
             coeff_t* M  = (coeff_t*)malloc((size_t)act * (size_t)nn * sizeof(coeff_t));
             coeff_t* P  = (coeff_t*)malloc((size_t)trc * (size_t)nn * sizeof(coeff_t));

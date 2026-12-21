@@ -10,9 +10,9 @@ import pyoti.full.semisparse as ss
 
 
 def test_diagonal_reexports_semisparse():
-    assert dg_pkg.dssotinum is dg.dssotinum
-    assert dg_pkg.oarrdss is dg.oarrdss
-    assert dg_pkg.e is dg.e
+    assert dg_pkg.semisparse is dg
+    assert hasattr(dg_pkg, "dense")
+    assert not hasattr(dg_pkg, "dssotinum")
 
 
 def test_e_pure_and_mixed_rejected():

@@ -173,6 +173,8 @@ cdef extern from "oti/diagonal/semisparse.h" nogil:
     oarrdss_t oarrdss_from_real(const coeff_t* data, uint64_t nrows, uint64_t ncols, ord_t trc_order)
     oarrdss_t oarrdss_eye(uint64_t n, ord_t trc_order)
     int oarrdss_reserve(oarrdss_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols, ord_t trc_order)
+    int oarrdss_reserve_kind(oarrdss_t* arr, int32_t kind, bases_t cap, uint64_t nrows, uint64_t ncols,
+                             ord_t trc_order)
     void oarrdss_free(oarrdss_t* arr)
     oarrdss_t oarrdss_copy(const oarrdss_t* arr)
     int oarrdss_copy_to(const oarrdss_t* arr, oarrdss_t* res)
@@ -200,8 +202,12 @@ cdef extern from "oti/diagonal/semisparse.h" nogil:
                                   oarrdss_t* res)
     int oarrdss_to_arrso_to(const oarrdss_t* arr, arrso_t* res, dhelpl_t dhl)
     arrso_t oarrdss_to_arrso(const oarrdss_t* arr, dhelpl_t dhl)
+    int oarrdss_zeros_nd_kind_to(int32_t kind, const bases_t* bases, bases_t k, int32_t ndim,
+                                 const int64_t* shape, int32_t layout, ord_t trc_order, oarrdss_t* res)
     int oarrdss_zeros_nd_to(const bases_t* bases, bases_t k, int32_t ndim, const int64_t* shape,
                             int32_t layout, ord_t trc_order, oarrdss_t* res)
+    int oarrdss_from_real_nd_kind_to(const ndarr_t* data, int32_t kind, ord_t trc_order, int32_t layout,
+                                     oarrdss_t* res)
     int oarrdss_from_real_nd_to(const ndarr_t* data, ord_t trc_order, int32_t layout, oarrdss_t* res)
     int oarrdss_from_dssoti_to(const dssotinum_t* num, oarrdss_t* res)
     int oarrdss_get_elem_to(const oarrdss_t* arr, int32_t n, const int64_t* index, dssotinum_t* res)

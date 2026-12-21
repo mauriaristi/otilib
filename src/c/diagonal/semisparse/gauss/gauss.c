@@ -282,8 +282,8 @@ void feoarrdss_move(feoarrdss_t* src, feoarrdss_t* res){
     }
 }
 
-int feoarrdss_zeros_to(const bases_t* bases, bases_t k, uint64_t nrows, uint64_t ncols,
-                       uint64_t nip, ord_t trc_order, feoarrdss_t* res){
+int feoarrdss_zeros_kind_to(int32_t kind, const bases_t* bases, bases_t k, uint64_t nrows,
+                            uint64_t ncols, uint64_t nip, ord_t trc_order, feoarrdss_t* res){
     int64_t sh[3];
     feoarrdss_t tmp;
     feoarrdss_t* out;
@@ -305,7 +305,7 @@ int feoarrdss_zeros_to(const bases_t* bases, bases_t k, uint64_t nrows, uint64_t
     sh[0] = (int64_t)nip;
     sh[1] = (int64_t)nrows;
     sh[2] = (int64_t)ncols;
-    st    = oarrdss_zeros_nd_to(bases, k, 3, sh, ND_LAYOUT_F, trc_order, &out->arr);
+    st    = oarrdss_zeros_nd_kind_to(kind, bases, k, 3, sh, ND_LAYOUT_F, trc_order, &out->arr);
     if (st == OTI_OK){
         dggs_label(out, nrows, ncols, nip);
     }
@@ -314,6 +314,12 @@ int feoarrdss_zeros_to(const bases_t* bases, bases_t k, uint64_t nrows, uint64_t
     }
     feoarrdss_free(&tmp);
     return st;
+}
+
+int feoarrdss_zeros_to(const bases_t* bases, bases_t k, uint64_t nrows, uint64_t ncols,
+                       uint64_t nip, ord_t trc_order, feoarrdss_t* res){
+    return feoarrdss_zeros_kind_to(OTI_META_DIAG_BASES, bases, k, nrows, ncols, nip, trc_order,
+                                   res);
 }
 
 feoarrdss_t feoarrdss_zeros(const bases_t* bases, bases_t k, uint64_t nrows, uint64_t ncols,
@@ -1051,8 +1057,9 @@ int feoarrdss_dot_product_FF_to(const feoarrdss_t* a, const feoarrdss_t* b, feoa
 
     status = oarrdss_mul_OO_to(&va, &vb, &prod.arr);
     if (status == OTI_OK){
-        status = feoarrdss_zeros_to(oarrdss_bases(&prod.arr), oarrdss_nbases(&prod.arr), 1, 1, nip,
-                                    oarrdss_trc_order(&prod.arr), &out);
+        status = feoarrdss_zeros_kind_to(dgob_kind_of(&prod.arr), oarrdss_bases(&prod.arr),
+                                         oarrdss_nbases(&prod.arr), 1, 1, nip,
+                                         oarrdss_trc_order(&prod.arr), &out);
     }
     if (status != OTI_OK){
         feoarrdss_free(&prod);
@@ -1160,7 +1167,8 @@ static int dggs_closed_form(const feoarrdss_t* fe, feoarrdss_t* det, feoarrdss_t
         st = oarrdss_copy_to(&E[0], &d);
         if (st == OTI_OK){
             int64_t sh[1] = {(int64_t)nip};
-            st = oarrdss_zeros_nd_to(NULL, 0, 1, sh, ND_LAYOUT_F, 0, &C[0]);
+            st = oarrdss_zeros_nd_kind_to(dgob_kind_of(&fe->arr), NULL, 0, 1, sh, ND_LAYOUT_F, 0,
+                                          &C[0]);
             for (r = 0; st == OTI_OK && r < nip; r++){
                 oarrdss_data(&C[0])[r] = 1.0;
             }
@@ -1208,7 +1216,7 @@ static int dggs_closed_form(const feoarrdss_t* fe, feoarrdss_t* det, feoarrdss_t
     }
 
     if (st == OTI_OK && inv != NULL){
-        st = feoarrdss_zeros_to(NULL, 0, n, n, nip, 0, &out);
+        st = feoarrdss_zeros_kind_to(dgob_kind_of(&fe->arr), NULL, 0, n, n, nip, 0, &out);
         if (st == OTI_OK){
             st = oarrdss_div_rO_to(1.0, &d, &rd);
         }
@@ -1258,8 +1266,9 @@ int feoarrdss_det_ex_to(const feoarrdss_t* fe, int32_t singular, feoarrdss_t* re
 
     feoarrdss_init_empty(&out);
     if (n == 0){
-        status = feoarrdss_zeros_to(oarrdss_bases(&fe->arr), oarrdss_nbases(&fe->arr), 1, 1,
-                                    feoarrdss_nip(fe), oarrdss_trc_order(&fe->arr), &out);
+        status = feoarrdss_zeros_kind_to(dgob_kind_of(&fe->arr), oarrdss_bases(&fe->arr),
+                                         oarrdss_nbases(&fe->arr), 1, 1, feoarrdss_nip(fe),
+                                         oarrdss_trc_order(&fe->arr), &out);
         for (ip = 0; ip < feoarrdss_nip(fe) && status == OTI_OK; ip++){
             oarrdss_data(&out.arr)[ip] = 1.0;
         }
@@ -1295,8 +1304,9 @@ int feoarrdss_inv_to(const feoarrdss_t* fe, feoarrdss_t* res){
         return OTI_LINALG_ERR_SIZE;
     }
     if (n == 0){
-        return feoarrdss_zeros_to(oarrdss_bases(&fe->arr), oarrdss_nbases(&fe->arr), 0, 0,
-                                  feoarrdss_nip(fe), oarrdss_trc_order(&fe->arr), res);
+        return feoarrdss_zeros_kind_to(dgob_kind_of(&fe->arr), oarrdss_bases(&fe->arr),
+                                       oarrdss_nbases(&fe->arr), 0, 0, feoarrdss_nip(fe),
+                                       oarrdss_trc_order(&fe->arr), res);
     }
     if (n >= 1 && n <= 3){
         return dggs_closed_form(fe, NULL, res, 1);

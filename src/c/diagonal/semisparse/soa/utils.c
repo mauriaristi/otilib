@@ -303,9 +303,26 @@ int oarrdss_dot_product_OO_to(const oarrdss_t* A, const oarrdss_t* B, dssotinum_
     }
 
     {
+        bases_t stk[128], *heap = NULL;
         const bases_t* ub_ptr = plan.path0 ? oarrdss_bases(ua)
                                 : ((plan.kind == OTI_META_DIAG_DENSE) ? NULL : plan.u);
+        if (plan.nu > 0 && ub_ptr == NULL && plan.kind == OTI_META_DIAG_DENSE){
+            bases_t bu, *buf = stk;
+            if (plan.nu > 128){
+                buf = (bases_t*)malloc((size_t)plan.nu * sizeof(bases_t));
+                if (buf == NULL){
+                    dgok_pair_free(&plan);
+                    oarrdss_free(&pa);
+                    oarrdss_free(&pb);
+                    return OTI_ERR_MEMORY;
+                }
+                heap = buf;
+            }
+            for (bu = 0; bu < plan.nu; bu++){ buf[bu] = (bases_t)(bu + 1u); }
+            ub_ptr = buf;
+        }
         st = dssoti_create_empty_to(ub_ptr, plan.nu, trc, res);
+        free(heap);
     }
     if (st == OTI_OK && sz > 0){
         const coeff_t* Ad = oarrdss_data(ua);

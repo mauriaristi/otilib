@@ -697,7 +697,18 @@ int oarrdss_rom_eval_oti_to(const oarrdss_t* arr, const bases_t* bases, bases_t 
     oarrdss_init_empty(&term);
     oarrdss_init_empty(&fcoef);
 
-    st = oarrdss_zeros_nd_to(NULL, 0, rdim, rshape, ND_LAYOUT_F, trc_out, &acc);
+    int32_t out_kind = dgob_kind_of(a);
+    {
+        bases_t dk;
+        for (dk = 0; dk < nb; dk++){
+            if (deltas[dk] != NULL && dgob_kind_of(deltas[dk]) == OTI_META_DIAG_BASES){
+                out_kind = OTI_META_DIAG_BASES;
+                break;
+            }
+        }
+    }
+
+    st = oarrdss_zeros_nd_kind_to(out_kind, NULL, 0, rdim, rshape, ND_LAYOUT_F, trc_out, &acc);
     if (st != OTI_OK){
         oarrdss_free(&packed);
         return st;
@@ -708,7 +719,7 @@ int oarrdss_rom_eval_oti_to(const oarrdss_t* arr, const bases_t* bases, bases_t 
         oarrdss_t f0;
         dgob_shape_t sf = dgob_shape_f(a);
         oarrdss_init_empty(&f0);
-        st = dgob_result_shape_s(&f0, NULL, 0, &sf, 0, NULL);
+        st = dgob_result_shape_kind(&f0, out_kind, NULL, 0, &sf, 0, NULL);
         if (st == OTI_OK && oarrdss_size(&f0) > 0){
             memcpy(oarrdss_data(&f0), oarrdss_data(a), (size_t)oarrdss_size(&f0) * sizeof(coeff_t));
         }
@@ -770,7 +781,7 @@ int oarrdss_rom_eval_oti_to(const oarrdss_t* arr, const bases_t* bases, bases_t 
                 }
             }
             if (st == OTI_OK){
-                st = dgob_result_shape_s(&fcoef, NULL, 0, &sf, 0, NULL);
+                st = dgob_result_shape_kind(&fcoef, out_kind, NULL, 0, &sf, 0, NULL);
             }
 
             for (p = 1; p <= act && st == OTI_OK; p++){

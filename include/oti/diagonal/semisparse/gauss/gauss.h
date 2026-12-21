@@ -43,6 +43,8 @@ feoarrdss_t feoarrdss_init(void);
 void feoarrdss_init_empty(feoarrdss_t* fe);
 void feoarrdss_move(feoarrdss_t* src, feoarrdss_t* res);
 
+int feoarrdss_zeros_kind_to(int32_t kind, const bases_t* bases, bases_t k, uint64_t nrows,
+                            uint64_t ncols, uint64_t nip, ord_t trc_order, feoarrdss_t* res);
 int feoarrdss_zeros_to(const bases_t* bases, bases_t k, uint64_t nrows, uint64_t ncols,
                        uint64_t nip, ord_t trc_order, feoarrdss_t* res);
 feoarrdss_t feoarrdss_zeros(const bases_t* bases, bases_t k, uint64_t nrows, uint64_t ncols,

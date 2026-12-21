@@ -200,8 +200,8 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_static_cwrap.c")
     add_test(NAME c_static_cwrap_test COMMAND test_c_static_cwrap)
 endif()
 
-# Diagonal semi-sparse scalar, metadata, SoA, AoS, I/O, Gauss, and CSR tests (PLAN-diagonal.md Phases 1-3).
-foreach(dg_test scalar soa linalg tier2 rom_eval convert pthreads aos io gauss csr)
+# Diagonal semi-sparse and dense scalar, metadata, SoA, AoS, I/O, Gauss, and CSR tests (PLAN-diagonal.md Phases 1-3, 5).
+foreach(dg_test scalar soa linalg tier2 rom_eval convert pthreads aos io gauss csr dense)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_diagonal_${dg_test}.c")
         add_executable(test_c_diagonal_${dg_test} test_diagonal_${dg_test}.c)
         if(dg_test STREQUAL "pthreads")

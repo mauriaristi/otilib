@@ -53,7 +53,7 @@ foreach(_mod dense sparse semisparse)
   list(APPEND _all_cython_targets "pyoti_full_${_mod}")
 endforeach()
 
-foreach(_mod semisparse)
+foreach(_mod semisparse dense)
   oti_add_cython_module(
     "pyoti_diagonal_${_mod}"
     "${CMAKE_CURRENT_SOURCE_DIR}/cython/diagonal/${_mod}.pyx"

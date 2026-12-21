@@ -27,6 +27,7 @@ import pyoti
 import pyoti.core as core
 import pyoti.dense as dense
 import pyoti.diagonal as diagonal
+import pyoti.diagonal.dense as diagonal_dense
 import pyoti.diagonal.semisparse as diagonal_ss
 import pyoti.experimental as experimental
 import pyoti.fem as fem
@@ -165,7 +166,7 @@ def test_extension_linkage_and_rpaths():
 
     assert len(top_sos) == 4, f"Unexpected top-level extensions: {top_sos}"
     assert len(full_sos) == 3, f"Unexpected full extensions: {full_sos}"
-    assert len(diagonal_sos) == 1, f"Unexpected diagonal extensions: {diagonal_sos}"
+    assert len(diagonal_sos) == 2, f"Unexpected diagonal extensions: {diagonal_sos}"
     assert len(static_sos) == len(STATIC_MODULES), f"Unexpected static extensions: {static_sos}"
 
     sub_sos = full_sos + diagonal_sos + static_sos
@@ -212,8 +213,9 @@ def test_full_and_diagonal_module_aliases():
     assert sys.modules["pyoti.dense"] is full_dense
     assert sys.modules["pyoti.semisparse"] is full_semisparse
     assert sys.modules["pyoti.sparse"] is full_sparse
-    assert diagonal.dssotinum is diagonal_ss.dssotinum
-    assert diagonal.oarrdss is diagonal_ss.oarrdss
+    assert diagonal.dense is diagonal_dense
+    assert diagonal.semisparse is diagonal_ss
+    assert not hasattr(diagonal, "dssotinum")
 
 
 def test_cross_module_exports_and_context():
@@ -232,12 +234,19 @@ def test_cross_module_exports_and_context():
         s.set(s + semisparse.e(1, order=2))
     del s_real
 
-    dg = diagonal.array([[1.0, 2.0], [3.0, 4.0]])
+    dg = diagonal_ss.array([[1.0, 2.0], [3.0, 4.0]])
     dg_real = dg.real
     assert not dg_real.flags.writeable
     with pytest.raises(BufferError):
-        dg.set(dg + diagonal.e(1, order=2))
+        dg.set(dg + diagonal_ss.e(1, order=2))
     del dg_real
+
+    dd = diagonal_dense.array([[1.0, 2.0], [3.0, 4.0]])
+    dd_real = dd.real
+    assert not dd_real.flags.writeable
+    with pytest.raises(BufferError):
+        dd.set(dd + diagonal_dense.e(1, order=2))
+    del dd_real
 
     sp = sparse.array([[1.0, 2.0], [3.0, 4.0]])
     sp_real = sp.real

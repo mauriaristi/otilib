@@ -37,6 +37,7 @@ include "c_otilib/diagonal_utils.pxi"
 include "c_otilib/diagonal_io.pxi"
 include "c_otilib/diagonal_gauss.pxi"
 include "c_otilib/diagonal_csr.pxi"
+include "c_otilib/diagonal_dense.pxi"
 
 # Static algebras.
 include "c_otilib/static.pxi"

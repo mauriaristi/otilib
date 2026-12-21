@@ -525,7 +525,7 @@ int oarrdss_div_Or_to(const oarrdss_t* arr1, coeff_t val, oarrdss_t* res){
 int oarrdss_div_rO_to(coeff_t val, const oarrdss_t* arr1, oarrdss_t* res){
     oarrdss_t sc; int st;
     oarrdss_init_empty(&sc);
-    st = oarrdss_zeros_nd_to(NULL, 0, 0, NULL, ND_LAYOUT_F, 0, &sc);
+    st = oarrdss_zeros_nd_kind_to(dgob_kind_of(arr1), NULL, 0, 0, NULL, ND_LAYOUT_F, 0, &sc);
     if (st == OTI_OK){
         oarrdss_data(&sc)[0] = val;
         st = oarrdss_div_OO_to(&sc, arr1, res);

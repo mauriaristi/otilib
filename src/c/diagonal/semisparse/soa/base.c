@@ -732,8 +732,8 @@ oarrdss_t oarrdss_init(void){
     return a;
 }
 
-int oarrdss_zeros_nd_to(const bases_t* bases, bases_t k, int32_t ndim, const int64_t* shape,
-                        int32_t layout, ord_t trc_order, oarrdss_t* res){
+int oarrdss_zeros_nd_kind_to(int32_t kind, const bases_t* bases, bases_t k, int32_t ndim,
+                             const int64_t* shape, int32_t layout, ord_t trc_order, oarrdss_t* res){
     dgob_shape_t s;
     uint64_t nblocks = 1, sz = 0;
     size_t need = 0;
@@ -741,6 +741,9 @@ int oarrdss_zeros_nd_to(const bases_t* bases, bases_t k, int32_t ndim, const int
     int st;
 
     if (res == NULL || dgob_check_kind(res) != OTI_OK){
+        return OTI_ERR_ARGUMENT;
+    }
+    if (kind != OTI_META_DIAG_BASES && kind != OTI_META_DIAG_DENSE){
         return OTI_ERR_ARGUMENT;
     }
     if (!dgob_res_writeable(res)){
@@ -755,9 +758,13 @@ int oarrdss_zeros_nd_to(const bases_t* bases, bases_t k, int32_t ndim, const int
     if (layout != ND_LAYOUT_F && layout != ND_LAYOUT_C){
         return OTI_ERR_ARGUMENT;
     }
-    st = dgob_check_labels(bases, k);
-    if (st != OTI_OK){
-        return st;
+    if (kind == OTI_META_DIAG_BASES){
+        st = dgob_check_labels(bases, k);
+        if (st != OTI_OK){
+            return st;
+        }
+    } else {
+        bases = NULL;
     }
     st = dgob_check_order(trc_order);
     if (st != OTI_OK){
@@ -785,7 +792,7 @@ int oarrdss_zeros_nd_to(const bases_t* bases, bases_t k, int32_t ndim, const int
         return OTI_ERR_BUSY;
     }
 
-    st = dgob_result_shape_s(res, bases, k, &s, trc_order, &need);
+    st = dgob_result_shape_kind(res, kind, bases, k, &s, trc_order, &need);
     if (st != OTI_OK){
         return st;
     }
@@ -794,6 +801,12 @@ int oarrdss_zeros_nd_to(const bases_t* bases, bases_t k, int32_t ndim, const int
     }
     oarrdss_set_act_order(res, 0);
     return OTI_OK;
+}
+
+int oarrdss_zeros_nd_to(const bases_t* bases, bases_t k, int32_t ndim, const int64_t* shape,
+                        int32_t layout, ord_t trc_order, oarrdss_t* res){
+    return oarrdss_zeros_nd_kind_to(OTI_META_DIAG_BASES, bases, k, ndim, shape, layout, trc_order,
+                                    res);
 }
 
 oarrdss_t oarrdss_zeros(const bases_t* bases, bases_t k, uint64_t nrows, uint64_t ncols,
@@ -821,7 +834,8 @@ oarrdss_t oarrdss_from_real(const coeff_t* data, uint64_t nrows, uint64_t ncols,
     return a;
 }
 
-int oarrdss_from_real_nd_to(const ndarr_t* data, ord_t trc_order, int32_t layout, oarrdss_t* res){
+int oarrdss_from_real_nd_kind_to(const ndarr_t* data, int32_t kind, ord_t trc_order, int32_t layout,
+                                 oarrdss_t* res){
     dgob_shape_t s;
     ndarr_t blk0;
     size_t need = 0;
@@ -829,6 +843,9 @@ int oarrdss_from_real_nd_to(const ndarr_t* data, ord_t trc_order, int32_t layout
     int st;
 
     if (data == NULL || res == NULL || dgob_check_kind(res) != OTI_OK){
+        return OTI_ERR_ARGUMENT;
+    }
+    if (kind != OTI_META_DIAG_BASES && kind != OTI_META_DIAG_DENSE){
         return OTI_ERR_ARGUMENT;
     }
     if (data->dtype != OTI_F64){
@@ -849,7 +866,7 @@ int oarrdss_from_real_nd_to(const ndarr_t* data, ord_t trc_order, int32_t layout
         s.ext[d] = (uint64_t)data->shape[d];
     }
 
-    st = dgob_result_shape_s(res, NULL, 0, &s, trc_order, &need);
+    st = dgob_result_shape_kind(res, kind, NULL, 0, &s, trc_order, &need);
     if (st != OTI_OK){
         return st;
     }
@@ -862,6 +879,10 @@ int oarrdss_from_real_nd_to(const ndarr_t* data, ord_t trc_order, int32_t layout
     }
     oarrdss_set_act_order(res, 0);
     return OTI_OK;
+}
+
+int oarrdss_from_real_nd_to(const ndarr_t* data, ord_t trc_order, int32_t layout, oarrdss_t* res){
+    return oarrdss_from_real_nd_kind_to(data, OTI_META_DIAG_BASES, trc_order, layout, res);
 }
 
 oarrdss_t oarrdss_eye(uint64_t n, ord_t trc_order){
@@ -926,7 +947,8 @@ void oarrdss_free(oarrdss_t* arr){
     oarrdss_init_empty(arr);
 }
 
-static int dgob_reserve_s(oarrdss_t* arr, bases_t cap, const dgob_shape_t* s, ord_t trc_order){
+static int dgob_reserve_s(oarrdss_t* arr, int32_t init_kind, bases_t cap, const dgob_shape_t* s,
+                          ord_t trc_order){
     bases_t kold, new_cap;
     ord_t old_trc, new_trc;
     uint64_t old_size, new_size = 0, nblocks = 0;
@@ -935,6 +957,9 @@ static int dgob_reserve_s(oarrdss_t* arr, bases_t cap, const dgob_shape_t* s, or
     int same_shape, same_size, need_grow, st;
 
     if (arr == NULL || dgob_check_kind(arr) != OTI_OK){
+        return OTI_ERR_ARGUMENT;
+    }
+    if (init_kind != OTI_META_DIAG_BASES && init_kind != OTI_META_DIAG_DENSE){
         return OTI_ERR_ARGUMENT;
     }
     st = dgob_check_order(trc_order);
@@ -961,14 +986,16 @@ static int dgob_reserve_s(oarrdss_t* arr, bases_t cap, const dgob_shape_t* s, or
         if (st != OTI_OK){
             return st;
         }
-        st = dgob_new_owned(arr, need_reals, OTI_META_DIAG_BASES, 0, NULL, cap, trc_order, 1);
+        st = dgob_new_owned(arr, need_reals, init_kind, 0, NULL,
+                            (init_kind == OTI_META_DIAG_DENSE) ? 0 : cap, trc_order, 1);
         if (st != OTI_OK){
             return st;
         }
+        arr->cap = cap;
         {
             dgob_shape_t Sr = *s;
             Sr.layout = ND_LAYOUT_F;
-            dgob_set_layout_s(arr, nblocks, &Sr);
+            dgob_set_layout_s(arr, (init_kind == OTI_META_DIAG_DENSE) ? 1u : nblocks, &Sr);
         }
         return OTI_OK;
     }
@@ -1029,7 +1056,7 @@ static int dgob_reserve_s(oarrdss_t* arr, bases_t cap, const dgob_shape_t* s, or
                        (size_t)(nused_new - nused_old) * sizeof(coeff_t));
             }
         }
-        arr->cap = (kind == OTI_META_DIAG_DENSE) ? kold : new_cap;
+        arr->cap = new_cap;
         dgob_set_layout_s(arr, 1u + (uint64_t)kold * (uint64_t)new_trc, &Sr);
     } else if (!same_shape){
         dgob_shape_t Sr = *s;
@@ -1038,7 +1065,8 @@ static int dgob_reserve_s(oarrdss_t* arr, bases_t cap, const dgob_shape_t* s, or
     return OTI_OK;
 }
 
-int oarrdss_reserve(oarrdss_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols, ord_t trc_order){
+int oarrdss_reserve_kind(oarrdss_t* arr, int32_t kind, bases_t cap, uint64_t nrows,
+                         uint64_t ncols, ord_t trc_order){
     dgob_shape_t s;
     if (arr == NULL || dgob_check_kind(arr) != OTI_OK){
         return OTI_ERR_ARGUMENT;
@@ -1048,7 +1076,11 @@ int oarrdss_reserve(oarrdss_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols,
     } else {
         s = dgob_shape2(nrows, ncols, ND_LAYOUT_F);
     }
-    return dgob_reserve_s(arr, cap, &s, trc_order);
+    return dgob_reserve_s(arr, kind, cap, &s, trc_order);
+}
+
+int oarrdss_reserve(oarrdss_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols, ord_t trc_order){
+    return oarrdss_reserve_kind(arr, OTI_META_DIAG_BASES, cap, nrows, ncols, trc_order);
 }
 
 int oarrdss_copy_to(const oarrdss_t* arr, oarrdss_t* res){
@@ -1134,9 +1166,12 @@ int oarrdss_grow_layout(oarrdss_t* arr, const bases_t* bases, bases_t k, ord_t t
     if (arr == NULL || dgob_check_kind(arr) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
-    st = dgob_check_labels(bases, k);
-    if (st != OTI_OK){
-        return st;
+    kind = dgob_kind_of(arr);
+    if (!(kind == OTI_META_DIAG_DENSE && bases == NULL)){
+        st = dgob_check_labels(bases, k);
+        if (st != OTI_OK){
+            return st;
+        }
     }
     st = dgob_check_order(trc_order);
     if (st != OTI_OK){
@@ -1146,7 +1181,6 @@ int oarrdss_grow_layout(oarrdss_t* arr, const bases_t* bases, bases_t k, ord_t t
         return OTI_ERR_READONLY;
     }
 
-    kind = dgob_kind_of(arr);
     kold = oarrdss_nbases(arr);
     t0   = oarrdss_trc_order(arr);
     new_trc = (trc_order > t0) ? trc_order : t0;
@@ -1155,6 +1189,9 @@ int oarrdss_grow_layout(oarrdss_t* arr, const bases_t* bases, bases_t k, ord_t t
         if (dgob_is_any_view(arr)){
             if (trc_order > t0){
                 return OTI_ERR_BUSY;
+            }
+            if (kind == OTI_META_DIAG_DENSE && bases == NULL){
+                return (k > kold) ? OTI_ERR_BUSY : OTI_OK;
             }
             if (k > 0 && !oti_meta_fits(arr->meta, trc_order, (int32_t)k, bases)){
                 return OTI_ERR_BUSY;
@@ -1166,7 +1203,8 @@ int oarrdss_grow_layout(oarrdss_t* arr, const bases_t* bases, bases_t k, ord_t t
         if (st != OTI_OK){
             return st;
         }
-        st = dgob_new_owned(arr, need_reals, OTI_META_DIAG_BASES, k, bases, k, new_trc, 1);
+        st = dgob_new_owned(arr, need_reals, kind, k,
+                            (kind == OTI_META_DIAG_DENSE) ? NULL : bases, k, new_trc, 1);
         if (st != OTI_OK){
             return st;
         }
@@ -1177,9 +1215,15 @@ int oarrdss_grow_layout(oarrdss_t* arr, const bases_t* bases, bases_t k, ord_t t
     if (kind == OTI_META_DIAG_DENSE){
         bases_t mx = kold;
         bases_t i;
-        for (i = 0; i < k; i++){
-            if (bases[i] > mx){
-                mx = bases[i];
+        if (bases == NULL){
+            if (k > mx){
+                mx = k;
+            }
+        } else {
+            for (i = 0; i < k; i++){
+                if (bases[i] > mx){
+                    mx = bases[i];
+                }
             }
         }
         nu = mx;
@@ -1346,6 +1390,8 @@ coeff_t* oarrdss_get_block(imdir_t idx, ord_t order, const oarrdss_t* arr){
 
 static int dgob_get_elem_offset(const oarrdss_t* arr, int64_t off, dssotinum_t* res){
     bases_t k = oarrdss_nbases(arr);
+    bases_t stk[128], *heap = NULL;
+    const bases_t* pb = oarrdss_bases(arr);
     ord_t trc = oarrdss_trc_order(arr), act = oarrdss_act_order(arr), p;
     int64_t bs = oarrdss_bstride(arr);
     const coeff_t* d = oarrdss_data(arr) + off;
@@ -1354,7 +1400,22 @@ static int dgob_get_elem_offset(const oarrdss_t* arr, int64_t off, dssotinum_t* 
     if (res == NULL){
         return OTI_ERR_ARGUMENT;
     }
-    st = dssoti_create_empty_to(oarrdss_bases(arr), k, trc, res);
+    if (k > 0 && pb == NULL && oarrdss_is_dense(arr)){
+        bases_t u, *buf = stk;
+        if (k > 128){
+            buf = (bases_t*)malloc((size_t)k * sizeof(bases_t));
+            if (buf == NULL){
+                return OTI_ERR_MEMORY;
+            }
+            heap = buf;
+        }
+        for (u = 0; u < k; u++){
+            buf[u] = (bases_t)(u + 1u);
+        }
+        pb = buf;
+    }
+    st = dssoti_create_empty_to(pb, k, trc, res);
+    free(heap);
     if (st != OTI_OK){
         return st;
     }
@@ -1767,13 +1828,50 @@ int oarrdss_compact_to(const oarrdss_t* arr, oarrdss_t* res){
     sz  = oarrdss_size(a);
 
     if (k == 0 || act == 0 || sz == 0){
-        st = dgob_result_shape_s(&local, NULL, 0, &s, trc, NULL);
+        st = dgob_result_shape_kind(&local, dgob_kind_of(a), NULL, 0, &s, trc, NULL);
         if (st == OTI_OK && sz > 0){
             memcpy(oarrdss_data(&local), oarrdss_data(a), (size_t)sz * sizeof(coeff_t));
         }
         oarrdss_set_act_order(&local, 0);
         oarrdss_free(&packed);
         return (st == OTI_OK) ? dgob_store(&local, res) : st;
+    }
+
+    if (oarrdss_is_dense(a)){
+        bases_t max_u = 0;
+        for (u = 0; u < k; u++){
+            int nz = 0;
+            for (p = 1; p <= act; p++){
+                const coeff_t* blk = oarrdss_data(a) + oarrdss_block_index(k, p, u) * sz;
+                uint64_t e;
+                for (e = 0; e < sz; e++){
+                    if (blk[e] != 0.0){
+                        nz = 1;
+                        if (p > max_act){ max_act = p; }
+                        break;
+                    }
+                }
+            }
+            if (nz){
+                max_u = (bases_t)(u + 1u);
+            }
+        }
+        st = dgob_result_shape_kind(&local, OTI_META_DIAG_DENSE, NULL, max_u, &s, trc, NULL);
+        if (st == OTI_OK){
+            coeff_t* d = oarrdss_data(&local);
+            const coeff_t* src = oarrdss_data(a);
+            size_t nb = (size_t)(1u + (uint64_t)max_u * (uint64_t)trc);
+            memset(d, 0, nb * (size_t)sz * sizeof(coeff_t));
+            memcpy(d, src, (size_t)sz * sizeof(coeff_t));
+            for (p = 1; p <= max_act; p++){
+                memcpy(d + oarrdss_order_offset(max_u, p) * sz,
+                       src + oarrdss_order_offset(k, p) * sz,
+                       (size_t)max_u * (size_t)sz * sizeof(coeff_t));
+            }
+            oarrdss_set_act_order(&local, max_act);
+        }
+        oarrdss_free(&packed);
+        return (st == OTI_OK) ? dgob_store(&local, res) : (oarrdss_free(&local), st);
     }
 
     if (k > 128){

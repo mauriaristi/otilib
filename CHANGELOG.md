@@ -125,6 +125,33 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   `test_dense_det_7c.py` and `test_dense_7c.c` (sympy and batched oracles).
 - `oarr_empty_to()` (`include/oti/dense/soa/base.h`, `src/c/dense/soa/base.c`): uninitialized dense
   SoA allocation for callers that overwrite every element of every block.
+- **Native Windows (`win-64`) 2.0.0 runtime & test portability:** Win32 LAPACK provider lookup
+  (`GetModuleHandleExA`/`GetProcAddress`), `_aligned_malloc`/`ndb_aligned_free` aligned buffer paths,
+  `QueryPerformanceCounter`/`GetSystemInfo` and `pthread_atfork` guards in `exec.c`,
+  `os.add_dll_directory` in `pyoti/__init__.py`, `oarrss_det_lu` trace-dot port, and Windows-safe
+  C/Python tests.
+- **Linux & macOS Fortran compiler matrix CI (`.github/workflows/fortran_matrix.yaml`):** tests Linux
+  `gfortran 12–15` (`pthreads` + `gfortran 14` `openmp`), Linux Intel oneAPI `ifx`, and macOS
+  `gfortran`/`flang` with `-DOTI_FORTRAN_CFI_REQUIRED=ON`; improved `ISO_Fortran_binding.h` discovery
+  for Intel `ifx` (`opt/compiler/include`, `linux/compiler/include`, `CMPLR_ROOT`) and `nvfortran`
+  in `src/fortran/ndarray/CMakeLists.txt`.
+- **Real `ndarr_t` tensor contractions & Tier-2 linear algebra (`src/c/real/ndarray/{tensor,linalg_tier2}.c`):**
+  `nd_tensordot(_to)`, N-D `nd_dot(_to)`, `nd_kron(_to)`, 1-/2-operand `nd_einsum(_to)`, `nd_qr`,
+  `nd_lstsq`, `nd_eigh`, `nd_geigh`, `nd_svd`, `nd_eig`; exposed via `pyoti.real._ndtest` and public
+  `pyoti.real.{eigh,geigh,qr,lstsq,svd,tensordot,kron}` wrappers
+  (`tests/c/test_real_ndarray_{tensor,linalg_tier2}.c`, `tests/python/test_tier2_real.py`).
+- **Residual-based OTI Tier-2 linear algebra & tensor contractions (`src/c/dense/soa/linalg_tier2.c`,
+  `src/c/semisparse/soa/linalg_tier2.c`):** shared raw-block SoA engines (`oti_soa_*_core`) and
+  public C/Python APIs `eigh`, `geigh` (full + `subset_by_index`/`modes` bordered tangent), `qr`,
+  `lstsq`, `svd`, `tensordot`, `kron` across `pyoti.dense` (and inherited `pyoti.static` `omatmXnY`
+  subclasses) and `pyoti.semisparse` (`oarrss`/`arrss`, disjoint high bases); order-by-order HYPAD
+  lifting with `LinAlgError` on repeated eigenvalues / rank deficiency
+  (`tests/c/test_{dense,semisparse}_tier2.c`, `tests/python/test_tier2_oti.py`).
+- **Generic residual solver & sparse CSR `eigsh` (`src/python/pyoti/python/residual.py`):**
+  `residual_solve(residual_fn, u0, tangent, ...)` for arbitrary nonlinear/implicit OTI problems and
+  sparse CSR bordered-tangent `eigsh(K, M, k=...)` for `pyoti.dense.csr_matrix` and
+  `pyoti.semisparse.csr_matrix`, verified with SymPy order-4 oracles and the 50-element 3-D
+  cantilever beam free-vibration benchmark up to order 10 (`tests/python/test_residual_and_eigsh.py`).
 
 ### Changed
 

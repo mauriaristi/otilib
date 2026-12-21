@@ -1672,9 +1672,10 @@ def _order_rom_eval(value, bases, deltas, mode="outer", order=None):
     b_seen = set()
     for i in range(nb):
         b = b_list[i]
-        if not isinstance(b, (int, np.integer)) or isinstance(b, bool):
-            raise ValueError("rom_eval: base labels must be between 1 and 65535")
-        b = int(b)
+        if type(b) is not int:
+            if not isinstance(b, (int, np.integer)) or isinstance(b, bool):
+                raise ValueError("rom_eval: base labels must be between 1 and 65535")
+            b = int(b)
         if b < 1 or b > 65535:
             raise ValueError("rom_eval: base labels must be between 1 and 65535")
         if b in b_seen:
@@ -1685,7 +1686,9 @@ def _order_rom_eval(value, bases, deltas, mode="outer", order=None):
     # Classify deltas.
     for i in range(nb):
         d = d_list[i]
-        if isinstance(d, ssotinum):
+        if type(d) is float or type(d) is int:
+            pass
+        elif isinstance(d, ssotinum):
             has_oti = True
             d_ord = (<ssotinum>d).num.trc_order
             if d_ord > max_ord:

@@ -26,7 +26,9 @@ You need to read this page if your code:
 * modifies a slice expecting the parent to stay unchanged (or to change);
 * assigns an ``(n, 1)`` column into a 1-D slice;
 * exchanges saved files with OTIlib 1.x;
-* relies on ``nbases=`` having no effect on dense arrays.
+* relies on ``nbases=`` having no effect on dense arrays;
+* calls ``rom_eval_array``, ``rom_eval_object``, or reads ``.real`` on a real-delta ``rom_eval``
+  result.
 
 Pure scalar code (``e``, ``number``, arithmetic, functions) is not affected.
 
@@ -240,6 +242,31 @@ dense SoA ``oarr_t`` storage. They follow the same NumPy indexing, n-D shapes, v
 ``.real`` / ``get_block``, creator rules (including Rule C2), linear algebra, and ``'OTD'`` v2
 ``save`` / ``read`` as ``pyoti.dense``. Static scalars (``onummXnY``) remain fixed-size C structs
 and are unchanged.
+
+12. Unified ``rom_eval``
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+``rom_eval_array`` and ``rom_eval_object`` are removed in all algebras (``pyoti.semisparse``,
+``pyoti.dense``, ``pyoti.static``, and ``pyoti.sparse``). Use the single method
+``rom_eval(bases, deltas, mode='outer', order=None)`` on both scalars and arrays:
+
+.. code-block:: python
+
+   # before (1.x)                                    # after (2.0)
+   val = f.rom_eval([1, 2], [dx, dy]).real           val = f.rom_eval([1, 2], [dx, dy])  # float
+   arr = A.rom_eval([1, 2], [dx, dy]).real           arr = A.rom_eval([1, 2], [dx, dy])  # ndarray
+   grid = f.rom_eval_array([1, 2], [dx_g, dy_g])     grid = f.rom_eval([1, 2], [dx_g, dy_g])
+   sym = f.rom_eval_object([1, 2], [x_sym, y_sym])   sym = f.rom_eval([1, 2], [x_sym, y_sym])
+
+   # new in 2.0: native OTI perturbations (pure or mixed real + OTI) and outer/elementwise modes
+   out = A.rom_eval([1, 2], [d1_arr, d2_arr], mode="outer")        # shape S_pts + S_F
+   el  = A.rom_eval([1, 2], [d1_arr, d2_arr], mode="elementwise")  # shape broadcast(S_F, S_pts)
+   low = f.rom_eval([1, 2], [d1_oti, d2_oti], order=2)             # truncate OTI output at order 2
+
+All-real deltas return a Python ``float`` (0-D) or real ``float64`` ``numpy.ndarray``; any native
+OTI delta returns an OTI scalar or SoA array; foreign objects (SymPy symbols, cross-algebra OTI
+values) automatically fall back to Python object evaluation. Duplicate or zero base labels raise
+``ValueError``.
 
 
 FEM users

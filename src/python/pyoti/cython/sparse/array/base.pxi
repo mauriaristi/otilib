@@ -1819,53 +1819,34 @@ cdef class matso:
   #-----------------------------------------------------------------------------
 
   #*****************************************************************************
-  def rom_eval(self, object bases, object deltas):
+  def rom_eval(self, bases, deltas, mode="outer", order=None):
     """
-    This method performs the evaluation of the Reduced Order Model (ROM) by 
-    using the equivalent Taylor series expansion. Therefore, what needs to be 
-    given to the method are the following inputs
+    Evaluate the Taylor series expansion (ROM) of this OTI array at real, OTI, or Python-object
+    perturbations.
 
-    :param bases: List of bases corresponding to the 
-    :param deltas: List of the corresponding deltas to be evaluated 
+    Parameters
+    ----------
+    bases : sequence of int or None
+        1-based global base labels, or ``None`` to broadcast a single scalar ``deltas`` to every
+        active base of ``self``.
+    deltas : sequence or scalar
+        Perturbation per base: real scalars/NumPy arrays, sparse OTI scalars/arrays (including
+        mixed real + OTI), or arbitrary Python objects (e.g., SymPy symbols).
+    mode : {'outer', 'elementwise'}, optional
+        Output shape mode: ``'outer'`` (default) gives ``S_pts + S_F``; ``'elementwise'`` gives
+        ``broadcast(S_F, S_pts)``.
+    order : int or None, optional
+        Output truncation order override for OTI-valued results. Ignored for purely real deltas.
+
+    Returns
+    -------
+    float, numpy.ndarray, sotinum, or matso
+        Real ``float64`` ``numpy.ndarray`` (or ``float`` for 0-D) when all deltas are real;
+        ``sotinum`` or ``matso`` when any delta is a sparse OTI value.
     """
     #***************************************************************************
-    global dhl
 
-    cdef bases_t  size     = dhl.p_dh[0].Nbasis
-    cdef coeff_t* c_deltas = dhl.p_dh[0].p_im[0]
-    cdef int64_t i
-    cdef arrso_t res
-    
-    # Initialize all elements as zero
-    memset( c_deltas, 0, size*sizeof(coeff_t))
-
-    try:
-      
-      bases_eval  = bases
-      deltas_eval = deltas
-
-      if len(bases_eval) != len(deltas_eval):
-      
-        raise ValueError("Both bases and deltas must have the same dimension")
-
-      # end if 
-
-    except:
-
-      bases_eval = np.array(self.get_active_bases(),dtype=np.uint16)
-      deltas_eval= np.ones(len(bases_eval),dtype=np.float64) * deltas
-
-    # end
-
-    for i in range(len(bases_eval)):
-
-      c_deltas[ bases[i] - 1 ] = deltas[i]
-
-    # end for 
-
-    res = arrso_taylor_integrate( c_deltas, &self.arr, dhl)
-
-    return _sk(matso.create(&res), self._lk)
+    return _sp_rom_eval(self, bases, deltas, mode=mode, order=order)
 
   #-----------------------------------------------------------------------------
 

@@ -68,3 +68,14 @@ cdef extern from "oti/semisparse.h" nogil:
                              ssotinum_t *res, dhelpl_t dhl)
     int oarrss_interp1d_O_to(const oarrss_t *xvals, const oarrss_t *yvals, const oarrss_t *X,
                              oarrss_t *res, dhelpl_t dhl)
+
+    # Sparse ROM evaluation helpers.
+    int soti_rom_eval_bases(const sotinum_t *num, const bases_t *bases, bases_t nb,
+                            const coeff_t *deltas, coeff_t *out, dhelpl_t dhl)
+    int ssoti_from_soti_pruned(const sotinum_t *num, const bases_t *keep_bases, bases_t nb,
+                               ssotinum_t *res, dhelpl_t dhl)
+    int arrso_rom_eval_real_1pt_to(const arrso_t *arr, const bases_t *bases, bases_t nb,
+                                   const coeff_t *deltas, coeff_t *out, dhelpl_t dhl)
+    int oarrss_from_arrso_pruned(const arrso_t *arr, int32_t lk, const bases_t *keep_bases,
+                                 bases_t nb, oarrss_t *res, dhelpl_t dhl)
+    int oarrss_to_arrso_to(const oarrss_t *arr, arrso_t *res, dhelpl_t dhl)

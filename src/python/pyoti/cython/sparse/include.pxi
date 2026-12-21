@@ -6,6 +6,7 @@
 import numpy as np                  # General numerical library
 import warnings
 import operator as _op
+from numbers import Real
 cimport numpy as np                 # C-level functions of numpy
 from pyoti.c_otilib cimport *       # OTI lib in C.
 cimport cython                      #

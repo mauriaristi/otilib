@@ -2764,3 +2764,538 @@ int oarrss_interp1d_O_to(const oarrss_t* xvals, const oarrss_t* yvals, const oar
 
 }
 // -------------------------------------------------------------------------------------------------------
+
+
+// -------------------------------------------------------------------------------------------------------
+// ---------------------------------------     SPARSE ROM HELPERS     ------------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+// *******************************************************************************************************
+int arrso_rom_eval_real_1pt_to(const arrso_t* arr, const bases_t* bases, bases_t nb,
+                               const coeff_t* deltas, coeff_t* out, dhelpl_t dhl){
+
+    coeff_t lut_stk[256];
+    coeff_t* lut = NULL;
+    bases_t max_nz = 0;
+    int lut_heap = 0, st;
+    uint64_t e;
+
+    if (arr == NULL || (arr->size > 0 && out == NULL) || (nb > 0 && (bases == NULL || deltas == NULL))){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    st = ssutil_soti_build_lut(bases, nb, deltas, lut_stk, &lut, &max_nz, &lut_heap);
+    if (st != OTI_OK){
+        return st;
+    }
+
+    if (arr->size == 0){
+        if (lut_heap){ free(lut); }
+        return OTI_OK;
+    }
+
+    if (max_nz == 0){
+        for (e = 0; e < arr->size; e++){
+            out[e] = arr->p_data[e].re;
+        }
+        if (lut_heap){ free(lut); }
+        return OTI_OK;
+    }
+
+    for (e = 0; e < arr->size; e++){
+        st = ssutil_soti_eval_lut(&arr->p_data[e], lut, max_nz, &out[e], dhl);
+        if (st != OTI_OK){
+            break;
+        }
+    }
+
+    if (lut_heap){
+        free(lut);
+    }
+
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarrss_from_arrso_pruned(const arrso_t* arr, int32_t lk, const bases_t* keep_bases, bases_t nb,
+                             oarrss_t* res, dhelpl_t dhl){
+
+    oarrss_t out;
+    sshelp_rank_tab_t tab;
+    int32_t ndim;
+    int64_t shp[2];
+    bases_t sort_stk[64], eff_stk[64], u_stk[_MAXORDER_OTI], g_buf[_MAXORDER_OTI];
+    int32_t lut_stk[256], remap_stk[64];
+    uint8_t used_stk[64], seen_lo[256];
+    bases_t *sorted = NULL, *eff_bases = NULL;
+    int32_t *keep_lut = NULL, *remap = NULL;
+    uint8_t *used = NULL, *seen_hi = NULL;
+    int sort_heap = 0, lut_heap = 0, eff_heap = 0, remap_heap = 0, used_heap = 0;
+    int tab_init = 0, st = OTI_OK;
+    bases_t nk = 0, k_eff = 0, max_k = 0, bi;
+    ord_t max_act = 0, max_trc = 0, ordi;
+    uint64_t i, j, e, nr, nc, sz;
+    coeff_t* dst = NULL;
+
+    oarrss_init_empty(&out);
+    tab.p_c = NULL; tab.k = 0; tab.n = 0;
+
+    if (arr == NULL || res == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (lk == 0){
+        ndim   = 2;
+        shp[0] = (int64_t)arr->nrows;
+        shp[1] = (int64_t)arr->ncols;
+    } else if (lk == 1){
+        ndim   = 1;
+        shp[0] = (int64_t)arr->nrows;
+    } else if (lk == 2){
+        ndim   = 0;
+        shp[0] = 0;
+    } else {
+        return OTI_ERR_ARGUMENT;
+    }
+
+    nr = arr->nrows;
+    nc = arr->ncols;
+    sz = arr->size;
+
+    if (sz == 0){
+        st = oarrss_zeros_nd_to(NULL, 0, ndim, (ndim > 0) ? shp : NULL, ND_LAYOUT_F, 0, &out);
+        if (st == OTI_OK){
+            oarrss_free(res);
+            *res = out;
+            oarrss_init_empty(&out);
+        }
+        return st;
+    }
+
+    if (keep_bases != NULL){
+        // Pruned mode: retain only terms whose factors are all in keep_bases[0..nb-1].
+        if (nb > 0){
+            st = ssutil_prep_keep_bases(keep_bases, nb, sort_stk, &sorted, &nk,
+                                        lut_stk, &keep_lut, &max_k, &sort_heap, &lut_heap);
+            if (st != OTI_OK){
+                goto cleanup;
+            }
+        }
+
+        if (nk > 0){
+            if (nk <= 64){
+                used      = used_stk;
+                remap     = remap_stk;
+                eff_bases = eff_stk;
+            } else {
+                used      = (uint8_t*)malloc((size_t)nk);
+                remap     = (int32_t*)malloc((size_t)nk * sizeof(int32_t));
+                eff_bases = (bases_t*)malloc((size_t)nk * sizeof(bases_t));
+                if (used == NULL || remap == NULL || eff_bases == NULL){
+                    st = OTI_ERR_MEMORY;
+                    goto cleanup;
+                }
+                used_heap = remap_heap = eff_heap = 1;
+            }
+            memset(used, 0, (size_t)nk);
+
+            // Pass 1: mark surviving bases and find max_act across all elements.
+            for (e = 0; e < sz; e++){
+                const sotinum_t* num = &arr->p_data[e];
+                ord_t top = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
+
+                for (ordi = 0; ordi < top; ordi++){
+                    ord_t p = (ord_t)(ordi + 1);
+                    ndir_t nnz = num->p_nnz[ordi], diri;
+
+                    for (diri = 0; diri < nnz; diri++){
+                        const bases_t* g = NULL;
+                        bases_t pos_buf[_MAXORDER_OTI];
+                        ord_t u;
+                        int all_in = 1;
+
+                        if (num->p_im[ordi][diri] == 0.0){
+                            continue;
+                        }
+
+                        st = ssutil_soti_dir_get(num->p_idx[ordi][diri], p, g_buf, &g, dhl);
+                        if (st != OTI_OK){
+                            goto cleanup;
+                        }
+
+                        for (u = 0; u < p; u++){
+                            if (!ssutil_keep_lookup(g[u], sorted, nk, keep_lut, max_k, &pos_buf[u])){
+                                all_in = 0;
+                                break;
+                            }
+                        }
+
+                        if (all_in){
+                            if (p > max_act){
+                                max_act = p;
+                            }
+                            for (u = 0; u < p; u++){
+                                used[pos_buf[u]] = 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (bi = 0; bi < nk; bi++){
+                if (used[bi]){
+                    remap[bi] = (int32_t)k_eff;
+                    eff_bases[k_eff++] = sorted[bi];
+                } else {
+                    remap[bi] = -1;
+                }
+            }
+        }
+
+        max_trc = max_act;
+        st = oarrss_zeros_nd_to(eff_bases, k_eff, ndim, (ndim > 0) ? shp : NULL, ND_LAYOUT_F,
+                                max_trc, &out);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+        oarrss_set_act_order(&out, max_act);
+        dst = oarrss_data(&out);
+
+        if (k_eff == 0 || max_act == 0){
+            for (i = 0; i < nr; i++){
+                for (j = 0; j < nc; j++){
+                    dst[i + j * nr] = arr->p_data[j + i * nc].re;
+                }
+            }
+            goto done;
+        }
+
+        if (sshelp_rank_tab_init(&tab, k_eff, max_act) != SSHELP_OK){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+        tab_init = 1;
+
+        for (i = 0; i < nr; i++){
+            for (j = 0; j < nc; j++){
+                const sotinum_t* num = &arr->p_data[j + i * nc];
+                uint64_t e_col = i + j * nr;
+                ord_t top = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
+
+                dst[e_col] = num->re;
+                if (top > max_act){ top = max_act; }
+
+                for (ordi = 0; ordi < top; ordi++){
+                    ord_t p = (ord_t)(ordi + 1);
+                    ndir_t nnz = num->p_nnz[ordi], diri;
+                    ndir_t off = sshelp_order_offset(k_eff, p);
+
+                    for (diri = 0; diri < nnz; diri++){
+                        coeff_t val = num->p_im[ordi][diri];
+                        const bases_t* g = NULL;
+                        ord_t u;
+                        int all_in = 1;
+
+                        if (val == 0.0){
+                            continue;
+                        }
+
+                        st = ssutil_soti_dir_get(num->p_idx[ordi][diri], p, g_buf, &g, dhl);
+                        if (st != OTI_OK){
+                            goto cleanup;
+                        }
+
+                        for (u = 0; u < p; u++){
+                            bases_t pos;
+                            if (!ssutil_keep_lookup(g[u], sorted, nk, keep_lut, max_k, &pos)
+                                || remap[pos] < 0){
+                                all_in = 0;
+                                break;
+                            }
+                            u_stk[u] = (bases_t)remap[pos];
+                        }
+
+                        if (all_in){
+                            dst[(1u + (uint64_t)off + (uint64_t)sshelp_rank(u_stk, p, &tab)) * sz + e_col] = val;
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        // Unpruned mode: retain all terms and preserve max trc_order across all elements.
+        uint32_t b;
+
+        memset(seen_lo, 0, sizeof(seen_lo));
+        for (e = 0; e < sz; e++){
+            const sotinum_t* num = &arr->p_data[e];
+            if (num->trc_order > max_trc){
+                max_trc = num->trc_order;
+            }
+            st = ssutil_soti_collect_bases(num, seen_lo, &seen_hi, &max_act, dhl);
+            if (st != OTI_OK){
+                goto cleanup;
+            }
+        }
+
+        for (b = 0; b < 256; b++){
+            if (seen_lo[b]){
+                k_eff++;
+            }
+        }
+        if (seen_hi != NULL){
+            for (b = 257; b < 65536; b++){
+                if (seen_hi[b]){
+                    k_eff++;
+                }
+            }
+        }
+
+        if (k_eff > 0){
+            if (k_eff <= 64){
+                eff_bases = eff_stk;
+            } else {
+                eff_bases = (bases_t*)malloc((size_t)k_eff * sizeof(bases_t));
+                if (eff_bases == NULL){
+                    st = OTI_ERR_MEMORY;
+                    goto cleanup;
+                }
+                eff_heap = 1;
+            }
+            k_eff = 0;
+            for (b = 0; b < 256; b++){
+                if (seen_lo[b]){
+                    eff_bases[k_eff++] = (bases_t)(b + 1);
+                }
+            }
+            if (seen_hi != NULL){
+                for (b = 257; b < 65536; b++){
+                    if (seen_hi[b]){
+                        eff_bases[k_eff++] = (bases_t)b;
+                    }
+                }
+            }
+        }
+
+        st = oarrss_zeros_nd_to(eff_bases, k_eff, ndim, (ndim > 0) ? shp : NULL, ND_LAYOUT_F,
+                                max_trc, &out);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+        oarrss_set_act_order(&out, max_act);
+        dst = oarrss_data(&out);
+
+        if (k_eff == 0 || max_act == 0){
+            for (i = 0; i < nr; i++){
+                for (j = 0; j < nc; j++){
+                    dst[i + j * nr] = arr->p_data[j + i * nc].re;
+                }
+            }
+            goto done;
+        }
+
+        if (sshelp_rank_tab_init(&tab, k_eff, max_act) != SSHELP_OK){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+        tab_init = 1;
+
+        for (i = 0; i < nr; i++){
+            for (j = 0; j < nc; j++){
+                const sotinum_t* num = &arr->p_data[j + i * nc];
+                uint64_t e_col = i + j * nr;
+                ord_t top = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
+
+                dst[e_col] = num->re;
+
+                for (ordi = 0; ordi < top; ordi++){
+                    ord_t p = (ord_t)(ordi + 1);
+                    ndir_t nnz = num->p_nnz[ordi], diri;
+                    ndir_t off = sshelp_order_offset(k_eff, p);
+
+                    for (diri = 0; diri < nnz; diri++){
+                        coeff_t val = num->p_im[ordi][diri];
+                        const bases_t* g = NULL;
+                        ord_t u;
+
+                        if (val == 0.0){
+                            continue;
+                        }
+
+                        st = ssutil_soti_dir_get(num->p_idx[ordi][diri], p, g_buf, &g, dhl);
+                        if (st != OTI_OK){
+                            goto cleanup;
+                        }
+
+                        for (u = 0; u < p; u++){
+                            ssutil_base_search(g[u], eff_bases, k_eff, &u_stk[u]);
+                        }
+
+                        dst[(1u + (uint64_t)off + (uint64_t)sshelp_rank(u_stk, p, &tab)) * sz + e_col] = val;
+                    }
+                }
+            }
+        }
+    }
+
+done:
+    oarrss_free(res);
+    *res = out;
+    oarrss_init_empty(&out);
+
+cleanup:
+    oarrss_free(&out);
+    if (tab_init){ sshelp_rank_tab_free(&tab); }
+    if (sort_heap){ free(sorted); }
+    if (lut_heap){ free(keep_lut); }
+    if (eff_heap){ free(eff_bases); }
+    if (remap_heap){ free(remap); }
+    if (used_heap){ free(used); }
+    free(seen_hi);
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarrss_to_arrso_to(const oarrss_t* arr, arrso_t* res, dhelpl_t dhl){
+
+    uint64_t nr, nc, sz, i, j;
+    int64_t bs;
+    bases_t k;
+    ord_t trc, act, ordi;
+    ndir_t nimag = 0;
+    imdir_t gidx_stk[512];
+    imdir_t* gidx = NULL;
+    int gidx_heap = 0, st = OTI_OK;
+    arrso_t out;
+    const coeff_t* data;
+
+    if (arr == NULL || res == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (oarrss_ndim(arr) > 2){
+        return OTI_ERR_SIZE;
+    }
+
+    if (!oarrss_canon(arr)){
+        arrso_t tmp = oarrss_to_arrso(arr, dhl);
+        arrso_free(res);
+        *res = tmp;
+        return OTI_OK;
+    }
+
+    nr = oarrss_nrows(arr);
+    nc = oarrss_ncols(arr);
+    sz = oarrss_size(arr);
+    bs = oarrss_bstride(arr);
+
+    out = arrso_zeros_bases(nr, nc, 0, 0, dhl);
+    if (sz == 0){
+        arrso_free(res);
+        *res = out;
+        return OTI_OK;
+    }
+
+    k    = oarrss_nbases(arr);
+    trc  = oarrss_trc_order(arr);
+    act  = oarrss_act_order(arr);
+    if (act > trc){ act = trc; }
+    data = oarrss_data(arr);
+
+    if (k > 0 && act > 0){
+        if (sshelp_ndir_total_checked(k, act, &nimag) != SSHELP_OK){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+        if (nimag <= 512){
+            gidx = gidx_stk;
+        } else {
+            gidx = (imdir_t*)malloc((size_t)nimag * sizeof(imdir_t));
+            if (gidx == NULL){
+                st = OTI_ERR_MEMORY;
+                goto cleanup;
+            }
+            gidx_heap = 1;
+        }
+        for (ordi = 0; ordi < act; ordi++){
+            ord_t p = (ord_t)(ordi + 1);
+            ndir_t off = sshelp_order_offset(k, p);
+            ndir_t np  = sshelp_ndir_order(k, p), li;
+            for (li = 0; li < np; li++){
+                if (sshelp_local_to_global(li, p, oarrss_bases(arr), k, &gidx[off + li]) != SSHELP_OK){
+                    st = OTI_ERR_SIZE;
+                    goto cleanup;
+                }
+            }
+        }
+    }
+
+    for (i = 0; i < nr; i++){
+        for (j = 0; j < nc; j++){
+            uint64_t e_col = i + j * nr;
+            uint64_t e_row = j + i * nc;
+            ndir_t p_nnz[_MAXORDER_OTI];
+            ord_t elem_act = 0;
+
+            memset(p_nnz, 0, sizeof(p_nnz));
+            if (k > 0 && act > 0){
+                for (ordi = 0; ordi < act; ordi++){
+                    ord_t p = (ord_t)(ordi + 1);
+                    ndir_t off = sshelp_order_offset(k, p);
+                    ndir_t np  = sshelp_ndir_order(k, p), li;
+                    ndir_t cnt = 0;
+                    for (li = 0; li < np; li++){
+                        if (data[(1u + (int64_t)(off + li)) * bs + (int64_t)e_col] != 0.0){
+                            cnt++;
+                        }
+                    }
+                    p_nnz[ordi] = cnt;
+                    if (cnt > 0){
+                        elem_act = p;
+                    }
+                }
+            }
+
+            if (elem_act == 0 && trc == 0){
+                out.p_data[e_row].re = data[e_col];
+            } else {
+                sotinum_t elem = soti_createEmpty_predef(p_nnz, trc, dhl);
+                elem.re = data[e_col];
+                elem.act_order = elem_act;
+                for (ordi = 0; ordi < elem_act; ordi++){
+                    ord_t p = (ord_t)(ordi + 1);
+                    ndir_t off = sshelp_order_offset(k, p);
+                    ndir_t np  = sshelp_ndir_order(k, p), li, pos = 0;
+                    for (li = 0; li < np; li++){
+                        coeff_t val = data[(1u + (int64_t)(off + li)) * bs + (int64_t)e_col];
+                        if (val != 0.0){
+                            elem.p_im[ordi][pos]  = val;
+                            elem.p_idx[ordi][pos] = gidx[off + li];
+                            pos++;
+                        }
+                    }
+                    elem.p_nnz[ordi] = pos;
+                }
+                soti_free(&out.p_data[e_row]);
+                out.p_data[e_row] = elem;
+            }
+        }
+    }
+
+    arrso_free(res);
+    *res = out;
+    out = arrso_init();
+
+cleanup:
+    arrso_free(&out);
+    if (gidx_heap){ free(gidx); }
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------

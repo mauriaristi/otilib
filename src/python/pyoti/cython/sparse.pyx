@@ -94,6 +94,8 @@ include "sparse/creators.pxi"
 
 include "sparse/utils.pxi"
 
+include "sparse/rom_eval.pxi"
+
 include "sparse/math.pxi"
 
 include "sparse/linalg.pxi"

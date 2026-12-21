@@ -1872,12 +1872,6 @@ NAME_ALLOW_LIST = {
     "lil_matrix.tocsr": (["preserve_in"], "intentional: extra keyword of the dense builder"),
     "det": (["arr", "out", "singular"],
             "intentional (7c): the dense extra singular= comes last; sparse has none until Phase 9"),
-    "otinum.rom_eval": (["bases", "deltas", "mode", "order"],
-                        "unified rom_eval API (sparse updated in Phase 3)"),
-    "omat.rom_eval": (["bases", "deltas", "mode", "order"],
-                      "unified rom_eval API (sparse updated in Phase 3)"),
-    "arro.rom_eval": (["bases", "deltas", "mode", "order"],
-                      "unified rom_eval API (sparse updated in Phase 3)"),
     # Pending renames owned by other work packages (see build-orch/briefs/WPN-report.md).
 }
 

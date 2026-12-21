@@ -1416,200 +1416,64 @@ cdef class sotinum:
 
 
   #***************************************************************************************************
-  def rom_eval(self, object bases, object deltas):
+  def rom_eval(self, bases, deltas, mode="outer", order=None):
     """
-    Evaluate the Taylor series from the coefficients with in the OTI number.
- 
-    :param bases:  Python list of Imaginary bases to evaluate the ROM
-    :param deltas: Python list float coefficients to evaluate the ROM (can be a 1D numpy array).
+    Evaluate the Taylor series expansion (ROM) of this OTI scalar at real, OTI, or Python-object
+    perturbations.
 
-    """
-    #*************************************************************************************************
-    global dhl
+    Parameters
+    ----------
+    bases : sequence of int or None
+        1-based global base labels, or ``None`` to broadcast a single scalar ``deltas`` to every
+        active base of ``self``.
+    deltas : sequence or scalar
+        Perturbation per base: real scalars/NumPy arrays, sparse OTI scalars/arrays (including
+        mixed real + OTI), or arbitrary Python objects (e.g., SymPy symbols).
+    mode : {'outer', 'elementwise'}, optional
+        Output layout for array evaluations (default ``'outer'``). Ignored for scalar ``self``.
+    order : int or None, optional
+        Output truncation order override for OTI-valued results. Ignored for purely real deltas.
 
-    cdef bases_t  size 
-    cdef coeff_t* c_deltas = dhl.p_dh[0].p_im[0]
-    cdef int64_t i
-    cdef sotinum_t res #= soti_init()
-    
-    if len(bases) != len(deltas):
-    
-      raise ValueError("Both bases and deltas must have the same dimension")
-
-    # end if 
-
-    # Get the maximum active basis in the number.
-    size = soti_get_max_basis(&self.num, dhl)
-
-    # Initialize all elements as zero
-    memset( c_deltas, 0, size*sizeof(coeff_t) )
-
-    for i in range( min( len(bases) , size ) ):
-
-      c_deltas[ bases[i] - 1 ] = deltas[i]
-
-    # end for 
-
-    res = soti_taylor_integrate( c_deltas, &self.num, dhl)
-
-    return sotinum.create(&res)
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  def rom_eval_array(self, object bases, object deltas):
-    """
-    Evaluate the Taylor series from the coefficients with in the OTI number.
-
-    :param bases:  Python list of Imagiary bases to evaluate the ROM
-    :param deltas: Python list with arrays of coefficients of the deltas to evaluate the ROM.
-        Arrays must be numpy arrays, and be of the same shape.
- 
-
+    Returns
+    -------
+    float, numpy.ndarray, sotinum, or matso
+        ``float`` for a single real point; real ``float64`` ``numpy.ndarray`` for real array
+        deltas; ``sotinum`` or ``matso`` when any delta is a sparse OTI value.
     """
     #*************************************************************************************************
-    global dhl
 
-    cdef bases_t  size #= dhl.p_dh[0].Nbasis
-    cdef int64_t ordi, j, i
-    cdef imdir_t idx, idxi
-    cdef coeff_t coeff
-    cdef np.ndarray res, prod, base, exp
-    cdef bases_t* fulldir
-    
-    
-    if len(bases) != len(deltas):
-    
-      raise ValueError("Both bases and deltas must have the same dimension")
+    cdef Py_ssize_t nb, i
+    cdef bases_t c_bases[64]
+    cdef coeff_t c_real[64]
+    cdef coeff_t sval = 0.0
+    cdef object b_obj, d_obj
+    cdef long b_val
+    cdef int status
+    cdef bint fast_ok
 
-    # end if 
+    if (mode == "outer" and order is None
+        and type(bases) is list and type(deltas) is list):
+      nb = len(bases)
+      if nb == len(deltas) and nb <= 64:
+        fast_ok = True
+        for i in range(nb):
+          b_obj = (<list>bases)[i]
+          d_obj = (<list>deltas)[i]
+          if type(b_obj) is not int or (type(d_obj) is not float and type(d_obj) is not int):
+            fast_ok = False
+            break
+          b_val = <long>b_obj
+          if b_val < 1 or b_val > 65535:
+            fast_ok = False
+            break
+          c_bases[i] = <bases_t>b_val
+          c_real[i] = <coeff_t>d_obj
+        if fast_ok:
+          status = soti_rom_eval_bases(&self.num, c_bases, <bases_t>nb, c_real, &sval, dhl)
+          if status == OTI_OK:
+            return float(sval)
 
-    # Get the maximum active basis in the number.
-    size = soti_get_max_basis(&self.num, dhl)
-
-    shape = (size,)+deltas[0].shape
-    deltas_eval = np.zeros( shape )
-
-    for i in range( min( len(bases) , size ) ):
-
-      deltas_eval[ bases[i] - 1 ] = deltas[i]
-
-    # end for 
-
-    # Evaluate the ROM:
-    res = np.zeros_like(deltas[0])
-    res += self.num.re
-
-    prod = np.zeros_like(deltas[0])
-
-    # order 1 and up.
-    for ordi in range(self.num.act_order):
-      
-      for idxi in range(self.num.p_nnz[ordi]):
-        
-        # Get index and coefficient for current im. direction.
-        idx   = self.num.p_idx[ordi][idxi]
-        coeff = self.num.p_im[ordi][idxi]
-
-        # Method 1: 182 ms
-        # Get the imag direction full coefficient
-        fulldir = dhelp_get_imdir( idx, ordi+1, dhl);
-        
-        # Multiply all deltas for this term:
-        prod[:] = coeff
-        for j in range(ordi+1):
-          i = fulldir[j]-1
-          prod *= deltas_eval[i]
-        # end for
-
-        # base,exp = h.get_base_exp(idx, ordi+1)
-
-        res += prod 
-
-      # end for
-
-    # end for 
-
-
-    return res
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  def rom_eval_object(self, object bases, object deltas):
-    """
-    PURPOSE:     Evaluate the Taylor series from the coefficients with in the OTI number.
-
-    INPUTS: 
-      - bases:  Python list of Imagiary bases to evaluate the ROM
-      - deltas: Python list object coefficients with multiple deltas to evaluate the ROM.
-
-    EXAMPLE:
-      >>> 
-
-    """
-    #*************************************************************************************************
-    global dhl
-
-    cdef bases_t  size 
-    cdef int64_t ordi, j, i
-    cdef imdir_t idx, idxi
-    cdef coeff_t coeff
-    cdef object res, accum
-    cdef bases_t* fulldir
-    
-    if len(bases) != len(deltas):
-    
-      raise ValueError("Both bases and deltas must have the same dimension")
-
-    # end if 
-
-    # Get the maximum active basis in the number.
-    size = soti_get_max_basis(&self.num, dhl)
-    size = max(size,max(bases))
-    deltas_eval = np.zeros(size,dtype=object)
-
-    res = 0
-    # Create zeros with the total number of elements in the number.
-    for i in range(len(bases)):
-      
-      j = bases[i] - 1
-      deltas_eval[ j ] = deltas[i]
-
-      res += 0*deltas[i]
-
-    # end for 
-
-    # Evaluate the ROM:
-
-    res = self.num.re
-
-    # order 1 and up.
-    for ordi in range(self.num.act_order):
-      
-      for idxi in range(self.num.p_nnz[ordi]):
-        
-        # Get index and coefficient for current im. direction.
-        idx   = self.num.p_idx[ordi][idxi]
-        coeff = self.num.p_im[ordi][idxi]
-
-        # Get the imag direction full coefficient
-        fulldir = dhelp_get_imdir( idx, ordi+1, dhl);
-
-        # Multiply all deltas for this term:
-        prod = 1
-        for j in range(ordi+1):
-          i = fulldir[j]-1
-          prod = prod*deltas_eval[i]
-        # end for
-
-        res = res + prod * coeff
-
-      # end for
-
-    # end for 
-
-    return res
+    return _sp_rom_eval(self, bases, deltas, mode=mode, order=order)
 
   #---------------------------------------------------------------------------------------------------
 

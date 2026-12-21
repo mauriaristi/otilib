@@ -1843,12 +1843,6 @@ NAME_ALLOW_LIST = {
     "det": (["arr", "out", "singular"],
             "intentional: Phase 7c/8 singular= keyword"),
     "lil_matrix.tocsr": (["preserve_in"], "intentional: extra keyword of the semi-sparse builder"),
-    "ssotinum.rom_eval": (["bases", "deltas", "mode", "order"],
-                          "unified rom_eval API (sparse updated in Phase 3)"),
-    "oarrss.rom_eval": (["bases", "deltas", "mode", "order"],
-                        "unified rom_eval API (sparse updated in Phase 3)"),
-    "arrss.rom_eval": (["bases", "deltas", "mode", "order"],
-                       "unified rom_eval API (sparse updated in Phase 3)"),
     # Pending renames owned by other work packages (see build-orch/briefs/WPN-report.md).
 }
 

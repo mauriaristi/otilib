@@ -1350,6 +1350,143 @@ static void test_rom_eval_v2(dhelpl_t dhl){
 
 
 // *******************************************************************************************************
+static void test_sparse_rom_eval_helpers(dhelpl_t dhl){
+
+    bases_t bases_all[3] = {1, 3, 5};
+    bases_t bases_sub[2] = {1, 5};
+    bases_t bases_dup[2] = {1, 1};
+    bases_t bases_zero[1] = {0};
+    coeff_t vals_all[3] = {0.12, -0.07, 0.19};
+    coeff_t vals_sub[2] = {0.12, 0.19};
+    coeff_t vals_sub_full[3] = {0.12, 0.0, 0.19};
+    coeff_t out_s = 0.0, ref_s = 0.0;
+    sotinum_t xs = build_soti(bases_all, 3, 4, 1.5, dhl);
+    arrso_t A = build_arrso(2, 3, bases_all, 3, 4, dhl);
+    arrso_t A_empty = arrso_zeros_bases(0, 3, 0, 0, dhl);
+    arrso_t A_1d = build_arrso(4, 1, bases_all, 3, 3, dhl);
+    arrso_t A_0d = build_arrso(1, 1, bases_all, 3, 3, dhl);
+    arrso_t A_back = arrso_init();
+    ssotinum_t ss = ssoti_init(), ss_ref = ssoti_from_soti(&xs, dhl);
+    oarrss_t oa = oarrss_init(), oa_3d = oarrss_init();
+    coeff_t out_arr[6];
+    int64_t sh3[3] = {2, 2, 2};
+    uint64_t i, j;
+
+    // 1. soti_rom_eval_bases (full, pruned, errors).
+    check(soti_rom_eval_bases(&xs, bases_all, 3, vals_all, &out_s, dhl) == OTI_OK,
+          "soti_rom_eval_bases full status");
+    check(ssoti_rom_eval_bases(&ss_ref, bases_all, 3, vals_all, &ref_s) == OTI_OK,
+          "ssoti_rom_eval_bases ref status");
+    check(approx_equal(out_s, ref_s, 1e-13), "soti_rom_eval_bases full value");
+
+    check(soti_rom_eval_bases(&xs, bases_sub, 2, vals_sub, &out_s, dhl) == OTI_OK,
+          "soti_rom_eval_bases pruned status");
+    check(ssoti_rom_eval_bases(&ss_ref, bases_all, 3, vals_sub_full, &ref_s) == OTI_OK,
+          "ssoti_rom_eval_bases pruned ref");
+    check(approx_equal(out_s, ref_s, 1e-13), "soti_rom_eval_bases pruned value");
+
+    check(soti_rom_eval_bases(&xs, bases_dup, 2, vals_sub, &out_s, dhl) == OTI_ERR_ARGUMENT,
+          "soti_rom_eval_bases rejects duplicate base");
+    check(soti_rom_eval_bases(&xs, bases_zero, 1, vals_sub, &out_s, dhl) == OTI_ERR_ARGUMENT,
+          "soti_rom_eval_bases rejects zero base");
+
+    // 2. arrso_rom_eval_real_1pt_to.
+    check(arrso_rom_eval_real_1pt_to(&A, bases_sub, 2, vals_sub, out_arr, dhl) == OTI_OK,
+          "arrso_rom_eval_real_1pt_to status");
+    for (i = 0; i < 2; i++){
+        for (j = 0; j < 3; j++){
+            coeff_t elem_ref = 0.0;
+            check(soti_rom_eval_bases(&A.p_data[j + i * 3], bases_sub, 2, vals_sub, &elem_ref, dhl) == OTI_OK,
+                  "arrso elem ref status");
+            check(approx_equal(out_arr[j + i * 3], elem_ref, 1e-13),
+                  "arrso_rom_eval_real_1pt_to elem match");
+        }
+    }
+    check(arrso_rom_eval_real_1pt_to(&A_empty, bases_sub, 2, vals_sub, NULL, dhl) == OTI_OK,
+          "arrso_rom_eval_real_1pt_to empty array");
+
+    // 3. ssoti_from_soti_pruned (unpruned & pruned).
+    check(ssoti_from_soti_pruned(&xs, NULL, 0, &ss, dhl) == OTI_OK,
+          "ssoti_from_soti_pruned unpruned status");
+    check(ss.trc_order == xs.trc_order, "ssoti_from_soti_pruned preserves trc_order");
+    compare_scalar(&ss, &xs, 1e-14, "ssoti_from_soti_pruned unpruned value", dhl);
+
+    check(ssoti_from_soti_pruned(&xs, bases_sub, 2, &ss, dhl) == OTI_OK,
+          "ssoti_from_soti_pruned pruned status");
+    check(ssoti_rom_eval_bases(&ss, bases_sub, 2, vals_sub, &out_s) == OTI_OK,
+          "ssoti_from_soti_pruned pruned eval");
+    check(approx_equal(out_s, ref_s, 1e-13), "ssoti_from_soti_pruned pruned matches ref");
+
+    // 4. oarrss_from_arrso_pruned (lk=0, 1, 2, empty, pruned & unpruned).
+    check(oarrss_from_arrso_pruned(&A, 0, NULL, 0, &oa, dhl) == OTI_OK,
+          "oarrss_from_arrso_pruned lk=0 unpruned");
+    check(oarrss_ndim(&oa) == 2 && oarrss_shape(&oa, 0) == 2 && oarrss_shape(&oa, 1) == 3,
+          "oarrss_from_arrso_pruned lk=0 shape");
+    compare_array(&oa, &A, 1e-14, "oarrss_from_arrso_pruned lk=0 value", dhl);
+
+    check(oarrss_to_arrso_to(&oa, &A_back, dhl) == OTI_OK,
+          "oarrss_to_arrso_to 2D status");
+    check(A_back.nrows == 2 && A_back.ncols == 3, "oarrss_to_arrso_to 2D shape");
+    compare_array(&oa, &A_back, 1e-14, "oarrss_to_arrso_to 2D roundtrip", dhl);
+
+    check(oarrss_from_arrso_pruned(&A, 0, bases_sub, 2, &oa, dhl) == OTI_OK,
+          "oarrss_from_arrso_pruned lk=0 pruned");
+    for (i = 0; i < 2; i++){
+        for (j = 0; j < 3; j++){
+            ssotinum_t el = oarrss_get_item(i, j, &oa);
+            coeff_t r1 = 0.0, r2 = 0.0;
+            ssoti_rom_eval_bases(&el, bases_sub, 2, vals_sub, &r1);
+            soti_rom_eval_bases(&A.p_data[j + i * 3], bases_sub, 2, vals_sub, &r2, dhl);
+            check(approx_equal(r1, r2, 1e-13), "oarrss_from_arrso_pruned elem pruned eval");
+            ssoti_free(&el);
+        }
+    }
+
+    check(oarrss_from_arrso_pruned(&A_1d, 1, NULL, 0, &oa, dhl) == OTI_OK,
+          "oarrss_from_arrso_pruned lk=1");
+    check(oarrss_ndim(&oa) == 1 && oarrss_shape(&oa, 0) == 4,
+          "oarrss_from_arrso_pruned lk=1 shape");
+    check(oarrss_to_arrso_to(&oa, &A_back, dhl) == OTI_OK,
+          "oarrss_to_arrso_to 1D status");
+    check(A_back.nrows == 4 && A_back.ncols == 1, "oarrss_to_arrso_to 1D shape");
+    compare_array(&oa, &A_back, 1e-14, "oarrss_to_arrso_to 1D roundtrip", dhl);
+
+    check(oarrss_from_arrso_pruned(&A_0d, 2, NULL, 0, &oa, dhl) == OTI_OK,
+          "oarrss_from_arrso_pruned lk=2");
+    check(oarrss_ndim(&oa) == 0, "oarrss_from_arrso_pruned lk=2 shape");
+
+    check(oarrss_from_arrso_pruned(&A_empty, 0, bases_sub, 2, &oa, dhl) == OTI_OK,
+          "oarrss_from_arrso_pruned empty");
+    check(oarrss_ndim(&oa) == 2 && oarrss_shape(&oa, 0) == 0 && oarrss_shape(&oa, 1) == 3,
+          "oarrss_from_arrso_pruned empty shape");
+    check(oarrss_to_arrso_to(&oa, &A_back, dhl) == OTI_OK,
+          "oarrss_to_arrso_to empty status");
+    check(A_back.nrows == 0 && A_back.ncols == 3, "oarrss_to_arrso_to empty shape");
+
+    check(oarrss_zeros_nd_to(NULL, 0, 3, sh3, ND_LAYOUT_F, 0, &oa_3d) == OTI_OK,
+          "allocate 3D oarrss");
+    check(oarrss_to_arrso_to(&oa_3d, &A_back, dhl) == OTI_ERR_SIZE,
+          "oarrss_to_arrso_to rejects rank > 2");
+
+    check(oarrss_from_arrso_pruned(&A, 9, NULL, 0, &oa, dhl) == OTI_ERR_ARGUMENT,
+          "oarrss_from_arrso_pruned rejects bad lk");
+
+    oarrss_free(&oa_3d);
+    oarrss_free(&oa);
+    ssoti_free(&ss);
+    ssoti_free(&ss_ref);
+    arrso_free(&A_back);
+    arrso_free(&A_0d);
+    arrso_free(&A_1d);
+    arrso_free(&A_empty);
+    arrso_free(&A);
+    soti_free(&xs);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 int main(void){
 
     dhelpl_t dhl;
@@ -1367,6 +1504,7 @@ int main(void){
     test_soa_dot_product(dhl);
     test_soa_rom_eval_and_layouts(dhl);
     test_rom_eval_v2(dhl);
+    test_sparse_rom_eval_helpers(dhl);
     test_soa_moving_average(dhl);
     test_soa_interp1d(dhl);
 

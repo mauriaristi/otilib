@@ -1267,3 +1267,678 @@ int ssoti_add_order_im_global(ord_t p, const coeff_t* vals, ndir_t nvals, uint64
 
 }
 // -------------------------------------------------------------------------------------------------------
+
+
+// -------------------------------------------------------------------------------------------------------
+// -------------------------------------     SPARSE ROM HELPERS     --------------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+// *******************************************************************************************************
+// Lookup global direction factors for sparse (idx, p) without exceeding precomputed dhl bounds.
+static inline int ssutil_soti_dir_get(imdir_t idx, ord_t p, bases_t* g_buf, const bases_t** out_g,
+                                      dhelpl_t dhl){
+
+    ord_t ordi;
+
+    if (p == 0 || p > _MAXORDER_OTI){
+        return OTI_ERR_INDEX;
+    }
+
+    ordi = (ord_t)(p - 1);
+    if (ordi < dhl.ndh && dhl.p_dh[ordi].p_fulldir != NULL && idx < dhl.p_dh[ordi].Ndir){
+        *out_g = &dhl.p_dh[ordi].p_fulldir[(size_t)idx * (size_t)p];
+        return OTI_OK;
+    }
+
+    if (sshelp_global_unrank(idx, p, g_buf) != SSHELP_OK){
+        return OTI_ERR_INDEX;
+    }
+
+    *out_g = g_buf;
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Validates unique nonzero bases and builds a dense delta LUT up to max_nz_b.
+static int ssutil_soti_build_lut(const bases_t* bases, bases_t nb, const coeff_t* deltas,
+                                 coeff_t* lut_stk, coeff_t** out_lut, bases_t* out_max_nz,
+                                 int* out_heap){
+
+    bases_t i, j, max_all = 0, max_nz = 0;
+    coeff_t* lut = NULL;
+
+    *out_lut    = NULL;
+    *out_max_nz = 0;
+    *out_heap   = 0;
+
+    if (nb > 0 && (bases == NULL || deltas == NULL)){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    for (i = 0; i < nb; i++){
+        bases_t b = bases[i];
+        if (b == 0){
+            return OTI_ERR_ARGUMENT;
+        }
+        if (b > max_all){
+            max_all = b;
+        }
+        if (deltas[i] != 0.0 && b > max_nz){
+            max_nz = b;
+        }
+    }
+
+    if (nb <= 16){
+        for (i = 0; i < nb; i++){
+            for (j = (bases_t)(i + 1); j < nb; j++){
+                if (bases[j] == bases[i]){
+                    return OTI_ERR_ARGUMENT;
+                }
+            }
+        }
+    } else if (max_all <= 256){
+        uint8_t seen[256];
+        memset(seen, 0, sizeof(seen));
+        for (i = 0; i < nb; i++){
+            bases_t b = bases[i];
+            if (seen[b - 1]){
+                return OTI_ERR_ARGUMENT;
+            }
+            seen[b - 1] = 1;
+        }
+    } else if (nb <= 32){
+        for (i = 0; i < nb; i++){
+            for (j = (bases_t)(i + 1); j < nb; j++){
+                if (bases[j] == bases[i]){
+                    return OTI_ERR_ARGUMENT;
+                }
+            }
+        }
+    } else {
+        uint8_t* seen = (uint8_t*)calloc(65536, 1);
+        if (seen == NULL){
+            return OTI_ERR_MEMORY;
+        }
+        for (i = 0; i < nb; i++){
+            if (seen[bases[i]]){
+                free(seen);
+                return OTI_ERR_ARGUMENT;
+            }
+            seen[bases[i]] = 1;
+        }
+        free(seen);
+    }
+
+    if (max_nz == 0){
+        return OTI_OK;
+    }
+
+    if (max_nz <= 256){
+        memset(lut_stk, 0, (size_t)max_nz * sizeof(coeff_t));
+        lut = lut_stk;
+    } else {
+        lut = (coeff_t*)calloc((size_t)max_nz, sizeof(coeff_t));
+        if (lut == NULL){
+            return OTI_ERR_MEMORY;
+        }
+        *out_heap = 1;
+    }
+
+    for (i = 0; i < nb; i++){
+        if (deltas[i] != 0.0){
+            lut[bases[i] - 1] = deltas[i];
+        }
+    }
+
+    *out_lut    = lut;
+    *out_max_nz = max_nz;
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Evaluates one sparse scalar against a prebuilt delta LUT[0..max_nz_b-1].
+static int ssutil_soti_eval_lut(const sotinum_t* num, const coeff_t* lut, bases_t max_nz_b,
+                                coeff_t* out, dhelpl_t dhl){
+
+    coeff_t val = num->re;
+    ord_t top = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
+    ord_t ordi;
+    bases_t g_buf[_MAXORDER_OTI];
+
+    if (max_nz_b == 0 || top == 0){
+        *out = val;
+        return OTI_OK;
+    }
+
+    for (ordi = 0; ordi < top; ordi++){
+        ord_t p = (ord_t)(ordi + 1);
+        ndir_t nnz = num->p_nnz[ordi], diri;
+        const dhelp_t* dh = (ordi < dhl.ndh) ? &dhl.p_dh[ordi] : NULL;
+        const bases_t* fulldir = (dh != NULL) ? dh->p_fulldir : NULL;
+        ndir_t ndir_tab = (fulldir != NULL) ? dh->Ndir : 0;
+        const coeff_t* p_im_o = num->p_im[ordi];
+        const imdir_t* p_idx_o = num->p_idx[ordi];
+
+        for (diri = 0; diri < nnz; diri++){
+            coeff_t c = p_im_o[diri];
+            const bases_t* g = NULL;
+            coeff_t prod = 1.0;
+            ord_t j;
+            imdir_t idx;
+
+            if (c == 0.0){
+                continue;
+            }
+
+            idx = p_idx_o[diri];
+            if (idx < ndir_tab){
+                g = &fulldir[(size_t)idx * (size_t)p];
+            } else {
+                if (p > _MAXORDER_OTI || sshelp_global_unrank(idx, p, g_buf) != SSHELP_OK){
+                    return OTI_ERR_INDEX;
+                }
+                g = g_buf;
+            }
+
+            for (j = 0; j < p; j++){
+                bases_t b = g[j];
+                if (b == 0 || b > max_nz_b){
+                    prod = 0.0;
+                    break;
+                }
+                {
+                    coeff_t dv = lut[b - 1];
+                    if (dv == 0.0){
+                        prod = 0.0;
+                        break;
+                    }
+                    prod *= dv;
+                }
+            }
+
+            if (prod != 0.0){
+                val += c * prod;
+            }
+        }
+    }
+
+    *out = val;
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int soti_rom_eval_bases(const sotinum_t* num, const bases_t* bases, bases_t nb,
+                        const coeff_t* deltas, coeff_t* out, dhelpl_t dhl){
+
+    coeff_t lut_stk[256];
+    coeff_t* lut = NULL;
+    bases_t max_nz = 0;
+    int lut_heap = 0, st;
+
+    if (num == NULL || out == NULL || (nb > 0 && (bases == NULL || deltas == NULL))){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    st = ssutil_soti_build_lut(bases, nb, deltas, lut_stk, &lut, &max_nz, &lut_heap);
+    if (st != OTI_OK){
+        return st;
+    }
+
+    if (max_nz == 0 || num->act_order == 0){
+        *out = num->re;
+        if (lut_heap){ free(lut); }
+        return OTI_OK;
+    }
+
+    st = ssutil_soti_eval_lut(num, lut, max_nz, out, dhl);
+
+    if (lut_heap){
+        free(lut);
+    }
+
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Prepares sorted unique keep_bases and an O(1) LUT when max_keep <= 256.
+static int ssutil_prep_keep_bases(const bases_t* keep_bases, bases_t nb,
+                                  bases_t* sort_stk, bases_t** out_sorted, bases_t* out_nk,
+                                  int32_t* lut_stk, int32_t** out_lut, bases_t* out_max_keep,
+                                  int* out_sort_heap, int* out_lut_heap){
+
+    bases_t i, nk = 0, max_k = 0;
+    bases_t* sorted = NULL;
+    int32_t* lut = NULL;
+
+    *out_sorted    = NULL;
+    *out_nk        = 0;
+    *out_lut       = NULL;
+    *out_max_keep  = 0;
+    *out_sort_heap = 0;
+    *out_lut_heap  = 0;
+
+    if (nb == 0){
+        return OTI_OK;
+    }
+
+    if (nb <= 64){
+        sorted = sort_stk;
+    } else {
+        sorted = (bases_t*)malloc((size_t)nb * sizeof(bases_t));
+        if (sorted == NULL){
+            return OTI_ERR_MEMORY;
+        }
+        *out_sort_heap = 1;
+    }
+
+    for (i = 0; i < nb; i++){
+        if (keep_bases[i] == 0){
+            if (*out_sort_heap){ free(sorted); }
+            return OTI_ERR_ARGUMENT;
+        }
+        sorted[i] = keep_bases[i];
+    }
+
+    if (nb > 1){
+        qsort(sorted, (size_t)nb, sizeof(bases_t), ssoti_base_cmp_bases);
+    }
+
+    for (i = 0; i < nb; i++){
+        if (nk == 0 || sorted[nk - 1] != sorted[i]){
+            sorted[nk++] = sorted[i];
+        }
+    }
+
+    max_k = sorted[nk - 1];
+    if (max_k <= 256){
+        for (i = 0; i < max_k; i++){
+            lut_stk[i] = -1;
+        }
+        for (i = 0; i < nk; i++){
+            lut_stk[sorted[i] - 1] = (int32_t)i;
+        }
+        lut = lut_stk;
+    } else if (max_k <= 4096){
+        lut = (int32_t*)malloc((size_t)max_k * sizeof(int32_t));
+        if (lut == NULL){
+            if (*out_sort_heap){ free(sorted); }
+            return OTI_ERR_MEMORY;
+        }
+        for (i = 0; i < max_k; i++){
+            lut[i] = -1;
+        }
+        for (i = 0; i < nk; i++){
+            lut[sorted[i] - 1] = (int32_t)i;
+        }
+        *out_lut_heap = 1;
+    }
+
+    *out_sorted   = sorted;
+    *out_nk       = nk;
+    *out_lut      = lut;
+    *out_max_keep = max_k;
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static inline int ssutil_keep_lookup(bases_t b, const bases_t* sorted, bases_t nk,
+                                     const int32_t* lut, bases_t max_k, bases_t* out_pos){
+
+    if (lut != NULL){
+        int32_t idx;
+        if (b == 0 || b > max_k){
+            return 0;
+        }
+        idx = lut[b - 1];
+        if (idx < 0){
+            return 0;
+        }
+        *out_pos = (bases_t)idx;
+        return 1;
+    }
+
+    return ssutil_base_search(b, sorted, nk, out_pos);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int ssutil_soti_collect_bases(const sotinum_t* num, uint8_t* seen_lo, uint8_t** p_seen_hi,
+                                     ord_t* p_max_act, dhelpl_t dhl){
+
+    ord_t top = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
+    ord_t ordi;
+    bases_t g_buf[_MAXORDER_OTI];
+
+    for (ordi = 0; ordi < top; ordi++){
+        ord_t p = (ord_t)(ordi + 1);
+        ndir_t nnz = num->p_nnz[ordi], diri;
+
+        for (diri = 0; diri < nnz; diri++){
+            const bases_t* g = NULL;
+            ord_t j;
+            int st;
+
+            if (num->p_im[ordi][diri] == 0.0){
+                continue;
+            }
+
+            if (p > *p_max_act){
+                *p_max_act = p;
+            }
+
+            st = ssutil_soti_dir_get(num->p_idx[ordi][diri], p, g_buf, &g, dhl);
+            if (st != OTI_OK){
+                return st;
+            }
+
+            for (j = 0; j < p; j++){
+                bases_t b = g[j];
+                if (b == 0){
+                    return OTI_ERR_INDEX;
+                }
+                if (b <= 256){
+                    seen_lo[b - 1] = 1;
+                } else {
+                    if (*p_seen_hi == NULL){
+                        *p_seen_hi = (uint8_t*)calloc(65536, 1);
+                        if (*p_seen_hi == NULL){
+                            return OTI_ERR_MEMORY;
+                        }
+                    }
+                    (*p_seen_hi)[b] = 1;
+                }
+            }
+        }
+    }
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int ssoti_from_soti_pruned(const sotinum_t* num, const bases_t* keep_bases, bases_t nb,
+                           ssotinum_t* res, dhelpl_t dhl){
+
+    ssotinum_t out = ssoti_init();
+    sshelp_rank_tab_t tab;
+    bases_t sort_stk[64], eff_stk[64], u_stk[_MAXORDER_OTI], g_buf[_MAXORDER_OTI];
+    int32_t lut_stk[256], remap_stk[64];
+    uint8_t used_stk[64], seen_lo[256];
+    bases_t *sorted = NULL, *eff_bases = NULL;
+    int32_t *keep_lut = NULL, *remap = NULL;
+    uint8_t *used = NULL, *seen_hi = NULL;
+    int sort_heap = 0, lut_heap = 0, eff_heap = 0, remap_heap = 0, used_heap = 0;
+    int tab_init = 0, st = OTI_OK;
+    bases_t nk = 0, k_eff = 0, max_k = 0, i;
+    ord_t top, trc_out, surv_act = 0, ordi;
+
+    tab.p_c = NULL; tab.k = 0; tab.n = 0;
+
+    if (num == NULL || res == NULL){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    top = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
+
+    if (keep_bases != NULL){
+        // Pruned mode: retain only terms whose factors are all in keep_bases[0..nb-1].
+        if (nb == 0 || top == 0){
+            out = ssoti_create_r(num->re, 0);
+            goto done;
+        }
+
+        st = ssutil_prep_keep_bases(keep_bases, nb, sort_stk, &sorted, &nk,
+                                    lut_stk, &keep_lut, &max_k, &sort_heap, &lut_heap);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+
+        if (nk <= 64){
+            used  = used_stk;
+            remap = remap_stk;
+            eff_bases = eff_stk;
+        } else {
+            used      = (uint8_t*)malloc((size_t)nk);
+            remap     = (int32_t*)malloc((size_t)nk * sizeof(int32_t));
+            eff_bases = (bases_t*)malloc((size_t)nk * sizeof(bases_t));
+            if (used == NULL || remap == NULL || eff_bases == NULL){
+                st = OTI_ERR_MEMORY;
+                goto cleanup;
+            }
+            used_heap = remap_heap = eff_heap = 1;
+        }
+        memset(used, 0, (size_t)nk);
+
+        // Pass 1: mark bases appearing in surviving terms and find surv_act.
+        for (ordi = 0; ordi < top; ordi++){
+            ord_t p = (ord_t)(ordi + 1);
+            ndir_t nnz = num->p_nnz[ordi], diri;
+
+            for (diri = 0; diri < nnz; diri++){
+                const bases_t* g = NULL;
+                bases_t pos_buf[_MAXORDER_OTI];
+                ord_t j;
+                int all_in = 1;
+
+                if (num->p_im[ordi][diri] == 0.0){
+                    continue;
+                }
+
+                st = ssutil_soti_dir_get(num->p_idx[ordi][diri], p, g_buf, &g, dhl);
+                if (st != OTI_OK){
+                    goto cleanup;
+                }
+
+                for (j = 0; j < p; j++){
+                    if (!ssutil_keep_lookup(g[j], sorted, nk, keep_lut, max_k, &pos_buf[j])){
+                        all_in = 0;
+                        break;
+                    }
+                }
+
+                if (all_in){
+                    if (p > surv_act){
+                        surv_act = p;
+                    }
+                    for (j = 0; j < p; j++){
+                        used[pos_buf[j]] = 1;
+                    }
+                }
+            }
+        }
+
+        for (i = 0; i < nk; i++){
+            if (used[i]){
+                remap[i] = (int32_t)k_eff;
+                eff_bases[k_eff++] = sorted[i];
+            } else {
+                remap[i] = -1;
+            }
+        }
+
+        trc_out = surv_act;
+        if (k_eff == 0 || surv_act == 0){
+            out = ssoti_create_r(num->re, 0);
+            goto done;
+        }
+
+        st = ssoti_create_empty_to(eff_bases, k_eff, trc_out, &out);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+        out.re = num->re;
+        out.act_order = surv_act;
+
+        if (sshelp_rank_tab_init(&tab, k_eff, surv_act) != SSHELP_OK){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+        tab_init = 1;
+
+        // Pass 2: scatter surviving terms.
+        for (ordi = 0; ordi < surv_act; ordi++){
+            ord_t p = (ord_t)(ordi + 1);
+            ndir_t nnz = num->p_nnz[ordi], diri;
+            ndir_t off = sshelp_order_offset(k_eff, p);
+
+            for (diri = 0; diri < nnz; diri++){
+                coeff_t val = num->p_im[ordi][diri];
+                const bases_t* g = NULL;
+                ord_t j;
+                int all_in = 1;
+
+                if (val == 0.0){
+                    continue;
+                }
+
+                st = ssutil_soti_dir_get(num->p_idx[ordi][diri], p, g_buf, &g, dhl);
+                if (st != OTI_OK){
+                    goto cleanup;
+                }
+
+                for (j = 0; j < p; j++){
+                    bases_t pos;
+                    if (!ssutil_keep_lookup(g[j], sorted, nk, keep_lut, max_k, &pos) || remap[pos] < 0){
+                        all_in = 0;
+                        break;
+                    }
+                    u_stk[j] = (bases_t)remap[pos];
+                }
+
+                if (all_in){
+                    out.p_im[off + sshelp_rank(u_stk, p, &tab)] = val;
+                }
+            }
+        }
+    } else {
+        // Unpruned mode: retain all terms and preserve num->trc_order.
+        uint32_t b;
+
+        memset(seen_lo, 0, sizeof(seen_lo));
+        st = ssutil_soti_collect_bases(num, seen_lo, &seen_hi, &surv_act, dhl);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+
+        for (b = 0; b < 256; b++){
+            if (seen_lo[b]){
+                k_eff++;
+            }
+        }
+        if (seen_hi != NULL){
+            for (b = 257; b < 65536; b++){
+                if (seen_hi[b]){
+                    k_eff++;
+                }
+            }
+        }
+
+        trc_out = num->trc_order;
+        if (k_eff == 0 || surv_act == 0){
+            out = ssoti_create_r(num->re, trc_out);
+            goto done;
+        }
+
+        if (k_eff <= 64){
+            eff_bases = eff_stk;
+        } else {
+            eff_bases = (bases_t*)malloc((size_t)k_eff * sizeof(bases_t));
+            if (eff_bases == NULL){
+                st = OTI_ERR_MEMORY;
+                goto cleanup;
+            }
+            eff_heap = 1;
+        }
+
+        k_eff = 0;
+        for (b = 0; b < 256; b++){
+            if (seen_lo[b]){
+                eff_bases[k_eff++] = (bases_t)(b + 1);
+            }
+        }
+        if (seen_hi != NULL){
+            for (b = 257; b < 65536; b++){
+                if (seen_hi[b]){
+                    eff_bases[k_eff++] = (bases_t)b;
+                }
+            }
+        }
+
+        st = ssoti_create_empty_to(eff_bases, k_eff, trc_out, &out);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+        out.re = num->re;
+        out.act_order = surv_act;
+
+        if (sshelp_rank_tab_init(&tab, k_eff, surv_act) != SSHELP_OK){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+        tab_init = 1;
+
+        for (ordi = 0; ordi < surv_act; ordi++){
+            ord_t p = (ord_t)(ordi + 1);
+            ndir_t nnz = num->p_nnz[ordi], diri;
+            ndir_t off = sshelp_order_offset(k_eff, p);
+
+            for (diri = 0; diri < nnz; diri++){
+                coeff_t val = num->p_im[ordi][diri];
+                const bases_t* g = NULL;
+                ord_t j;
+
+                if (val == 0.0){
+                    continue;
+                }
+
+                st = ssutil_soti_dir_get(num->p_idx[ordi][diri], p, g_buf, &g, dhl);
+                if (st != OTI_OK){
+                    goto cleanup;
+                }
+
+                for (j = 0; j < p; j++){
+                    ssutil_base_search(g[j], eff_bases, k_eff, &u_stk[j]);
+                }
+
+                out.p_im[off + sshelp_rank(u_stk, p, &tab)] = val;
+            }
+        }
+    }
+
+done:
+    ssoti_free(res);
+    *res = out;
+    out = ssoti_init();
+
+cleanup:
+    ssoti_free(&out);
+    if (tab_init){ sshelp_rank_tab_free(&tab); }
+    if (sort_heap){ free(sorted); }
+    if (lut_heap){ free(keep_lut); }
+    if (eff_heap){ free(eff_bases); }
+    if (remap_heap){ free(remap); }
+    if (used_heap){ free(used); }
+    free(seen_hi);
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------

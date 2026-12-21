@@ -451,4 +451,44 @@ int ssoti_add_order_im_global(ord_t p, const coeff_t* vals, ndir_t nvals, uint64
 bases_t ssutil_mark_global_bases(ord_t p, const uint8_t* nz, ndir_t nvals, uint8_t* mark);
 // -------------------------------------------------------------------------------------------------------
 
+
+/**
+ * @brief Evaluates the Taylor polynomial of a sparse scalar at one real point.
+ *
+ * Thread-safe (does not use dhl.p_dh[0].p_im[0]) and performs zero heap allocations when all
+ * nonzero delta base labels are <= 256.
+ *
+ * @param[in]  num    Sparse scalar.
+ * @param[in]  bases  1-based global base labels, length @p nb (must be unique and nonzero).
+ * @param[in]  nb     Number of supplied bases.
+ * @param[in]  deltas Real perturbation per supplied base, length @p nb.
+ * @param[out] out    Result value.
+ * @param[in]  dhl    Direction helper list.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_INDEX, or OTI_ERR_MEMORY.
+ */
+int soti_rom_eval_bases(const sotinum_t* num, const bases_t* bases, bases_t nb,
+                        const coeff_t* deltas, coeff_t* out, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Converts a sparse scalar to semi-sparse, optionally pruned to @p keep_bases.
+ *
+ * When @p keep_bases is non-NULL, only terms whose factors are all in @p keep_bases[0..nb-1]
+ * survive and the output truncation order is the highest surviving active order. When
+ * @p keep_bases is NULL, all terms are retained and @p num->trc_order is preserved.
+ *
+ * @param[in]     num        Sparse scalar.
+ * @param[in]     keep_bases Optional base labels to retain, length @p nb (or NULL for unpruned).
+ * @param[in]     nb         Number of labels in @p keep_bases (ignored when NULL).
+ * @param[in,out] res        Destination semi-sparse scalar (initialized via ssoti_init()).
+ * @param[in]     dhl        Direction helper list.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_INDEX, or OTI_ERR_MEMORY.
+ */
+int ssoti_from_soti_pruned(const sotinum_t* num, const bases_t* keep_bases, bases_t nb,
+                           ssotinum_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
 #endif

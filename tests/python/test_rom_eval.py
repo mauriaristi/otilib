@@ -1,6 +1,6 @@
 """Comprehensive tests for unified rom_eval(bases, deltas, mode='outer', order=None).
 
-Phase 1 tests pyoti.semisparse; Phases 2 and 3 extend ALGORITHMS with dense/static/sparse.
+Covers pyoti.semisparse, pyoti.dense, pyoti.static, and pyoti.sparse.
 """
 
 from __future__ import annotations
@@ -15,10 +15,14 @@ import numpy as np
 import pytest
 import sympy as sp
 
-ALGORITHMS = ["semisparse", "dense"]
+ALGORITHMS = ["semisparse", "dense", "sparse"]
 
 
 def _make_array(mod, alg: str, shape: tuple, bases: list[int], order: int, rng):
+    if alg == "sparse":
+        ss = importlib.import_module("pyoti.semisparse")
+        arr = _make_array(ss, "semisparse", shape, bases, order, rng)
+        return arr.to_sparse()
     if alg == "semisparse":
         arr = mod.zeros(shape, bases=tuple(bases), order=order)
         k = len(bases)
@@ -35,6 +39,8 @@ def _make_array(mod, alg: str, shape: tuple, bases: list[int], order: int, rng):
 
 
 def _make_scalar(mod, alg: str, bases: list[int], order: int, rng):
+    if alg == "sparse":
+        return _make_array(mod, alg, (1,), bases, order, rng)[0]
     return _make_array(mod, alg, (), bases, order, rng)[()]
 
 
@@ -87,6 +93,8 @@ def test_legacy_methods_removed(alg):
 def test_sympy_exact_polynomial_oracle(alg, bases, order):
     if alg == "dense" and max(bases) > 10:
         pytest.skip("dense allocates C(max(bases)+order, order) blocks")
+    if alg == "sparse" and order >= 5 and max(bases) > 10:
+        pytest.skip("sparse precomputed order 5/6 tables stop at Nbasis=10")
     mod = importlib.import_module(f"pyoti.{alg}")
     rng = np.random.default_rng(100 + order + bases[0])
     s = _make_scalar(mod, alg, bases, order, rng)
@@ -205,12 +213,16 @@ def test_scalar_and_array_oti_deltas(alg):
     a = _make_array(mod, alg, (4, 3), bases, 3, rng)
 
     # Category 5: scalar x 1 OTI point (mixed real + OTI).
+    d_bases = [3, 9]
     d0 = _make_scalar(mod, alg, [3], 2, rng)
     d1 = 0.09
-    d2 = _make_scalar(mod, alg, [11], 3, rng)
+    d2 = _make_scalar(mod, alg, [9], 3, rng)
     got_s = s.rom_eval(bases, [d0, d1, d2])
     # Reference polynomial evaluation promoted to output order 3 (d0 alone has order 2).
-    d0_ref = d0 + 0.0 * mod.zeros((), bases=(3,), order=3)[()]
+    if alg == "sparse":
+        d0_ref = d0 + mod.number(0.0, order=3)
+    else:
+        d0_ref = d0 + 0.0 * mod.zeros((), bases=(3,), order=3)[()]
     ref_s = _poly_eval_ref(mod, s, bases, 3, {2: d0_ref, 5: d1, 8: d2})
     assert got_s.order == 3
     for k_b, v in _extract_coeffs(mod, ref_s, d_bases, 3).items():
@@ -231,15 +243,15 @@ def test_scalar_and_array_oti_deltas(alg):
     d_arr = [
         _make_array(mod, alg, (5,), [3], 2, rng),
         rng.uniform(-0.1, 0.1, size=(5,)),
-        _make_array(mod, alg, (5,), [11], 2, rng),
+        _make_array(mod, alg, (5,), [9], 2, rng),
     ]
     got_sa = s.rom_eval(bases, d_arr)
     assert got_sa.shape == (5,)
     for t in range(5):
         ref_t = s.rom_eval(bases, [d_arr[0][t], float(d_arr[1][t]), d_arr[2][t]])
         np.testing.assert_allclose(float(got_sa[t].real), float(ref_t.real), rtol=1e-12, atol=1e-13)
-        np.testing.assert_allclose(float(got_sa[t].get_im([3, 11])),
-                                   float(ref_t.get_im([3, 11])), rtol=1e-12, atol=1e-13)
+        np.testing.assert_allclose(float(got_sa[t].get_im([3, 9])),
+                                   float(ref_t.get_im([3, 9])), rtol=1e-12, atol=1e-13)
 
     # Category 7: array x 1 OTI point.
     got_a1 = a.rom_eval(bases, [d0, d1, d2])
@@ -248,27 +260,44 @@ def test_scalar_and_array_oti_deltas(alg):
         for j in range(3):
             ref_ij = a[i, j].rom_eval(bases, [d0, d1, d2])
             np.testing.assert_allclose(float(got_a1[i, j].real), float(ref_ij.real), rtol=1e-12, atol=1e-13)
-            np.testing.assert_allclose(float(got_a1[i, j].get_im([3, 11])),
-                                       float(ref_ij.get_im([3, 11])), rtol=1e-12, atol=1e-13)
+            np.testing.assert_allclose(float(got_a1[i, j].get_im([3, 9])),
+                                       float(ref_ij.get_im([3, 9])), rtol=1e-12, atol=1e-13)
 
     # Category 8: array x array of OTI points (outer & elementwise).
     d_out = [
         _make_array(mod, alg, (2, 3), [3], 2, rng),
-        _make_array(mod, alg, (2, 3), [11], 2, rng),
+        _make_array(mod, alg, (2, 3), [9], 2, rng),
         0.05,
     ]
-    got_ao = a.rom_eval(bases, d_out, mode="outer")
-    assert got_ao.shape == (2, 3, 4, 3)
-    for t0 in range(2):
-        for t1 in range(3):
-            ref_t = a[1, 2].rom_eval(bases, [d_out[0][t0, t1], d_out[1][t0, t1], 0.05])
-            np.testing.assert_allclose(float(got_ao[t0, t1, 1, 2].real), float(ref_t.real), rtol=1e-12, atol=1e-13)
-            np.testing.assert_allclose(float(got_ao[t0, t1, 1, 2].get_im([3, 11])),
-                                       float(ref_t.get_im([3, 11])), rtol=1e-12, atol=1e-13)
+    if alg == "sparse":
+        with pytest.raises(ValueError):
+            a.rom_eval(bases, d_out, mode="outer")
+        a_1d = _make_array(mod, alg, (4,), bases, 3, rng)
+        d_out_1d = [
+            _make_array(mod, alg, (5,), [3], 2, rng),
+            _make_array(mod, alg, (5,), [9], 2, rng),
+            0.05,
+        ]
+        got_ao = a_1d.rom_eval(bases, d_out_1d, mode="outer")
+        assert got_ao.shape == (5, 4)
+        for t0 in range(5):
+            ref_t = a_1d[2].rom_eval(bases, [d_out_1d[0][t0], d_out_1d[1][t0], 0.05])
+            np.testing.assert_allclose(float(got_ao[t0, 2].real), float(ref_t.real), rtol=1e-12, atol=1e-13)
+            np.testing.assert_allclose(float(got_ao[t0, 2].get_im([3, 9])),
+                                       float(ref_t.get_im([3, 9])), rtol=1e-12, atol=1e-13)
+    else:
+        got_ao = a.rom_eval(bases, d_out, mode="outer")
+        assert got_ao.shape == (2, 3, 4, 3)
+        for t0 in range(2):
+            for t1 in range(3):
+                ref_t = a[1, 2].rom_eval(bases, [d_out[0][t0, t1], d_out[1][t0, t1], 0.05])
+                np.testing.assert_allclose(float(got_ao[t0, t1, 1, 2].real), float(ref_t.real), rtol=1e-12, atol=1e-13)
+                np.testing.assert_allclose(float(got_ao[t0, t1, 1, 2].get_im([3, 9])),
+                                           float(ref_t.get_im([3, 9])), rtol=1e-12, atol=1e-13)
 
     d_el = [
         _make_array(mod, alg, (1, 3), [3], 2, rng),
-        _make_array(mod, alg, (4, 1), [11], 2, rng),
+        _make_array(mod, alg, (4, 1), [9], 2, rng),
         -0.03,
     ]
     got_ae = a.rom_eval(bases, d_el, mode="elementwise")
@@ -277,8 +306,8 @@ def test_scalar_and_array_oti_deltas(alg):
         for j in range(3):
             ref_ij = a[i, j].rom_eval(bases, [d_el[0][0, j], d_el[1][i, 0], -0.03])
             np.testing.assert_allclose(float(got_ae[i, j].real), float(ref_ij.real), rtol=1e-12, atol=1e-13)
-            np.testing.assert_allclose(float(got_ae[i, j].get_im([3, 11])),
-                                       float(ref_ij.get_im([3, 11])), rtol=1e-12, atol=1e-13)
+            np.testing.assert_allclose(float(got_ae[i, j].get_im([3, 9])),
+                                       float(ref_ij.get_im([3, 9])), rtol=1e-12, atol=1e-13)
 
 
 @pytest.mark.parametrize("alg", ALGORITHMS)
@@ -316,7 +345,9 @@ def test_pruning_empty_and_edge_cases(alg):
     assert r_e3.shape == (0, 2, 3)
 
     # act_order == 0.
-    if alg == "semisparse":
+    if alg == "sparse":
+        s0 = mod.number(3.25, order=3)
+    elif alg == "semisparse":
         s0 = mod.zeros((), bases=(1, 2), order=3)[()] + 3.25
     else:
         s0 = mod.zeros((), nbases=2, order=3)[()] + 3.25
@@ -375,6 +406,14 @@ import importlib, math, numpy as np
 mod = importlib.import_module("pyoti.{alg}")
 rng = np.random.default_rng(999)
 def mk(shape, bases, order):
+    if "{alg}" == "sparse":
+        ss = importlib.import_module("pyoti.semisparse")
+        arr = ss.zeros(shape, bases=tuple(bases), order=order)
+        k = len(bases)
+        for p in range(order + 1):
+            nd = math.comb(k + p - 1, p) if p > 0 else 1
+            ss._set_order_blocks(arr, p, rng.normal(scale=0.3 / (1.0 + p), size=(nd,) + shape))
+        return arr.to_sparse()
     if "{alg}" == "semisparse":
         arr = mod.zeros(shape, bases=tuple(bases), order=order)
         k = len(bases)
@@ -386,7 +425,7 @@ def mk(shape, bases, order):
         mod._set_order_blocks(arr, p, rng.normal(scale=0.3 / (1.0 + p), size=(nd,) + shape))
     return arr
 
-s = mk((), [1, 2, 3], 4)[()]
+s = mk((1,), [1, 2, 3], 4)[0] if "{alg}" == "sparse" else mk((), [1, 2, 3], 4)[()]
 d_real = [rng.uniform(-0.2, 0.2, size=(5000,)) for _ in range(3)]
 r1 = s.rom_eval([1, 2, 3], d_real)
 a = mk((40,), [1, 2, 3], 3)

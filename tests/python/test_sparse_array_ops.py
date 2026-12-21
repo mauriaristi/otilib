@@ -1874,11 +1874,11 @@ def test_array_rom_eval():
     inv_arr = oti.inv(arr)
 
     np.testing.assert_allclose(
-        arr.rom_eval([1, 2], [dx, dy]).real, a0 + dx * a1 + dy * a2 + q * a3, rtol=REL_TOL,
+        arr.rom_eval([1, 2], [dx, dy]), a0 + dx * a1 + dy * a2 + q * a3, rtol=REL_TOL,
     )
 
-    rom_ref = np.vectorize(lambda num: num.rom_eval([1, 2], [dx, dy]).real)(_entries(inv_arr))
-    np.testing.assert_allclose(inv_arr.rom_eval([1, 2], [dx, dy]).real, rom_ref, rtol=REL_TOL)
+    rom_ref = np.vectorize(lambda num: num.rom_eval([1, 2], [dx, dy]))(_entries(inv_arr))
+    np.testing.assert_allclose(inv_arr.rom_eval([1, 2], [dx, dy]), rom_ref, rtol=REL_TOL)
 
 # end function
 # --------------------------------------------------------------------------------------------------------

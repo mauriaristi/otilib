@@ -724,7 +724,11 @@ these local documents and are for context only.
     `zeros(..., bases=...)` still sets nact = max(label).
   - `active_bases` / `get_active_bases()` are `1..nact`.
   - Directions parse as in sparse (a tuple is a list of bases; raw pairs go through `rawdir`).
-  - `rom_eval` takes one delta per base 1..nact.
+  - `rom_eval(bases, deltas, mode='outer', order=None)` is unified across `semisparse`, `dense`,
+    `static` (inherited from `omat`), and `sparse` (removing `rom_eval_array`/`rom_eval_object`).
+    All-real deltas return `float` or real `np.ndarray`; any native OTI delta (including mixed
+    real + OTI) returns an OTI scalar or SoA array; foreign objects fall back to Python evaluation.
+    Backed by the shared raw-block C engine in `src/c/dense/soa/rom_eval.c`.
   - In-place operators rebind. `sum`, `abs` and `pow` shadow the builtins inside the `.pxi` files
     (use `_builtins`).
   - Printing goes through the sparse text format; `pyoti.dense.set_printoptions` forwards to (and
@@ -769,6 +773,7 @@ pytest tests/python/test_imports.py        # Installation, submodules & directio
 pytest tests/python/test_sparse_scalar.py  # Scalar creation & basic arithmetic
 pytest tests/python/test_sparse_scalar_functions.py  # All scalar functions/operators, up to 6th order
 pytest tests/python/test_sparse_scalar_utils.py      # rom_eval, truncate, truncate_order
+pytest tests/python/test_rom_eval.py                 # unified rom_eval (semisparse, dense, static, sparse)
 pytest tests/python/test_sparse_array.py   # Matrix/array operations & linalg
 pytest tests/python/test_sparse_array_ops.py  # Dense matso ops & linalg vs sympy, up to 4th order
 pytest tests/python/test_static.py         # Static dense modules (onummXnY)

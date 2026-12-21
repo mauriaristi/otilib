@@ -332,4 +332,64 @@ int oarrss_interp1d_O_to(const oarrss_t* xvals, const oarrss_t* yvals, const oar
                          oarrss_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
+
+// -------------------------------------------------------------------------------------------------------
+// ---------------------------------------     SPARSE ROM HELPERS     ------------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Evaluates every element of a sparse arrso_t at one real point into row-major @p out.
+ *
+ * Validates @p bases once and builds a shared delta LUT across all elements of @p arr.
+ *
+ * @param[in]  arr    Sparse array.
+ * @param[in]  bases  1-based global base labels, length @p nb (must be unique and nonzero).
+ * @param[in]  nb     Number of supplied bases.
+ * @param[in]  deltas Real perturbation per supplied base, length @p nb.
+ * @param[out] out    Row-major output array, length arr->size.
+ * @param[in]  dhl    Direction helper list.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_INDEX, or OTI_ERR_MEMORY.
+ */
+int arrso_rom_eval_real_1pt_to(const arrso_t* arr, const bases_t* bases, bases_t nb,
+                               const coeff_t* deltas, coeff_t* out, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Converts a sparse arrso_t to an F-order oarrss_t, optionally pruned to @p keep_bases.
+ *
+ * Logical shape kind @p lk matches matso._lk: 0 -> 2-D (nrows, ncols), 1 -> 1-D (nrows,),
+ * 2 -> 0-D (). When @p keep_bases is non-NULL, only terms whose factors are all in
+ * @p keep_bases[0..nb-1] survive and trc_order is the highest surviving active order. When
+ * @p keep_bases is NULL, all terms are kept and trc_order is the maximum across elements.
+ *
+ * @param[in]     arr        Sparse array.
+ * @param[in]     lk         Logical shape kind (0, 1, or 2).
+ * @param[in]     keep_bases Optional base labels to retain, length @p nb (or NULL for unpruned).
+ * @param[in]     nb         Number of labels in @p keep_bases (ignored when NULL).
+ * @param[in,out] res        Destination semi-sparse SoA array.
+ * @param[in]     dhl        Direction helper list.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_INDEX, OTI_ERR_SIZE, or OTI_ERR_MEMORY.
+ */
+int oarrss_from_arrso_pruned(const arrso_t* arr, int32_t lk, const bases_t* keep_bases, bases_t nb,
+                             oarrss_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Converts a semi-sparse oarrss_t (rank <= 2) to a sparse arrso_t with error checking.
+ *
+ * Precomputes the local-to-global direction map once across all elements for canonical arrays.
+ *
+ * @param[in]     arr Semi-sparse SoA array (ndim <= 2).
+ * @param[in,out] res Destination sparse array.
+ * @param[in]     dhl Direction helper list.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_SIZE (ndim > 2 or global rank overflow), or OTI_ERR_MEMORY.
+ */
+int oarrss_to_arrso_to(const oarrss_t* arr, arrso_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
 #endif

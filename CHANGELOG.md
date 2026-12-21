@@ -43,6 +43,15 @@ Details, before/after recipes and a checklist: [Migrating to OTIlib 2.0](doc/sou
 11. **Static array classes follow `pyoti.dense`** (Phase 10): all 17 `omatmXnY` classes now
     subclass `pyoti.dense.omat` and share its NumPy indexing, n-D shapes, views, read-only exports,
     broadcasting, linear algebra, and `'OTD'` v2 `save`/`read`. Static scalars are unchanged.
+12. **Unified `rom_eval`** (`pyoti.semisparse`, `pyoti.dense`, `pyoti.static`, `pyoti.sparse`):
+    `rom_eval_array` and `rom_eval_object` are removed and replaced by a single
+    `rom_eval(bases, deltas, mode='outer', order=None)` on both scalars and arrays. All-real deltas
+    return a Python `float` (0-D) or real `float64` `numpy.ndarray` (`ndim >= 1`) instead of a real
+    OTI object. Any native OTI delta (including mixed real + OTI) returns an OTI scalar or SoA
+    array; foreign Python objects (e.g., SymPy symbols, cross-algebra OTI values) use a pruned
+    Python-object fallback. `mode='outer'` (default) yields batch-first `S_pts + S_F`;
+    `mode='elementwise'` yields `broadcast(S_F, S_pts)`. Duplicate or zero base labels raise
+    `ValueError`.
 
 New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in the creators, and
 `reserve()`.
@@ -152,6 +161,16 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   sparse CSR bordered-tangent `eigsh(K, M, k=...)` for `pyoti.dense.csr_matrix` and
   `pyoti.semisparse.csr_matrix`, verified with SymPy order-4 oracles and the 50-element 3-D
   cantilever beam free-vibration benchmark up to order 10 (`tests/python/test_residual_and_eigsh.py`).
+- **Unified, C-first Taylor-series evaluation engine (`rom_eval`):**
+  shared raw-block C engine (`src/c/dense/soa/rom_eval.c`, declared in
+  `include/oti/dense/soa/kernels.h`) implementing active-variable pruning, zero-indirect colex
+  recurrence, L1-tiled point batches (`B_P = 64`), BLAS3 `dgemm` outer sweeps, factored OTI
+  monomial contraction, and deterministic `oti_parallel_for` / `oti_parallel_for_blas` scaling
+  across `semisparse` (`ssoti_rom_eval_*`, `oarrss_rom_eval_*`), `dense` / inherited `static`
+  (`oti_rom_eval_*`, `oarr_rom_eval_*`), and `sparse` (`soti_rom_eval_bases`,
+  `arrso_rom_eval_real_1pt_to`, `ssoti_from_soti_pruned`, `oarrss_from_arrso_pruned`,
+  `oarrss_to_arrso_to`); tests in `tests/python/test_rom_eval.py` and benchmark script in
+  `tools/bench_rom_eval.py`.
 
 ### Changed
 

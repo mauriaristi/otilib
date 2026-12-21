@@ -848,9 +848,9 @@ def test_rom_eval(order, sets):
 
     res = sx.rom_eval(listed, deltas)
     assert isinstance(res, float)
-    _close(res, x.rom_eval(listed, deltas).real, "scalar")
+    _close(res, x.rom_eval(listed, deltas), "scalar")
 
-    ref = m.rom_eval(listed, deltas).real
+    ref = m.rom_eval(listed, deltas)
     soa_res = soa.rom_eval(listed, deltas)
     aos_res = aos.rom_eval(listed, deltas)
     assert isinstance(soa_res, np.ndarray) and soa_res.shape == (2, 3)
@@ -859,7 +859,7 @@ def test_rom_eval(order, sets):
     _close(aos_res, ref, "aos")
 
     # A single delta perturbs every active base.
-    full = m.rom_eval(bases, [0.1] * len(bases)).real
+    full = m.rom_eval(bases, [0.1] * len(bases))
     _close(soa.rom_eval(None, 0.1), full, "soa with one delta for every base")
 
     with pytest.raises(ValueError):
@@ -875,17 +875,18 @@ def test_rom_eval(order, sets):
 # ********************************************************************************************************
 def test_sparse_rom_eval_array_and_object_oracle():
     """
-    Check the sparse rom_eval_array and rom_eval_object against rom_eval point by point.
+    Check unified sparse rom_eval on arrays against point-by-point rom_eval and verify legacy
+    methods are removed.
     """
 
     rng = np.random.default_rng(120)
     x = _rand_scalar([1, 2, 3], 4, rng)
+    assert not hasattr(x, "rom_eval_array")
+    assert not hasattr(x, "rom_eval_object")
     dx = rng.uniform(-0.3, 0.3, size=(3, 5))
-    arr = x.rom_eval_array([1, 2, 3], [dx[0], dx[1], dx[2]])
-    pts = [x.rom_eval([1, 2, 3], list(dx[:, t])).real for t in range(5)]
-    obj = [x.rom_eval_object([1, 2, 3], list(dx[:, t])) for t in range(5)]
-    _close(arr, pts, "sparse rom_eval_array")
-    _close(obj, pts, "sparse rom_eval_object")
+    arr = x.rom_eval([1, 2, 3], [dx[0], dx[1], dx[2]])
+    pts = [x.rom_eval([1, 2, 3], list(dx[:, t])) for t in range(5)]
+    _close(arr, pts, "sparse rom_eval array")
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -913,14 +914,14 @@ def test_rom_eval_array_and_object(order, sets):
     grids = [rng.uniform(-0.3, 0.3, size=(3, 4)) for _ in bases]
     res = sx.rom_eval(bases, grids)
     assert isinstance(res, np.ndarray) and res.shape == (3, 4)
-    _close(res, x.rom_eval_array(bases, grids), "rom_eval grid")
+    _close(res, x.rom_eval(bases, grids), "rom_eval grid")
 
     deltas = list(rng.uniform(-0.3, 0.3, size=len(bases)))
-    _close(sx.rom_eval(bases, deltas), x.rom_eval_object(bases, deltas), "float deltas")
+    _close(sx.rom_eval(bases, deltas), x.rom_eval(bases, deltas), "float deltas")
 
     # Sparse OTI deltas go through the foreign-object fallback.
     oti_deltas = [d + 0.1 * sparse.e(7, order=2) for d in deltas]
-    ref = x.rom_eval_object(bases, oti_deltas)
+    ref = x.rom_eval(bases, oti_deltas)
     res = sx.rom_eval(bases, oti_deltas)
     _close([res.real, res.get_im(7), res.get_im([7, 7])],
            [ref.real, ref.get_im(7), ref.get_im([7, 7])], "sparse OTI deltas fallback")

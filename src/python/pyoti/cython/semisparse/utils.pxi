@@ -1831,3 +1831,101 @@ cdef str _array_text(object value):
 
 # end function
 # --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _get_order_blocks(oarrss arr, int order):
+    """
+    Return a copy of all order-``order`` coefficient blocks as a float64 array of shape
+    ``(N_p, *arr.shape)``.
+    """
+
+    cdef bases_t nb = oarrss_nbases(&arr.arr)
+    cdef ord_t trc = oarrss_trc_order(&arr.arr)
+    cdef ord_t act = oarrss_act_order(&arr.arr)
+    cdef uint64_t np_dirs, start, size
+    cdef tuple shape = arr.shape
+    cdef object full, out_arr
+
+    if order < 0 or order > <int>trc:
+
+        raise ValueError("_get_order_blocks: order {} out of range [0, {}]".format(order, trc))
+
+    # end if
+
+    np_dirs = 1 if order == 0 else sshelp_ndir_order(nb, <ord_t>order)
+    size = oarrss_size(&arr.arr)
+
+    if order > <int>act or size == 0 or oarrss_data(&arr.arr) == NULL:
+
+        return np.zeros((np_dirs,) + shape, dtype=np.float64)
+
+    # end if
+
+    start = 0 if order == 0 else 1 + sshelp_order_offset(nb, <ord_t>order)
+    full = nd_to_numpy(oarrss_blocks(&arr.arr), 1)
+    out_arr = np.array(full[start:start + np_dirs], dtype=np.float64, copy=True)
+    del full
+    return out_arr
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _set_order_blocks(oarrss arr, int order, object values):
+    """
+    Write all order-``order`` coefficient blocks from a float64 array of shape
+    ``(N_p, *arr.shape)`` and advance ``act_order`` if needed.
+    """
+
+    cdef bases_t nb = oarrss_nbases(&arr.arr)
+    cdef ord_t trc = oarrss_trc_order(&arr.arr)
+    cdef uint64_t np_dirs, start, size
+    cdef tuple shape = arr.shape
+    cdef object vals
+    cdef object full
+
+    if order < 0 or order > <int>trc:
+
+        raise ValueError("_set_order_blocks: order {} out of range [0, {}]".format(order, trc))
+
+    # end if
+
+    if oarrss_is_view(&arr.arr):
+
+        raise ValueError("_set_order_blocks: cannot write into a view")
+
+    # end if
+
+    np_dirs = 1 if order == 0 else sshelp_ndir_order(nb, <ord_t>order)
+    vals = np.asarray(values, dtype=np.float64)
+
+    if vals.shape != (np_dirs,) + shape:
+
+        raise ValueError("_set_order_blocks: expected shape {}, got {}".format(
+            (np_dirs,) + shape, vals.shape))
+
+    # end if
+
+    size = oarrss_size(&arr.arr)
+
+    if size == 0 or oarrss_data(&arr.arr) == NULL:
+
+        return
+
+    # end if
+
+    start = 0 if order == 0 else 1 + sshelp_order_offset(nb, <ord_t>order)
+    full = nd_to_numpy(oarrss_blocks(&arr.arr), 1)
+    full[start:start + np_dirs] = vals
+    del full
+
+    if order > <int>oarrss_act_order(&arr.arr):
+
+        oarrss_set_act_order(&arr.arr, <ord_t>order)
+
+    # end if
+
+# end function
+# --------------------------------------------------------------------------------------------------------

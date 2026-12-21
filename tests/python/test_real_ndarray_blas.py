@@ -526,11 +526,8 @@ def test_dot_up_to_two_dimensions():
 
     # end for
 
-    with pytest.raises(ValueError):
-
-        ND.dot(np.ones((2, 2, 2)), np.ones((2, 2)))
-
-    # end with
+    res_nd = ND.dot(np.ones((2, 2, 2)), np.ones((2, 2)))
+    np.testing.assert_allclose(res_nd, np.dot(np.ones((2, 2, 2)), np.ones((2, 2))), rtol=1e-12)
 
     a = _fill(rng, (4, 4))
     b = _fill(rng, (4, 4))

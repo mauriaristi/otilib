@@ -1959,6 +1959,349 @@ cdef class _NdTest:
 
     # end def
 
+    def tensordot(self, a, b, axes = 2):
+        """nd_tensordot: tensor contraction over integer or (axes_a, axes_b) pair."""
+
+        cdef _NdHold ha = _NdHold(a, 0, False)
+        cdef _NdHold hb = _NdHold(b, 0, False)
+        cdef int32_t naxes = 0
+        cdef int32_t ax_a[OTI_ND_MAXDIM]
+        cdef int32_t ax_b[OTI_ND_MAXDIM]
+        cdef bint has_lists = False
+        cdef ndarr_t res
+        cdef int32_t i
+        cdef object pair, ia, ib
+        cdef list la, lb
+        cdef int status
+
+        if isinstance(axes, (int, np.integer)) and not isinstance(axes, bool):
+
+            naxes = <int32_t>axes
+            if naxes < 0 or naxes > OTI_ND_MAXDIM:
+                raise ValueError("tensordot: axes must be in [0, {}], got {}".format(
+                    OTI_ND_MAXDIM, naxes))
+            has_lists = False
+
+        else:
+
+            pair = tuple(axes)
+            if len(pair) != 2:
+                raise ValueError("tensordot: axes must be an int or a 2-tuple (axes_a, axes_b)")
+            ia, ib = pair
+            la = [int(ia)] if isinstance(ia, (int, np.integer)) and not isinstance(ia, bool) else [int(x) for x in ia]
+            lb = [int(ib)] if isinstance(ib, (int, np.integer)) and not isinstance(ib, bool) else [int(x) for x in ib]
+            if len(la) != len(lb) or len(la) > OTI_ND_MAXDIM:
+                raise ValueError("tensordot: axes_a and axes_b must have the same length <= {}".format(
+                    OTI_ND_MAXDIM))
+            naxes = <int32_t>len(la)
+            for i in range(naxes):
+                ax_a[i] = <int32_t>la[i]
+                ax_b[i] = <int32_t>lb[i]
+            has_lists = True
+
+        # end if
+
+        nd_init_empty(&res)
+
+        with nogil:
+
+            status = nd_tensordot(_nd_ctx, &ha.arr, &hb.arr, naxes,
+                                  ax_a if has_lists else NULL,
+                                  ax_b if has_lists else NULL, &res)
+
+        # end with
+
+        _nd_status("nd_tensordot", status)
+
+        return _nd_result(&res)
+
+    # end def
+
+    def kron(self, a, b):
+        """nd_kron: Kronecker product."""
+
+        cdef _NdHold ha = _NdHold(a, 0, False)
+        cdef _NdHold hb = _NdHold(b, 0, False)
+        cdef ndarr_t res
+        cdef int status
+
+        nd_init_empty(&res)
+
+        with nogil:
+
+            status = nd_kron(_nd_ctx, &ha.arr, &hb.arr, &res)
+
+        # end with
+
+        _nd_status("nd_kron", status)
+
+        return _nd_result(&res)
+
+    # end def
+
+    def einsum(self, subscripts, a, b = None):
+        """nd_einsum: 1- or 2-operand Einstein summation."""
+
+        cdef bytes sub_b = subscripts.encode("utf-8")
+        cdef const char* c_sub = sub_b
+        cdef _NdHold ha = _NdHold(a, 0, False)
+        cdef _NdHold hb
+        cdef const ndarr_t* pb = NULL
+        cdef ndarr_t res
+        cdef int status
+
+        if b is not None:
+
+            hb = _NdHold(b, 0, False)
+            pb = &hb.arr
+
+        # end if
+
+        nd_init_empty(&res)
+
+        with nogil:
+
+            status = nd_einsum(_nd_ctx, c_sub, &ha.arr, pb, &res)
+
+        # end with
+
+        _nd_status("nd_einsum", status)
+
+        return _nd_result(&res)
+
+    # end def
+
+    def qr(self, a, str mode = "reduced"):
+        """nd_qr: QR factorization ('reduced', 'complete', or 'r')."""
+
+        cdef _NdHold ha = _NdHold(a, 0, False)
+        cdef int32_t c_mode
+        cdef ndarr_t q, r
+        cdef int status
+
+        if mode == "reduced":
+            c_mode = ND_QR_REDUCED
+        elif mode == "complete":
+            c_mode = ND_QR_COMPLETE
+        elif mode == "r":
+            c_mode = ND_QR_R
+        else:
+            raise ValueError("qr: mode must be 'reduced', 'complete', or 'r', got {!r}".format(mode))
+
+        nd_init_empty(&q)
+        nd_init_empty(&r)
+
+        with nogil:
+
+            status = nd_qr(_nd_ctx, &ha.arr, c_mode, NULL if c_mode == ND_QR_R else &q, &r)
+
+        # end with
+
+        try:
+
+            _nd_status("nd_qr", status)
+
+            if c_mode == ND_QR_R:
+
+                return nd_to_numpy(&r, 1)
+
+            return nd_to_numpy(&q, 1), nd_to_numpy(&r, 1)
+
+        finally:
+
+            nd_release(&q)
+            nd_release(&r)
+
+        # end try
+
+    # end def
+
+    def lstsq(self, a, b, double rcond = -1.0):
+        """nd_lstsq: least-squares solve returning (x, residuals, rank, s)."""
+
+        cdef _NdHold ha = _NdHold(a, 0, False)
+        cdef _NdHold hb = _NdHold(b, 0, False)
+        cdef ndarr_t x, residuals, s
+        cdef int64_t rank = 0
+        cdef int status
+
+        nd_init_empty(&x)
+        nd_init_empty(&residuals)
+        nd_init_empty(&s)
+
+        with nogil:
+
+            status = nd_lstsq(_nd_ctx, &ha.arr, &hb.arr, rcond, &x, &residuals, &rank, &s)
+
+        # end with
+
+        try:
+
+            _nd_status("nd_lstsq", status)
+
+            return nd_to_numpy(&x, 1), nd_to_numpy(&residuals, 1), int(rank), nd_to_numpy(&s, 1)
+
+        finally:
+
+            nd_release(&x)
+            nd_release(&residuals)
+            nd_release(&s)
+
+        # end try
+
+    # end def
+
+    def eigh(self, a, bint lower = True, bint eigvals_only = False):
+        """nd_eigh: real symmetric eigendecomposition."""
+
+        cdef _NdHold ha = _NdHold(a, 0, False)
+        cdef ndarr_t w, v
+        cdef int status
+
+        nd_init_empty(&w)
+        nd_init_empty(&v)
+
+        with nogil:
+
+            status = nd_eigh(_nd_ctx, &ha.arr, 1 if lower else 0, 1 if eigvals_only else 0,
+                             &w, NULL if eigvals_only else &v)
+
+        # end with
+
+        try:
+
+            _nd_status("nd_eigh", status)
+
+            if eigvals_only:
+
+                return nd_to_numpy(&w, 1)
+
+            return nd_to_numpy(&w, 1), nd_to_numpy(&v, 1)
+
+        finally:
+
+            nd_release(&w)
+            nd_release(&v)
+
+        # end try
+
+    # end def
+
+    def geigh(self, a, b, bint lower = True, bint eigvals_only = False):
+        """nd_geigh: generalized symmetric-definite eigendecomposition."""
+
+        cdef _NdHold ha = _NdHold(a, 0, False)
+        cdef _NdHold hb = _NdHold(b, 0, False)
+        cdef ndarr_t w, v
+        cdef int status
+
+        nd_init_empty(&w)
+        nd_init_empty(&v)
+
+        with nogil:
+
+            status = nd_geigh(_nd_ctx, &ha.arr, &hb.arr, 1 if lower else 0,
+                              1 if eigvals_only else 0, &w, NULL if eigvals_only else &v)
+
+        # end with
+
+        try:
+
+            _nd_status("nd_geigh", status)
+
+            if eigvals_only:
+
+                return nd_to_numpy(&w, 1)
+
+            return nd_to_numpy(&w, 1), nd_to_numpy(&v, 1)
+
+        finally:
+
+            nd_release(&w)
+            nd_release(&v)
+
+        # end try
+
+    # end def
+
+    def svd(self, a, bint full_matrices = True, bint compute_uv = True):
+        """nd_svd: singular value decomposition."""
+
+        cdef _NdHold ha = _NdHold(a, 0, False)
+        cdef ndarr_t u, s, vt
+        cdef int status
+
+        nd_init_empty(&u)
+        nd_init_empty(&s)
+        nd_init_empty(&vt)
+
+        with nogil:
+
+            status = nd_svd(_nd_ctx, &ha.arr, 1 if full_matrices else 0,
+                            1 if compute_uv else 0,
+                            NULL if not compute_uv else &u, &s,
+                            NULL if not compute_uv else &vt)
+
+        # end with
+
+        try:
+
+            _nd_status("nd_svd", status)
+
+            if not compute_uv:
+
+                return nd_to_numpy(&s, 1)
+
+            return nd_to_numpy(&u, 1), nd_to_numpy(&s, 1), nd_to_numpy(&vt, 1)
+
+        finally:
+
+            nd_release(&u)
+            nd_release(&s)
+            nd_release(&vt)
+
+        # end try
+
+    # end def
+
+    def eig(self, a, bint compute_vr = True):
+        """nd_eig: general real eigenproblem returning (wr, wi, vr) or (wr, wi)."""
+
+        cdef _NdHold ha = _NdHold(a, 0, False)
+        cdef ndarr_t wr, wi, vr
+        cdef int status
+
+        nd_init_empty(&wr)
+        nd_init_empty(&wi)
+        nd_init_empty(&vr)
+
+        with nogil:
+
+            status = nd_eig(_nd_ctx, &ha.arr, 1 if compute_vr else 0, &wr, &wi,
+                            NULL if not compute_vr else &vr)
+
+        # end with
+
+        try:
+
+            _nd_status("nd_eig", status)
+
+            if not compute_vr:
+
+                return nd_to_numpy(&wr, 1), nd_to_numpy(&wi, 1)
+
+            return nd_to_numpy(&wr, 1), nd_to_numpy(&wi, 1), nd_to_numpy(&vr, 1)
+
+        finally:
+
+            nd_release(&wr)
+            nd_release(&wi)
+            nd_release(&vr)
+
+        # end try
+
+    # end def
+
 # end class
 # -----------------------------------------------------------------------------------------------------
 

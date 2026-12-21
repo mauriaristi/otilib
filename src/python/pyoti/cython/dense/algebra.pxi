@@ -637,3 +637,167 @@ cdef object _direction_holder(object val, object values):
 
 # end function
 # --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef int _parse_tensordot_axes(object axes, int32_t *out_naxes, int32_t *ax_a, int32_t *ax_b,
+                               bint *has_lists) except -1:
+    """
+    Parse NumPy-style ``tensordot`` ``axes`` argument into C arrays.
+    """
+
+    cdef object item_a, item_b
+    cdef list la, lb
+    cdef int32_t i, n
+
+    if isinstance(axes, (int, np.integer)) and not isinstance(axes, bool):
+
+        n = <int32_t>axes
+
+        if n < 0 or n > OTI_ND_MAXDIM:
+
+            raise ValueError("tensordot: axes must be in [0, {}], got {}".format(OTI_ND_MAXDIM, n))
+
+        # end if
+
+        out_naxes[0] = n
+        has_lists[0] = False
+        return 0
+
+    # end if
+
+    pair = tuple(axes)
+
+    if len(pair) != 2:
+
+        raise ValueError("tensordot: axes must be an int or a 2-tuple (axes_a, axes_b)")
+
+    # end if
+
+    item_a = pair[0]
+    item_b = pair[1]
+
+    if isinstance(item_a, (int, np.integer)) and not isinstance(item_a, bool):
+        la = [int(item_a)]
+    else:
+        la = [int(x) for x in item_a]
+
+    if isinstance(item_b, (int, np.integer)) and not isinstance(item_b, bool):
+        lb = [int(item_b)]
+    else:
+        lb = [int(x) for x in item_b]
+
+    if len(la) != len(lb) or len(la) > OTI_ND_MAXDIM:
+
+        raise ValueError("tensordot: axes_a and axes_b must have the same length <= {}".format(
+            OTI_ND_MAXDIM))
+
+    # end if
+
+    n = <int32_t>len(la)
+
+    for i in range(n):
+
+        ax_a[i] = <int32_t>la[i]
+        ax_b[i] = <int32_t>lb[i]
+
+    # end for
+
+    out_naxes[0] = n
+    has_lists[0] = True
+    return 0
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def tensordot(A, B, axes=2):
+    """
+    Tensor dot product along specified axes for dense OTI arrays.
+    """
+
+    cdef int32_t naxes = 0
+    cdef int32_t ax_a[OTI_ND_MAXDIM]
+    cdef int32_t ax_b[OTI_ND_MAXDIM]
+    cdef bint has_lists = False
+    cdef bint is_aos = isinstance(A, arro) and isinstance(B, arro)
+    cdef omat a_soa, b_soa, res
+    cdef int status
+
+    if isinstance(A, omat) and isinstance(B, omat):
+
+        a_soa = A
+        b_soa = B
+
+    elif is_aos:
+
+        a_soa = _to_soa(A)
+        b_soa = _to_soa(B)
+
+    else:
+
+        raise TypeError("tensordot expects two dense arrays of the same layout")
+
+    # end if
+
+    _parse_tensordot_axes(axes, &naxes, ax_a, ax_b, &has_lists)
+    res = omat.__new__(omat)
+    oarr_init_empty(&res.arr)
+
+    with nogil:
+
+        status = oarr_tensordot_to(&a_soa.arr, &b_soa.arr, naxes,
+                                   ax_a if has_lists else NULL,
+                                   ax_b if has_lists else NULL,
+                                   &res.arr, _dhl)
+
+    # end with
+
+    _soa_ok("tensordot", status, &res.arr)
+    return _to_aos(res) if is_aos else res
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def kron(A, B):
+    """
+    Kronecker product of two dense OTI arrays.
+    """
+
+    cdef bint is_aos = isinstance(A, arro) and isinstance(B, arro)
+    cdef omat a_soa, b_soa, res
+    cdef int status
+
+    if isinstance(A, omat) and isinstance(B, omat):
+
+        a_soa = A
+        b_soa = B
+
+    elif is_aos:
+
+        a_soa = _to_soa(A)
+        b_soa = _to_soa(B)
+
+    else:
+
+        raise TypeError("kron expects two dense arrays of the same layout")
+
+    # end if
+
+    res = omat.__new__(omat)
+    oarr_init_empty(&res.arr)
+
+    with nogil:
+
+        status = oarr_kron_to(&a_soa.arr, &b_soa.arr, &res.arr, _dhl)
+
+    # end with
+
+    _soa_ok("kron", status, &res.arr)
+    return _to_aos(res) if is_aos else res
+
+# end function
+# --------------------------------------------------------------------------------------------------------

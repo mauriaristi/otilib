@@ -605,3 +605,446 @@ def det(arr, out=None, singular="error"):
 
 # end function
 # --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef int32_t _parse_uplo(object UPLO) except -1:
+    """
+    Map ``'L'``/``'l'`` to 1 (lower) and ``'U'``/``'u'`` to 0 (upper).
+    """
+
+    if UPLO == 'L' or UPLO == 'l':
+
+        return 1
+
+    elif UPLO == 'U' or UPLO == 'u':
+
+        return 0
+
+    # end if
+
+    raise ValueError("UPLO must be 'L' or 'U', got {!r}".format(UPLO))
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef tuple _parse_geigh_subset(object subset_by_index, object modes, int64_t n):
+    """
+    Validate and build a contiguous int64 mode-index array for ``geigh``.
+
+    Returns ``(arr_or_None, n_subset)``.
+    """
+
+    cdef object lo, hi
+    cdef np.ndarray arr
+    cdef int64_t i
+
+    if subset_by_index is not None and modes is not None:
+
+        raise ValueError("geigh: specify at most one of subset_by_index or modes")
+
+    # end if
+
+    if subset_by_index is not None:
+
+        pair = tuple(subset_by_index)
+
+        if len(pair) != 2:
+
+            raise ValueError("geigh: subset_by_index must be a 2-tuple (lo, hi)")
+
+        # end if
+
+        lo = int(pair[0])
+        hi = int(pair[1])
+
+        if lo < 0 or hi < lo or hi >= n:
+
+            raise IndexError("geigh: subset_by_index ({}, {}) out of range for size {}".format(
+                lo, hi, n))
+
+        # end if
+
+        arr = np.arange(lo, hi + 1, dtype=np.int64)
+        return (arr, <int64_t>arr.shape[0])
+
+    # end if
+
+    if modes is not None:
+
+        arr = np.ascontiguousarray(modes, dtype=np.int64).reshape(-1)
+
+        if arr.shape[0] > 0:
+
+            if np.any(arr < 0) or np.any(arr >= n):
+
+                raise IndexError("geigh: mode index out of range for size {}".format(n))
+
+            # end if
+
+            if len(np.unique(arr)) != arr.shape[0]:
+
+                raise ValueError("geigh: mode indices must be distinct")
+
+            # end if
+
+        # end if
+
+        return (arr, <int64_t>arr.shape[0])
+
+    # end if
+
+    return (None, 0)
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def eigh(A, UPLO='L', eigvals_only=False, tol=-1.0):
+    """
+    Eigenvalues and eigenvectors of a real-symmetric dense OTI matrix (residual-based lifting).
+
+    Repeated or near-repeated real eigenvalues raise ``numpy.linalg.LinAlgError``.
+    """
+
+    cdef int32_t lower = _parse_uplo(UPLO)
+    cdef bint want_vals_only = bool(eigvals_only)
+    cdef bint is_aos = isinstance(A, arro)
+    cdef omat a_soa, w, v
+    cdef double c_tol = <double>tol
+    cdef int status
+
+    if isinstance(A, omat):
+
+        a_soa = A
+
+    elif is_aos:
+
+        a_soa = _to_soa(A)
+
+    else:
+
+        raise TypeError("eigh expects a dense omat or arro array")
+
+    # end if
+
+    w = omat.__new__(omat)
+    oarr_init_empty(&w.arr)
+    v = omat.__new__(omat)
+    oarr_init_empty(&v.arr)
+
+    with nogil:
+
+        status = oarr_eigh_to(&a_soa.arr, lower, 1 if want_vals_only else 0, c_tol,
+                              &w.arr, NULL if want_vals_only else &v.arr, _dhl)
+
+    # end with
+
+    if status != DN_OK:
+
+        oarr_free(&w.arr)
+        oarr_free(&v.arr)
+        _status("eigh", status)
+
+    # end if
+
+    if is_aos:
+
+        return _to_aos(w) if want_vals_only else (_to_aos(w), _to_aos(v))
+
+    # end if
+
+    return w if want_vals_only else (w, v)
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def geigh(K, M, UPLO='L', subset_by_index=None, modes=None, eigvals_only=False, tol=-1.0):
+    """
+    Generalized symmetric-definite eigenproblem ``K V = M V diag(w)`` using the residual-based
+    bordered tangent formulation (2025_IJNME.pdf Eqs. 10-12).
+    """
+
+    cdef int32_t lower = _parse_uplo(UPLO)
+    cdef bint want_vals_only = bool(eigvals_only)
+    cdef bint is_aos = isinstance(K, arro) and isinstance(M, arro)
+    cdef omat k_soa, m_soa, w, v
+    cdef tuple sub_info
+    cdef np.ndarray sub_arr
+    cdef const int64_t *p_sub = NULL
+    cdef int64_t n_sub = 0
+    cdef double c_tol = <double>tol
+    cdef int status
+
+    if isinstance(K, omat) and isinstance(M, omat):
+
+        k_soa = K
+        m_soa = M
+
+    elif is_aos:
+
+        k_soa = _to_soa(K)
+        m_soa = _to_soa(M)
+
+    else:
+
+        raise TypeError("geigh expects two dense arrays of the same layout")
+
+    # end if
+
+    sub_info = _parse_geigh_subset(subset_by_index, modes,
+                                   oarr_nrows(&k_soa.arr) if oarr_ndim(&k_soa.arr) == 2 else 0)
+
+    if sub_info[0] is not None:
+
+        sub_arr = sub_info[0]
+        n_sub = sub_info[1]
+        if n_sub > 0:
+            p_sub = <const int64_t *>np.PyArray_DATA(sub_arr)
+
+    # end if
+
+    w = omat.__new__(omat)
+    oarr_init_empty(&w.arr)
+    v = omat.__new__(omat)
+    oarr_init_empty(&v.arr)
+
+    with nogil:
+
+        status = oarr_geigh_to(&k_soa.arr, &m_soa.arr, lower, p_sub, n_sub,
+                               1 if want_vals_only else 0, c_tol,
+                               &w.arr, NULL if want_vals_only else &v.arr, _dhl)
+
+    # end with
+
+    if status != DN_OK:
+
+        oarr_free(&w.arr)
+        oarr_free(&v.arr)
+        _status("geigh", status)
+
+    # end if
+
+    if is_aos:
+
+        return _to_aos(w) if want_vals_only else (_to_aos(w), _to_aos(v))
+
+    # end if
+
+    return w if want_vals_only else (w, v)
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def qr(A, tol=-1.0):
+    """
+    Reduced QR factorization of a full-rank dense OTI matrix (residual-based lifting).
+    """
+
+    cdef bint is_aos = isinstance(A, arro)
+    cdef omat a_soa, Q, R
+    cdef double c_tol = <double>tol
+    cdef int status
+
+    if isinstance(A, omat):
+
+        a_soa = A
+
+    elif is_aos:
+
+        a_soa = _to_soa(A)
+
+    else:
+
+        raise TypeError("qr expects a dense omat or arro array")
+
+    # end if
+
+    Q = omat.__new__(omat)
+    oarr_init_empty(&Q.arr)
+    R = omat.__new__(omat)
+    oarr_init_empty(&R.arr)
+
+    with nogil:
+
+        status = oarr_qr_to(&a_soa.arr, c_tol, &Q.arr, &R.arr, _dhl)
+
+    # end with
+
+    if status != DN_OK:
+
+        oarr_free(&Q.arr)
+        oarr_free(&R.arr)
+        _status("qr", status)
+
+    # end if
+
+    if is_aos:
+
+        return (_to_aos(Q), _to_aos(R))
+
+    # end if
+
+    return (Q, R)
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def lstsq(A, b, tol=-1.0):
+    """
+    Full-rank least-squares / minimum-norm solve for dense OTI matrices (residual-based lifting).
+    """
+
+    cdef bint is_aos = isinstance(A, arro) and isinstance(b, arro)
+    cdef omat a_soa, b_soa, x
+    cdef double c_tol = <double>tol
+    cdef int status
+
+    if isinstance(A, omat) and isinstance(b, omat):
+
+        a_soa = A
+        b_soa = b
+
+    elif is_aos:
+
+        a_soa = _to_soa(A)
+        b_soa = _to_soa(b)
+
+    else:
+
+        raise TypeError("lstsq expects two dense arrays of the same layout")
+
+    # end if
+
+    x = omat.__new__(omat)
+    oarr_init_empty(&x.arr)
+
+    with nogil:
+
+        status = oarr_lstsq_to(&a_soa.arr, &b_soa.arr, c_tol, &x.arr, _dhl)
+
+    # end with
+
+    if status != DN_OK:
+
+        oarr_free(&x.arr)
+        _status("lstsq", status)
+
+    # end if
+
+    return _to_aos(x) if is_aos else x
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def svd(A, compute_uv=True, tol=-1.0):
+    """
+    Reduced singular value decomposition of a dense OTI matrix with distinct nonzero singular
+    values (residual-based lifting).
+    """
+
+    cdef bint want_uv = bool(compute_uv)
+    cdef bint is_aos = isinstance(A, arro)
+    cdef omat a_soa, U, s, Vt
+    cdef double c_tol = <double>tol
+    cdef int status
+
+    if isinstance(A, omat):
+
+        a_soa = A
+
+    elif is_aos:
+
+        a_soa = _to_soa(A)
+
+    else:
+
+        raise TypeError("svd expects a dense omat or arro array")
+
+    # end if
+
+    U = omat.__new__(omat)
+    oarr_init_empty(&U.arr)
+    s = omat.__new__(omat)
+    oarr_init_empty(&s.arr)
+    Vt = omat.__new__(omat)
+    oarr_init_empty(&Vt.arr)
+
+    with nogil:
+
+        status = oarr_svd_to(&a_soa.arr, 1 if want_uv else 0, c_tol,
+                             &U.arr if want_uv else NULL, &s.arr,
+                             &Vt.arr if want_uv else NULL, _dhl)
+
+    # end with
+
+    if status != DN_OK:
+
+        oarr_free(&U.arr)
+        oarr_free(&s.arr)
+        oarr_free(&Vt.arr)
+        _status("svd", status)
+
+    # end if
+
+    if is_aos:
+
+        return (_to_aos(U), _to_aos(s), _to_aos(Vt)) if want_uv else _to_aos(s)
+
+    # end if
+
+    return (U, s, Vt) if want_uv else s
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def eigsh(K, M=None, k=6, sigma=None, which='LM', solver='SuperLU', solver_args=None,
+          tol=-1.0, eigvals_only=False):
+    """
+    Sparse CSR generalized symmetric eigensolver using the bordered tangent formulation
+    (2025_IJNME.pdf Eq. 12). Delegates to ``pyoti.residual.eigsh``.
+    """
+
+    from pyoti.residual import eigsh as _res_eigsh
+    return _res_eigsh(K, M=M, k=k, sigma=sigma, which=which, solver=solver,
+                      solver_args=solver_args, tol=tol, eigvals_only=eigvals_only)
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def residual_solve(residual_fn, u0, tangent, order=None, nbases=None, bases=None, algebra=None,
+                   solver='SuperLU', solver_args=None):
+    """
+    Generic order-by-order HYPAD residual-based solver (2025_IJNME.pdf Steps III-A-F).
+    Delegates to ``pyoti.residual.residual_solve``.
+    """
+
+    import pyoti.dense as _dense_mod
+    from pyoti.residual import residual_solve as _res_solve
+
+    if algebra is None and bases is None:
+
+        algebra = _dense_mod
+
+    # end if
+
+    return _res_solve(residual_fn, u0, tangent, order=order, nbases=nbases, bases=bases,
+                      algebra=algebra, solver=solver, solver_args=solver_args)
+
+# end function
+# --------------------------------------------------------------------------------------------------------

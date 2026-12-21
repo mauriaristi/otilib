@@ -1427,3 +1427,183 @@ cdef str _array_text(object value):
 
 # end function
 # --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _get_order_blocks(omat arr, int order):
+    """
+    Return a copy of all order-``order`` coefficient blocks as a float64 array of shape
+    ``(N_p, *arr.shape)``.
+
+    Parameters
+    ----------
+    arr : omat
+        Source array (SoA).
+    order : int
+        Derivative order, ``0 <= order <= arr.order``.
+
+    Returns
+    -------
+    numpy.ndarray
+        Fresh copy of shape ``(N_p, *arr.shape)`` (float64).
+    """
+
+    cdef bases_t nact = oarr_nact(&arr.arr)
+    cdef ord_t trc = oarr_trc_order(&arr.arr)
+    cdef ord_t act = oarr_act_order(&arr.arr)
+    cdef uint64_t np_dirs, start, size
+    cdef tuple shape = arr.shape
+    cdef omat work
+    cdef oarr_t copied
+    cdef np.ndarray blocks, out_arr
+    cdef uint64_t d
+    cdef int status
+
+    if order < 0 or order > <int>trc:
+
+        raise ValueError("_get_order_blocks: order {} out of range [0, {}]".format(order, trc))
+
+    # end if
+
+    np_dirs = 1 if order == 0 else sshelp_ndir_order(nact, <ord_t>order)
+    size = oarr_size(&arr.arr)
+
+    if order > <int>act or size == 0 or oarr_data(&arr.arr) == NULL:
+
+        return np.zeros((np_dirs,) + shape, dtype=np.float64)
+
+    # end if
+
+    if oarr_is_view(&arr.arr):
+
+        oarr_init_empty(&copied)
+
+        with nogil:
+
+            status = oarr_copy_to(&arr.arr, &copied)
+
+        # end with
+
+        _soa_ok("_get_order_blocks", status, &copied)
+        work = omat.wrap(copied)
+
+    else:
+
+        work = arr
+
+    # end if
+
+    start = 0 if order == 0 else 1 + sshelp_order_offset(nact, <ord_t>order)
+    blocks = _soa_blocks(work)
+    out_arr = np.empty((np_dirs,) + shape, dtype=np.float64)
+
+    if len(shape) == 0:
+
+        out_arr[...] = blocks[start:start + np_dirs, 0]
+
+    elif len(shape) == 1:
+
+        out_arr[...] = blocks[start:start + np_dirs, :]
+
+    else:
+
+        for d in range(np_dirs):
+
+            out_arr[d] = blocks[start + d].reshape(shape, order="F")
+
+        # end for
+
+    # end if
+
+    del blocks
+    return out_arr
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _set_order_blocks(omat arr, int order, object values):
+    """
+    Write all order-``order`` coefficient blocks from a float64 array of shape
+    ``(N_p, *arr.shape)`` and advance ``act_order`` if needed.
+
+    Parameters
+    ----------
+    arr : omat
+        Target owning SoA array (must not be a view).
+    order : int
+        Derivative order, ``0 <= order <= arr.order``.
+    values : array_like
+        Real coefficient blocks of shape ``(N_p, *arr.shape)``.
+    """
+
+    cdef bases_t nact = oarr_nact(&arr.arr)
+    cdef ord_t trc = oarr_trc_order(&arr.arr)
+    cdef uint64_t np_dirs, start, size
+    cdef tuple shape = arr.shape
+    cdef object vals
+    cdef np.ndarray blocks
+    cdef uint64_t d
+
+    if order < 0 or order > <int>trc:
+
+        raise ValueError("_set_order_blocks: order {} out of range [0, {}]".format(order, trc))
+
+    # end if
+
+    if oarr_is_view(&arr.arr):
+
+        raise ValueError("_set_order_blocks: cannot write into a view")
+
+    # end if
+
+    np_dirs = 1 if order == 0 else sshelp_ndir_order(nact, <ord_t>order)
+    vals = np.asarray(values, dtype=np.float64)
+
+    if vals.shape != (np_dirs,) + shape:
+
+        raise ValueError("_set_order_blocks: expected shape {}, got {}".format(
+            (np_dirs,) + shape, vals.shape))
+
+    # end if
+
+    size = oarr_size(&arr.arr)
+
+    if size == 0 or oarr_data(&arr.arr) == NULL:
+
+        return
+
+    # end if
+
+    start = 0 if order == 0 else 1 + sshelp_order_offset(nact, <ord_t>order)
+    blocks = _soa_blocks(arr)
+
+    if len(shape) == 0:
+
+        blocks[start:start + np_dirs, 0] = vals
+
+    elif len(shape) == 1:
+
+        blocks[start:start + np_dirs, :] = vals
+
+    else:
+
+        for d in range(np_dirs):
+
+            blocks[start + d, :] = np.ravel(vals[d], order="F")
+
+        # end for
+
+    # end if
+
+    del blocks
+
+    if order > <int>oarr_act_order(&arr.arr):
+
+        oarr_set_act_order(&arr.arr, <ord_t>order)
+
+    # end if
+
+# end function
+# --------------------------------------------------------------------------------------------------------

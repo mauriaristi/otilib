@@ -1006,3 +1006,93 @@ def solve_sparse_tests(object K_in, dmat b_in, np.ndarray out = None):
   return out
 
 #-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cdef object _tier2_wrap_out(object arr, bint want_dmat):
+  if not want_dmat:
+    return arr
+  if arr.ndim == 0:
+    return float(arr)
+  if arr.ndim <= 2:
+    return array(arr)
+  return arr
+
+
+def eigh(A, UPLO='L', eigvals_only=False):
+  """Real symmetric eigendecomposition via ``nd_eigh``."""
+  cdef bint want_dmat = isinstance(A, dmat)
+  cdef bint lower = (UPLO == 'L' or UPLO == 'l')
+  if not lower and UPLO != 'U' and UPLO != 'u':
+    raise ValueError("UPLO must be 'L' or 'U', got {!r}".format(UPLO))
+  a_in = A.to_numpy() if want_dmat else np.asarray(A, dtype=np.float64)
+  res = _ndtest.eigh(a_in, lower=lower, eigvals_only=bool(eigvals_only))
+  if eigvals_only:
+    return _tier2_wrap_out(res, want_dmat)
+  return (_tier2_wrap_out(res[0], want_dmat), _tier2_wrap_out(res[1], want_dmat))
+
+
+def geigh(K, M, UPLO='L', eigvals_only=False):
+  """Real generalized symmetric-definite eigendecomposition via ``nd_geigh``."""
+  cdef bint want_dmat = isinstance(K, dmat) or isinstance(M, dmat)
+  cdef bint lower = (UPLO == 'L' or UPLO == 'l')
+  if not lower and UPLO != 'U' and UPLO != 'u':
+    raise ValueError("UPLO must be 'L' or 'U', got {!r}".format(UPLO))
+  k_in = K.to_numpy() if isinstance(K, dmat) else np.asarray(K, dtype=np.float64)
+  m_in = M.to_numpy() if isinstance(M, dmat) else np.asarray(M, dtype=np.float64)
+  res = _ndtest.geigh(k_in, m_in, lower=lower, eigvals_only=bool(eigvals_only))
+  if eigvals_only:
+    return _tier2_wrap_out(res, want_dmat)
+  return (_tier2_wrap_out(res[0], want_dmat), _tier2_wrap_out(res[1], want_dmat))
+
+
+def qr(A, mode='reduced'):
+  """Real QR factorization via ``nd_qr``."""
+  cdef bint want_dmat = isinstance(A, dmat)
+  a_in = A.to_numpy() if want_dmat else np.asarray(A, dtype=np.float64)
+  res = _ndtest.qr(a_in, mode=mode)
+  if mode == 'r':
+    return _tier2_wrap_out(res, want_dmat)
+  return (_tier2_wrap_out(res[0], want_dmat), _tier2_wrap_out(res[1], want_dmat))
+
+
+def lstsq(A, b, rcond=-1.0):
+  """Real least-squares solve via ``nd_lstsq`` (returns ``(x, residuals, rank, s)``)."""
+  cdef bint want_dmat = isinstance(A, dmat) or isinstance(b, dmat)
+  a_in = A.to_numpy() if isinstance(A, dmat) else np.asarray(A, dtype=np.float64)
+  b_in = b.to_numpy() if isinstance(b, dmat) else np.asarray(b, dtype=np.float64)
+  x, residuals, rank, s = _ndtest.lstsq(a_in, b_in, rcond=float(rcond))
+  return (_tier2_wrap_out(x, want_dmat),
+          _tier2_wrap_out(residuals, want_dmat),
+          rank,
+          _tier2_wrap_out(s, want_dmat))
+
+
+def svd(A, full_matrices=True, compute_uv=True):
+  """Real SVD via ``nd_svd``."""
+  cdef bint want_dmat = isinstance(A, dmat)
+  a_in = A.to_numpy() if want_dmat else np.asarray(A, dtype=np.float64)
+  res = _ndtest.svd(a_in, full_matrices=bool(full_matrices), compute_uv=bool(compute_uv))
+  if not compute_uv:
+    return _tier2_wrap_out(res, want_dmat)
+  return (_tier2_wrap_out(res[0], want_dmat),
+          _tier2_wrap_out(res[1], want_dmat),
+          _tier2_wrap_out(res[2], want_dmat))
+
+
+def tensordot(A, B, axes=2):
+  """Real tensor contraction via ``nd_tensordot``."""
+  cdef bint want_dmat = isinstance(A, dmat) or isinstance(B, dmat)
+  a_in = A.to_numpy() if isinstance(A, dmat) else np.asarray(A, dtype=np.float64)
+  b_in = B.to_numpy() if isinstance(B, dmat) else np.asarray(B, dtype=np.float64)
+  res = _ndtest.tensordot(a_in, b_in, axes=axes)
+  return _tier2_wrap_out(res, want_dmat)
+
+
+def kron(A, B):
+  """Real Kronecker product via ``nd_kron``."""
+  cdef bint want_dmat = isinstance(A, dmat) or isinstance(B, dmat)
+  a_in = A.to_numpy() if isinstance(A, dmat) else np.asarray(A, dtype=np.float64)
+  b_in = B.to_numpy() if isinstance(B, dmat) else np.asarray(B, dtype=np.float64)
+  res = _ndtest.kron(a_in, b_in)
+  return _tier2_wrap_out(res, want_dmat)

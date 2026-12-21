@@ -73,6 +73,7 @@ endif()
 set(_pyoti_copy_files
   __init__.py
   whereotilib.py
+  residual.py
   auxFunctions.py
   fmod_writer.py
   cmod_writer.py

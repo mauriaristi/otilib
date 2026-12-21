@@ -886,7 +886,9 @@ static int oarrss_axpby_driver(coeff_t sa, const ssotinum_t* num, const oarrss_t
         return OTI_ERR_READONLY;
     }
 
-    if (b == NULL || (!a_bcast && a == NULL)){
+    if (b == NULL || (!a_bcast && a == NULL)
+        || (!a_bcast && oarrss_check_kind(a) != OTI_OK)
+        || oarrss_check_kind(b) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -1315,7 +1317,9 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
         return OTI_ERR_READONLY;
     }
 
-    if (b == NULL || (!a_bcast && a == NULL)){
+    if (b == NULL || (!a_bcast && a == NULL)
+        || (!a_bcast && oarrss_check_kind(a) != OTI_OK)
+        || oarrss_check_kind(b) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -2104,7 +2108,8 @@ int oarrss_feval_to(const coeff_t* derivs, const oarrss_t* arr1, oarrss_t* res, 
         return OTI_ERR_READONLY;
     }
 
-    if (arr1 == NULL || (derivs == NULL && oarrss_size(arr1) > 0)){
+    if (arr1 == NULL || (derivs == NULL && oarrss_size(arr1) > 0)
+        || oarrss_check_kind(arr1) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -2417,6 +2422,10 @@ static int oarrss_fn_to(const oarrss_t* arr1, void (*fn)(coeff_t, ord_t, coeff_t
         return OTI_ERR_READONLY;
     }
 
+    if (arr1 == NULL || oarrss_check_kind(arr1) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
+        return OTI_ERR_ARGUMENT;
+    }
+
     if (oarrss_compact_layout(arr1) == OARRSS_LAYOUT_NONE){
 
         oarrss_t src;
@@ -2497,6 +2506,10 @@ int oarrss_pow_to(const oarrss_t* arr1, coeff_t e, oarrss_t* res, dhelpl_t dhl){
 
     if (!oarrss_res_writeable_a(res)){
         return OTI_ERR_READONLY;
+    }
+
+    if (arr1 == NULL || oarrss_check_kind(arr1) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
+        return OTI_ERR_ARGUMENT;
     }
 
     if (oarrss_compact_layout(arr1) == OARRSS_LAYOUT_NONE){
@@ -3117,6 +3130,12 @@ static int oarrss_matmul_nd(const oarrss_t* a, const oarrss_t* b, oarrss_t* res,
     ord_t trc = (oarrss_trc_order(a) > oarrss_trc_order(b)) ? oarrss_trc_order(a)
                                                             : oarrss_trc_order(b);
     int status;
+
+    if (a == NULL || b == NULL || res == NULL
+        || oarrss_check_kind(a) != OTI_OK || oarrss_check_kind(b) != OTI_OK
+        || oarrss_check_kind(res) != OTI_OK){
+        return OTI_ERR_ARGUMENT;
+    }
 
     if (na < 1 || nb < 1){
         return OTI_LINALG_ERR_SIZE;

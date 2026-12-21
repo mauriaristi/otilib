@@ -13,6 +13,7 @@
 #include "oti/real.h"
 #include "oti/sparse.h"
 #include "oti/dense.h"
+#include "oti/dense/soa/kernels.h"
 #include "oti/semisparse.h"
 
 #ifdef __cplusplus
@@ -28,6 +29,25 @@ extern "C" {
 #include "diagonal/scalar/algebra.h"
 #include "diagonal/scalar/functions.h"
 #include "diagonal/scalar/utils.h"
+
+// -------------------------------------------------------------------------------------------------------
+// -----------------------------------     SOA DECLARATIONS     ------------------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+#include "diagonal/soa/structures.h"
+#include "diagonal/soa/base.h"
+#include "diagonal/soa/algebra.h"
+#include "diagonal/soa/linalg.h"
+#include "diagonal/soa/utils.h"
+
+// -------------------------------------------------------------------------------------------------------
+// ---------------------------     AOS / IO / GAUSS / CSR DECLARATIONS     -------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+#include "diagonal/array/array.h"
+#include "diagonal/io/io.h"
+#include "diagonal/gauss/gauss.h"
+#include "diagonal/csr/csr.h"
 
 #ifdef __cplusplus
 }

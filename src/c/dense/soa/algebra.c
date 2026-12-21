@@ -358,6 +358,10 @@ static inline int dnoa_fast_res_ok(const oarr_t* res, const oarr_t* like, int32_
 
     dnob_shape_t S;
 
+    if (dnob_check_kind(like) != DN_OK || dnob_check_kind(res) != DN_OK){
+        return 0;
+    }
+
     if (L == DNOB_LAYOUT_NONE || !dnob_res_direct(res)){
         return 0;
     }
@@ -433,8 +437,13 @@ static int dnoa_strided_dest(oarr_t* res, int32_t nin, const oarr_t* const* ins,
     *p_rtrc    = trc;
     oarr_init_empty(tmp);
 
-    if (res == NULL){
+    if (res == NULL || dnob_check_kind(res) != DN_OK){
         return DN_ERR_ARGUMENT;
+    }
+    for (i = 0; i < nin; i++){
+        if (dnob_check_kind(ins[i]) != DN_OK){
+            return DN_ERR_ARGUMENT;
+        }
     }
 
     if (!(res->blocks.flags & ND_WRITEABLE)){

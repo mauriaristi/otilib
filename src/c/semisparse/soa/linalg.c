@@ -41,7 +41,7 @@ int oarrss_lu_factor(const oarrss_t* A, oarrss_lu_t* lu){
     int info = 0, st;
     uint64_t n;
 
-    if (A == NULL || lu == NULL){
+    if (A == NULL || lu == NULL || oarrss_check_kind(A) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 

@@ -214,6 +214,10 @@ static ndir_t dnol_max_ndir(bases_t k, ord_t trc){
 // *******************************************************************************************************
 int oarr_lu_factor(const oarr_t* A, oarr_lu_t* lu){
 
+    if (dnob_check_kind(A) != DN_OK){
+        return DN_ERR_ARGUMENT;
+    }
+
     DNOB_IN1(A, NULL, oarr_lu_factor(c_.in[0], lu));
 
     int info = 0, status;

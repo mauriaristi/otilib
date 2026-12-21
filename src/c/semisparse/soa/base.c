@@ -781,6 +781,17 @@ static inline void oarrss_keep_shape(const oarrss_t* res, oarrss_shape_t* S){
 
 
 // *******************************************************************************************************
+// Rejects diagonal metas so full semi-sparse kernels never misread order-major diagonal blocks.
+static inline int oarrss_check_kind(const oarrss_t* a){
+
+    return (a != NULL && a->meta != NULL && oti_meta_is_diagonal(a->meta->kind))
+           ? OTI_ERR_ARGUMENT : OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // Tells whether `m` already holds the exact sorted basis list bases[0..k-1] and truncation order trc.
 static inline int oarrss_meta_exact(const oti_meta_t* m, const bases_t* bases, bases_t k, ord_t trc){
 
@@ -1137,8 +1148,14 @@ static int oarrss_result_shape_s(oarrss_t* res, const bases_t* bases, bases_t k,
 static int oarrss_pack(const oarrss_t* a, const oarrss_shape_t* S, oarrss_t* res){
 
     ndarr_t src;
-    int status = oarrss_result_shape_s(res, oarrss_bases(a), oarrss_nbases(a), S,
-                                       oarrss_trc_order(a), NULL);
+    int status;
+
+    if (oarrss_check_kind(a) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    status = oarrss_result_shape_s(res, oarrss_bases(a), oarrss_nbases(a), S,
+                                   oarrss_trc_order(a), NULL);
 
     if (status != OTI_OK){
         oarrss_free(res);
@@ -1345,7 +1362,7 @@ int oarrss_reserve(oarrss_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols, o
 
     oarrss_shape_t S;
 
-    if (arr == NULL){
+    if (arr == NULL || oarrss_check_kind(arr) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -1447,7 +1464,8 @@ int oarrss_copy_to(const oarrss_t* arr, oarrss_t* res){
     size_t nreals = 0;
     int st;
 
-    if (arr == NULL || res == NULL){
+    if (arr == NULL || res == NULL
+        || oarrss_check_kind(arr) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -2070,7 +2088,8 @@ int oarrss_truncate_im_to(imdir_t idx, ord_t order, const oarrss_t* arr, oarrss_
     coeff_t* d;
     int all_active = 1, st;
 
-    if (arr == NULL || res == NULL){
+    if (arr == NULL || res == NULL
+        || oarrss_check_kind(arr) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -2176,7 +2195,8 @@ int oarrss_truncate_order_to(ord_t order, const oarrss_t* arr, oarrss_t* res){
     oarrss_shape_t Sr;
     int st;
 
-    if (arr == NULL || res == NULL){
+    if (arr == NULL || res == NULL
+        || oarrss_check_kind(arr) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -2266,7 +2286,8 @@ int oarrss_get_order_im_to(ord_t order, const oarrss_t* arr, oarrss_t* res){
     coeff_t* d;
     int st;
 
-    if (arr == NULL || res == NULL){
+    if (arr == NULL || res == NULL
+        || oarrss_check_kind(arr) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -2404,7 +2425,8 @@ int oarrss_compact_to(const oarrss_t* arr, oarrss_t* res){
     coeff_t* scratch = NULL;
     int st = OTI_OK;
 
-    if (arr == NULL || res == NULL){
+    if (arr == NULL || res == NULL
+        || oarrss_check_kind(arr) != OTI_OK || oarrss_check_kind(res) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -2987,7 +3009,7 @@ int oarrss_grow_layout(oarrss_t* arr, const bases_t* bases, bases_t k, ord_t trc
     coeff_t* scratch = NULL;
     int st;
 
-    if (arr == NULL){
+    if (arr == NULL || oarrss_check_kind(arr) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -3208,7 +3230,8 @@ int oarrss_assign_to(const oarrss_t* src, oarrss_t* dst){
     sshelp_rank_tab_t tab = {NULL, 0, 0};
     int status;
 
-    if (src == NULL || dst == NULL || dst->meta == NULL){
+    if (src == NULL || dst == NULL || dst->meta == NULL
+        || oarrss_check_kind(src) != OTI_OK || oarrss_check_kind(dst) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
 

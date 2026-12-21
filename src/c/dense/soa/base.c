@@ -1331,6 +1331,17 @@ static void dnob_call_free(dnob_call_t* c){
 
 
 // *******************************************************************************************************
+// Rejects diagonal metas so full dense kernels never misread order-major diagonal blocks.
+static inline int dnob_check_kind(const oarr_t* a){
+
+    return (a != NULL && a->meta != NULL && oti_meta_is_diagonal(a->meta->kind))
+           ? OTI_ERR_ARGUMENT : OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // Prepares the operands of an entry point: packs every input that is not canonical (with bcast, every
 // input whose shape is not the broadcast shape) and redirects a `res` that is not direct to a call-local
 // result. On a failure nothing is held.
@@ -1349,6 +1360,15 @@ static int dnob_call_begin(dnob_call_t* c, int32_t n, const oarr_t* const* x, oa
         c->in[i] = (i < n) ? x[i] : NULL;
         oarr_init_empty(&c->tmp[i]);
 
+    }
+
+    for (i = 0; i < n; i++){
+        if (dnob_check_kind(x[i]) != DN_OK){
+            return DN_ERR_ARGUMENT;
+        }
+    }
+    if (dnob_check_kind(res) != DN_OK){
+        return DN_ERR_ARGUMENT;
     }
 
     if (bcast && dnob_bcast_shape(n, x, &S) != DN_OK){
@@ -1688,6 +1708,9 @@ int oarr_eye_to(uint64_t n, ord_t trc_order, oarr_t* res){
 // *******************************************************************************************************
 int oarr_reserve(oarr_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols, ord_t trc_order){
     DN_ASSERT_NN(arr);
+    if (dnob_check_kind(arr) != DN_OK){
+        return DN_ERR_ARGUMENT;
+    }
 
     uint64_t size;
     bases_t nact = oarr_nact(arr);
@@ -1797,6 +1820,10 @@ int oarr_copy_to(const oarr_t* arr, oarr_t* res){
     size_t n;
     dnob_shape_t S;
     int status;
+
+    if (dnob_check_kind(arr) != DN_OK || dnob_check_kind(res) != DN_OK){
+        return DN_ERR_ARGUMENT;
+    }
 
     if (arr == res){
         return DN_OK;
@@ -2959,7 +2986,7 @@ int oarr_grow_layout(oarr_t* arr, bases_t nact, ord_t trc_order){
     dnob_shape_t S;
     int status;
 
-    if (arr == NULL){
+    if (arr == NULL || dnob_check_kind(arr) != DN_OK){
         return DN_ERR_ARGUMENT;
     }
 
@@ -3067,7 +3094,8 @@ int oarr_assign_to(const oarr_t* src, oarr_t* dst){
     ndarr_t sd, dd;
     int status;
 
-    if (src == NULL || dst == NULL || dst->meta == NULL){
+    if (src == NULL || dst == NULL || dst->meta == NULL
+        || dnob_check_kind(src) != DN_OK || dnob_check_kind(dst) != DN_OK){
         return DN_ERR_ARGUMENT;
     }
 

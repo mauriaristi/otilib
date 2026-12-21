@@ -168,17 +168,17 @@ def wrap(line, indent=4, width=106):
 
 
 def main():
-    root = Path(sys.argv[1]) / "oti" / "diagonal"
+    root = Path(sys.argv[1]) / "oti" / "diagonal" / "semisparse"
     outdir = Path(sys.argv[2])
     outdir.mkdir(parents=True, exist_ok=True)
 
     for fname, headers in GROUPS.items():
         lines = [
             "# Diagonal C declarations: {}.".format(TITLES[fname]),
-            "# GENERATED from include/oti/diagonal/**/*.h (PLAN-diagonal.md) by",
+            "# GENERATED from include/oti/diagonal/semisparse/**/*.h (PLAN-diagonal.md) by",
             "# tools/gen_diagonal_pxi.py; re-run it when a diagonal header changes.",
             "# Do not edit by hand.",
-            'cdef extern from "oti/diagonal.h" nogil:',
+            'cdef extern from "oti/diagonal/semisparse.h" nogil:',
             "",
         ]
 

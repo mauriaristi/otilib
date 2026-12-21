@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-import pyoti.diagonal as dg
+import pyoti.diagonal.semisparse as dg
 
 
 def test_scalar_save_read_roundtrip(tmp_path):

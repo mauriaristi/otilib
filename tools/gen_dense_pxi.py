@@ -496,17 +496,17 @@ def main():
     Write every generated file from the headers under ``<include root>/oti/dense`` and the ndarray ones.
     """
 
-    root = Path(sys.argv[1]) / "oti" / "dense"
+    root = Path(sys.argv[1]) / "oti" / "full" / "dense"
     outdir = Path(sys.argv[2])
     outdir.mkdir(parents=True, exist_ok=True)
 
     for fname, headers in GROUPS.items():
 
         lines = ["# Dense C declarations: {}.".format(TITLES[fname]),
-                 "# GENERATED from include/oti/dense/**/*.h (PLAN-dense-update.md) by",
+                 "# GENERATED from include/oti/full/dense/**/*.h (PLAN-dense-update.md) by",
                  "# tools/gen_dense_pxi.py; re-run it when a dense header changes.",
                  "# Do not edit by hand.",
-                 'cdef extern from "oti/dense.h" nogil:', ""]
+                 'cdef extern from "oti/full/dense.h" nogil:', ""]
 
         for header in headers:
 

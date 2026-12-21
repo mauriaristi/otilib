@@ -1,8 +1,8 @@
 # Dense C declarations: structures, status codes, scalar, SoA, linear algebra and AoS.
-# GENERATED from include/oti/dense/**/*.h (PLAN-dense-update.md) by
+# GENERATED from include/oti/full/dense/**/*.h (PLAN-dense-update.md) by
 # tools/gen_dense_pxi.py; re-run it when a dense header changes.
 # Do not edit by hand.
-cdef extern from "oti/dense.h" nogil:
+cdef extern from "oti/full/dense.h" nogil:
 
     # scalar/structures.h
     cdef enum:

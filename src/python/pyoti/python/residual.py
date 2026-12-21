@@ -57,9 +57,9 @@ def _make_real_solver(tangent, solver="SuperLU", solver_args=None):
 
 
 def _infer_algebra_from_obj(obj):
-    import pyoti.dense as _dense
-    import pyoti.diagonal as _diag
-    import pyoti.semisparse as _ss
+    import pyoti.full.dense as _dense
+    import pyoti.diagonal.semisparse as _diag
+    import pyoti.full.semisparse as _ss
 
     if isinstance(obj, _diag.oarrdss):
         return _diag, True
@@ -68,8 +68,8 @@ def _infer_algebra_from_obj(obj):
     if isinstance(obj, _dense.omat):
         return _dense, False
     raise TypeError(
-        "residual_fn must return a pyoti.dense.omat, pyoti.semisparse.oarrss, "
-        "or pyoti.diagonal.oarrdss, got {}".format(
+        "residual_fn must return a pyoti.full.dense.omat, pyoti.full.semisparse.oarrss, "
+        "or pyoti.diagonal.semisparse.oarrdss, got {}".format(
             type(obj).__name__
         )
     )
@@ -114,9 +114,9 @@ def residual_solve(
     omat or oarrss
         High-order OTI solution matching ``u0.shape``.
     """
-    import pyoti.dense as _dense
-    import pyoti.diagonal as _diag
-    import pyoti.semisparse as _ss
+    import pyoti.full.dense as _dense
+    import pyoti.diagonal.semisparse as _diag
+    import pyoti.full.semisparse as _ss
 
     u0_arr = np.asarray(u0, dtype=np.float64)
     if u0_arr.ndim not in (1, 2):
@@ -225,9 +225,9 @@ def eigsh(
         Eigenvalues ``W`` of shape ``(k,)``, and (unless ``eigvals_only``) eigenvectors ``Phi``
         of shape ``(n, k)`` normalized such that ``Phi^T M Phi = I``.
     """
-    import pyoti.dense as _dense
-    import pyoti.diagonal as _diag
-    import pyoti.semisparse as _ss
+    import pyoti.full.dense as _dense
+    import pyoti.diagonal.semisparse as _diag
+    import pyoti.full.semisparse as _ss
 
     if isinstance(K, _dense.csr_matrix):
         alg = _dense
@@ -239,7 +239,7 @@ def eigsh(
         alg = _diag
         is_ss = True
     else:
-        raise TypeError("eigsh expects a pyoti.dense, pyoti.semisparse, or pyoti.diagonal csr_matrix")
+        raise TypeError("eigsh expects a pyoti.full.dense, pyoti.full.semisparse, or pyoti.diagonal.semisparse csr_matrix")
 
     if M is not None and not isinstance(M, type(K)):
         raise TypeError("eigsh: K and M must be csr_matrix instances of the same module")

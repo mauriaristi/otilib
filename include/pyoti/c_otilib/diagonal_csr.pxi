@@ -1,8 +1,8 @@
 # Diagonal C declarations: CSR builder and view.
-# GENERATED from include/oti/diagonal/**/*.h (PLAN-diagonal.md) by
+# GENERATED from include/oti/diagonal/semisparse/**/*.h (PLAN-diagonal.md) by
 # tools/gen_diagonal_pxi.py; re-run it when a diagonal header changes.
 # Do not edit by hand.
-cdef extern from "oti/diagonal.h" nogil:
+cdef extern from "oti/diagonal/semisparse.h" nogil:
 
     # csr/csr.h
     cdef enum:

@@ -4,8 +4,15 @@ import math
 import numpy as np
 import pytest
 
-import pyoti.diagonal as dg
-import pyoti.semisparse as ss
+import pyoti.diagonal as dg_pkg
+import pyoti.diagonal.semisparse as dg
+import pyoti.full.semisparse as ss
+
+
+def test_diagonal_reexports_semisparse():
+    assert dg_pkg.dssotinum is dg.dssotinum
+    assert dg_pkg.oarrdss is dg.oarrdss
+    assert dg_pkg.e is dg.e
 
 
 def test_e_pure_and_mixed_rejected():

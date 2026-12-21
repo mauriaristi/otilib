@@ -1,8 +1,8 @@
 # Diagonal C declarations: order and derivative plumbing, truncated products, rom_eval, interp1d.
-# GENERATED from include/oti/diagonal/**/*.h (PLAN-diagonal.md) by
+# GENERATED from include/oti/diagonal/semisparse/**/*.h (PLAN-diagonal.md) by
 # tools/gen_diagonal_pxi.py; re-run it when a diagonal header changes.
 # Do not edit by hand.
-cdef extern from "oti/diagonal.h" nogil:
+cdef extern from "oti/diagonal/semisparse.h" nogil:
 
     # scalar/utils.h
     int dssoti_get_order_im(const dssotinum_t* num, ord_t p, coeff_t* out)

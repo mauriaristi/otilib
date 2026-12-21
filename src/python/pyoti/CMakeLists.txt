@@ -31,9 +31,9 @@ file(GLOB _oti_nd_pxi CONFIGURE_DEPENDS
 )
 set(OTI_CYTHON_SHARED_DEPS ${_oti_pxd_deps} ${_oti_common_pxi} ${_oti_nd_pxi})
 
-# Core and algebra extension modules (placed in build/pyoti/).
+# Core and algebra extension modules.
 set(_all_cython_targets "")
-foreach(_mod core real dense sparse semisparse diagonal fem)
+foreach(_mod core real fem)
   oti_add_cython_module(
     "pyoti_${_mod}"
     "${CMAKE_CURRENT_SOURCE_DIR}/cython/${_mod}.pyx"
@@ -41,6 +41,26 @@ foreach(_mod core real dense sparse semisparse diagonal fem)
     ""
   )
   list(APPEND _all_cython_targets "pyoti_${_mod}")
+endforeach()
+
+foreach(_mod dense sparse semisparse)
+  oti_add_cython_module(
+    "pyoti_full_${_mod}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cython/full/${_mod}.pyx"
+    "pyoti.full.${_mod}"
+    "full"
+  )
+  list(APPEND _all_cython_targets "pyoti_full_${_mod}")
+endforeach()
+
+foreach(_mod semisparse)
+  oti_add_cython_module(
+    "pyoti_diagonal_${_mod}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cython/diagonal/${_mod}.pyx"
+    "pyoti.diagonal.${_mod}"
+    "diagonal"
+  )
+  list(APPEND _all_cython_targets "pyoti_diagonal_${_mod}")
 endforeach()
 
 option(OTI_BUILD_STATIC_PYTHON "Build the 17 static pyoti.static.* and experimental modules" ON)
@@ -89,6 +109,20 @@ foreach(_f ${_pyoti_copy_files})
   )
   install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/python/${_f}" DESTINATION "pyoti")
 endforeach()
+
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/python/full/__init__.py"
+  "${PROJECT_BINARY_DIR}/pyoti/full/__init__.py"
+  COPYONLY
+)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/python/full/__init__.py" DESTINATION "pyoti/full")
+
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/python/diagonal/__init__.py"
+  "${PROJECT_BINARY_DIR}/pyoti/diagonal/__init__.py"
+  COPYONLY
+)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/python/diagonal/__init__.py" DESTINATION "pyoti/diagonal")
 
 configure_file(
   "${CMAKE_CURRENT_SOURCE_DIR}/python/static/__init__.py"

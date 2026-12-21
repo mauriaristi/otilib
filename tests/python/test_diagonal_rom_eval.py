@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-import pyoti.diagonal as dg
-import pyoti.semisparse as ss
+import pyoti.diagonal.semisparse as dg
+import pyoti.full.semisparse as ss
 
 
 def _make_poly_pair(order=3):

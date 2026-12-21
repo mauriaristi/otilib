@@ -758,7 +758,7 @@ def main(argv=None):
 
     elif args.algebra == "diagonal":
 
-        import pyoti.diagonal as algebra
+        import pyoti.diagonal.semisparse as algebra
 
     else:
 

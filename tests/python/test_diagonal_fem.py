@@ -6,9 +6,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import pyoti.diagonal as dg
+import pyoti.diagonal.semisparse as dg
 import pyoti.fem as fem
-import pyoti.semisparse as ss
+import pyoti.full.semisparse as ss
 
 
 def _load_fem_twc():

@@ -3,10 +3,10 @@
 import numpy as np
 import pytest
 
-import pyoti.dense as dn
-import pyoti.diagonal as dg
-import pyoti.semisparse as ss
-import pyoti.sparse as sp
+import pyoti.full.dense as dn
+import pyoti.diagonal.semisparse as dg
+import pyoti.full.semisparse as ss
+import pyoti.full.sparse as sp
 
 
 def _assert_pure_equal(a, b, bases, order):

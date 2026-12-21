@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 import scipy.sparse as sp_sparse
 
-import pyoti.diagonal as dg
-import pyoti.semisparse as ss
+import pyoti.diagonal.semisparse as dg
+import pyoti.full.semisparse as ss
 
 
 def test_nd_shapes_indexing_views_and_buffer_guard():

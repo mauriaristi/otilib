@@ -4,7 +4,7 @@
 *.pdf
 
 # Root data folder
-data/
+/data/
 build/
 build*/
 

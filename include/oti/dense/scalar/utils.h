@@ -226,6 +226,76 @@ int oti_rom_eval_points(const otinum_t* num, const coeff_t* deltas, uint64_t npt
 
 
 /**
+ * @brief Evaluates the Taylor polynomial of a dense scalar at one real point with pruning.
+ *
+ * Bases above num->nact are ignored (their coefficients are zero).
+ *
+ * @param[in]  num    Number.
+ * @param[in]  bases  Supplied 1-based base labels, length @p nb.
+ * @param[in]  nb     Number of supplied bases.
+ * @param[in]  deltas Real perturbation per supplied base, length @p nb.
+ * @param[out] out    Result value.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, or OTI_ERR_MEMORY.
+ */
+int oti_rom_eval_bases(const otinum_t* num, const bases_t* bases, bases_t nb,
+                       const coeff_t* deltas, coeff_t* out);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Evaluates the Taylor polynomial of a dense scalar at @p npts real points with pruning.
+ *
+ * @param[in]  num    Number.
+ * @param[in]  bases  Supplied 1-based base labels, length @p nb.
+ * @param[in]  nb     Number of supplied bases.
+ * @param[in]  deltas Row-major nb x npts real perturbations.
+ * @param[in]  npts   Number of evaluation points.
+ * @param[out] out    Values, length @p npts.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, or OTI_ERR_MEMORY.
+ */
+int oti_rom_eval_points_v2(const otinum_t* num, const bases_t* bases, bases_t nb,
+                           const coeff_t* deltas, uint64_t npts, coeff_t* out);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Evaluates a dense scalar at broadcast n-D real ndarr_t deltas into a new retained ndarr_t.
+ *
+ * @param[in]  num    Number.
+ * @param[in]  bases  Supplied 1-based base labels, length @p nb.
+ * @param[in]  nb     Number of supplied bases.
+ * @param[in]  deltas Array of @p nb real OTI_F64 descriptor pointers.
+ * @param[out] res    New retained C-contiguous ndarr_t of broadcast shape (release via nd_release()).
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_DTYPE, OTI_ERR_SHAPE, or OTI_ERR_MEMORY.
+ */
+int oti_rom_eval_real_to(const otinum_t* num, const bases_t* bases, bases_t nb,
+                         const ndarr_t* const* deltas, ndarr_t* res);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Evaluates a dense scalar at one point of dense OTI scalar deltas.
+ *
+ * @param[in]     num     Number.
+ * @param[in]     bases   Supplied 1-based base labels, length @p nb.
+ * @param[in]     nb      Number of supplied bases.
+ * @param[in]     deltas  Array of @p nb scalar pointers.
+ * @param[in]     trc_out Output truncation order (<= _MAXORDER_OTI).
+ * @param[in,out] res     Result scalar; may alias @p num or any delta.
+ * @param[in]     dhl     Direction helper list.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_INDEX, or OTI_ERR_MEMORY.
+ */
+int oti_rom_eval_oti_scalar_to(const otinum_t* num, const bases_t* bases, bases_t nb,
+                               const otinum_t* const* deltas, ord_t trc_out, otinum_t* res,
+                               dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
  * @brief Writes a number's coefficients (or derivatives) in the global layout of (nbasis, order).
  *
  * out[d * stride] receives the coefficient of global position d: d = 0 is the real part and the

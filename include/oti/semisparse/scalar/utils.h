@@ -279,6 +279,95 @@ int ssoti_rom_eval_points(const ssotinum_t* num, const coeff_t* deltas, uint64_t
 
 
 /**
+ * @brief Validates supplied base labels and intersects them with a sorted active-base list.
+ *
+ * Checks that all labels are in [1, 65535] and distinct, then collects surviving matches sorted
+ * by ascending local position in F_bases (so pos_eff is strictly increasing).
+ *
+ * @param[in]  F_bases Sorted active bases of F, length @p k_F.
+ * @param[in]  k_F     Number of active bases of F.
+ * @param[in]  bases   Supplied base labels, length @p nb (NULL allowed when nb == 0).
+ * @param[in]  nb      Number of supplied base labels.
+ * @param[out] pos_eff Surviving local positions in F_bases, length at least @p nb (sorted asc).
+ * @param[out] src_idx Index into @p bases / deltas corresponding to each pos_eff[v].
+ * @param[out] p_k_eff Number of surviving bases (<= min(k_F, nb)).
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT (invalid or duplicate base), or OTI_ERR_MEMORY.
+ */
+int ssutil_rom_prune(const bases_t* F_bases, bases_t k_F, const bases_t* bases, bases_t nb,
+                     bases_t* pos_eff, bases_t* src_idx, bases_t* p_k_eff);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Evaluates the Taylor polynomial of a scalar at one real point with active-variable pruning.
+ *
+ * @param[in]  num    Number.
+ * @param[in]  bases  Supplied base labels, length @p nb.
+ * @param[in]  nb     Number of supplied bases.
+ * @param[in]  deltas Real perturbation per supplied base, length @p nb.
+ * @param[out] out    Result value.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, or OTI_ERR_MEMORY.
+ */
+int ssoti_rom_eval_bases(const ssotinum_t* num, const bases_t* bases, bases_t nb,
+                         const coeff_t* deltas, coeff_t* out);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Evaluates the Taylor polynomial of a scalar at @p npts real points with pruning.
+ *
+ * @param[in]  num    Number.
+ * @param[in]  bases  Supplied base labels, length @p nb.
+ * @param[in]  nb     Number of supplied bases.
+ * @param[in]  deltas Row-major nb x npts real perturbations.
+ * @param[in]  npts   Number of evaluation points.
+ * @param[out] out    Values, length @p npts.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, or OTI_ERR_MEMORY.
+ */
+int ssoti_rom_eval_points_v2(const ssotinum_t* num, const bases_t* bases, bases_t nb,
+                             const coeff_t* deltas, uint64_t npts, coeff_t* out);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Evaluates a scalar at broadcast n-D real ndarr_t deltas into a new retained ndarr_t.
+ *
+ * @param[in]  num    Number.
+ * @param[in]  bases  Supplied base labels, length @p nb.
+ * @param[in]  nb     Number of supplied bases.
+ * @param[in]  deltas Array of @p nb real OTI_F64 descriptor pointers.
+ * @param[out] res    New retained C-contiguous ndarr_t of broadcast shape (release via nd_release()).
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_DTYPE, OTI_ERR_SHAPE, or OTI_ERR_MEMORY.
+ */
+int ssoti_rom_eval_real_to(const ssotinum_t* num, const bases_t* bases, bases_t nb,
+                           const ndarr_t* const* deltas, ndarr_t* res);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Evaluates a scalar at one point of semi-sparse OTI scalar deltas.
+ *
+ * @param[in]     num     Number.
+ * @param[in]     bases   Supplied base labels, length @p nb.
+ * @param[in]     nb      Number of supplied bases.
+ * @param[in]     deltas  Array of @p nb scalar pointers.
+ * @param[in]     trc_out Output truncation order (<= _MAXORDER_OTI).
+ * @param[in,out] res     Result scalar; may alias @p num or any delta.
+ * @param[in]     dhl     Direction helper list.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_INDEX, or OTI_ERR_MEMORY.
+ */
+int ssoti_rom_eval_oti_scalar_to(const ssotinum_t* num, const bases_t* bases, bases_t nb,
+                                 const ssotinum_t* const* deltas, ord_t trc_out,
+                                 ssotinum_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
  * @brief Writes a number's coefficients (or derivatives) in the global layout of (nbasis, order).
  *
  * out[d * stride] receives the coefficient of global position d: d = 0 is the real part and the

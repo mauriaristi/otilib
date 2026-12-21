@@ -11,6 +11,7 @@ All C values returned here are owned by their Python wrappers.
 import numpy as np
 cimport numpy as np
 from libc.stdint cimport uint8_t, uint64_t, INT64_MAX
+from libc.string cimport memcpy
 from pyoti.c_otilib cimport *
 from pyoti.core cimport dHelp, get_cython_dHelp
 from pyoti.core import expand_imdir as _expand_direction

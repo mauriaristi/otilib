@@ -124,6 +124,79 @@ int oarrss_rom_eval_to(const oarrss_t* arr, const coeff_t* deltas, oarrss_t* res
 // -------------------------------------------------------------------------------------------------------
 
 
+/**
+ * @brief Evaluates a scalar at broadcast n-D OTI SoA array deltas into an oarrss_t.
+ *
+ * @param[in]     num     Scalar to evaluate.
+ * @param[in]     bases   Supplied base labels, length @p nb.
+ * @param[in]     nb      Number of supplied bases.
+ * @param[in]     deltas  Array of @p nb oarrss_t pointers.
+ * @param[in]     trc_out Output truncation order (<= _MAXORDER_OTI).
+ * @param[in,out] res     Result array of broadcast delta shape; may alias any delta.
+ * @param[in]     dhl     Direction helper list.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_INDEX, OTI_ERR_SHAPE, OTI_ERR_READONLY, or OTI_ERR_MEMORY.
+ */
+int ssoti_rom_eval_oti_to(const ssotinum_t* num, const bases_t* bases, bases_t nb,
+                          const oarrss_t* const* deltas, ord_t trc_out, oarrss_t* res,
+                          dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Evaluates an n-D oarrss_t at one real point into a new retained ndarr_t.
+ *
+ * @param[in]  arr    Array (any rank or view).
+ * @param[in]  bases  Supplied base labels, length @p nb.
+ * @param[in]  nb     Number of supplied bases.
+ * @param[in]  deltas Real perturbation per supplied base, length @p nb.
+ * @param[out] res    New retained real ndarr_t matching @p arr shape (release via nd_release()).
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_SIZE, or OTI_ERR_MEMORY.
+ */
+int oarrss_rom_eval_real_1pt_to(const oarrss_t* arr, const bases_t* bases, bases_t nb,
+                                const coeff_t* deltas, ndarr_t* res);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Evaluates an n-D oarrss_t at broadcast real ndarr_t deltas into a new retained ndarr_t.
+ *
+ * @param[in]  arr    Array (any rank or view).
+ * @param[in]  bases  Supplied base labels, length @p nb.
+ * @param[in]  nb     Number of supplied bases.
+ * @param[in]  deltas Array of @p nb real OTI_F64 descriptor pointers.
+ * @param[in]  mode   OTI_ROM_OUTER (S_pts + S_F) or OTI_ROM_ELEMENTWISE (broadcast(S_F, S_pts)).
+ * @param[out] res    New retained real ndarr_t (release via nd_release()).
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_DTYPE, OTI_ERR_SHAPE, OTI_ERR_SIZE, or OTI_ERR_MEMORY.
+ */
+int oarrss_rom_eval_real_to(const oarrss_t* arr, const bases_t* bases, bases_t nb,
+                            const ndarr_t* const* deltas, int32_t mode, ndarr_t* res);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Evaluates an n-D oarrss_t at broadcast OTI SoA array deltas into an oarrss_t.
+ *
+ * @param[in]     arr     Array (any rank or view).
+ * @param[in]     bases   Supplied base labels, length @p nb.
+ * @param[in]     nb      Number of supplied bases.
+ * @param[in]     deltas  Array of @p nb oarrss_t pointers.
+ * @param[in]     trc_out Output truncation order (<= _MAXORDER_OTI).
+ * @param[in]     mode    OTI_ROM_OUTER (S_pts + S_F) or OTI_ROM_ELEMENTWISE (broadcast(S_F, S_pts)).
+ * @param[in,out] res     Result array; may alias @p arr or any delta.
+ * @param[in]     dhl     Direction helper list.
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT, OTI_ERR_INDEX, OTI_ERR_SHAPE, OTI_ERR_SIZE, OTI_ERR_BUSY,
+ *         OTI_ERR_READONLY, or OTI_ERR_MEMORY.
+ */
+int oarrss_rom_eval_oti_to(const oarrss_t* arr, const bases_t* bases, bases_t nb,
+                           const oarrss_t* const* deltas, ord_t trc_out, int32_t mode,
+                           oarrss_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     GLOBAL LAYOUTS     ----------------------------------------
 // -------------------------------------------------------------------------------------------------------

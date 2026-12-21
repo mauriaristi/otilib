@@ -1,3 +1,12 @@
+cdef extern from "oti/dense/soa/kernels.h" nogil:
+
+    enum:
+        OTI_ROM_OUTER
+        OTI_ROM_ELEMENTWISE
+
+    int oti_rom_build_im_map(const bases_t *pos_eff, bases_t k_eff, bases_t k_F, ord_t top,
+                             uint64_t *im_map)
+
 # Semi-sparse C declarations, Phase 2: order/derivative plumbing, trunc_dot/trunc_sub/dot_product,
 # rom_eval, interp1d, inv_block (PLAN-semisparse-sparse-leveling.md). Declare against "oti/semisparse.h".
 cdef extern from "oti/semisparse.h" nogil:
@@ -13,6 +22,15 @@ cdef extern from "oti/semisparse.h" nogil:
     coeff_t ssoti_rom_eval(const ssotinum_t *num, const coeff_t *deltas)
     int ssoti_rom_eval_points(const ssotinum_t *num, const coeff_t *deltas, uint64_t npts,
                               coeff_t *out)
+    int ssoti_rom_eval_bases(const ssotinum_t *num, const bases_t *bases, bases_t nb,
+                             const coeff_t *deltas, coeff_t *out)
+    int ssoti_rom_eval_points_v2(const ssotinum_t *num, const bases_t *bases, bases_t nb,
+                                 const coeff_t *deltas, uint64_t npts, coeff_t *out)
+    int ssoti_rom_eval_real_to(const ssotinum_t *num, const bases_t *bases, bases_t nb,
+                               const ndarr_t *const *deltas, ndarr_t *res)
+    int ssoti_rom_eval_oti_scalar_to(const ssotinum_t *num, const bases_t *bases, bases_t nb,
+                                     const ssotinum_t *const *deltas, ord_t trc_out,
+                                     ssotinum_t *res, dhelpl_t dhl)
     void ssoti_get_all_ims_to(const ssotinum_t *num, bases_t nbasis, ord_t order, int derivs,
                               coeff_t *out, uint64_t stride)
     bases_t ssoti_order_max_base(ord_t p, const ssotinum_t *num)
@@ -30,6 +48,16 @@ cdef extern from "oti/semisparse.h" nogil:
     int oarrss_dot_product_OO_to(const oarrss_t *A, const oarrss_t *B, ssotinum_t *res,
                                  dhelpl_t dhl)
     int oarrss_rom_eval_to(const oarrss_t *arr, const coeff_t *deltas, oarrss_t *res)
+    int ssoti_rom_eval_oti_to(const ssotinum_t *num, const bases_t *bases, bases_t nb,
+                              const oarrss_t *const *deltas, ord_t trc_out, oarrss_t *res,
+                              dhelpl_t dhl)
+    int oarrss_rom_eval_real_1pt_to(const oarrss_t *arr, const bases_t *bases, bases_t nb,
+                                    const coeff_t *deltas, ndarr_t *res)
+    int oarrss_rom_eval_real_to(const oarrss_t *arr, const bases_t *bases, bases_t nb,
+                                const ndarr_t *const *deltas, int32_t mode, ndarr_t *res)
+    int oarrss_rom_eval_oti_to(const oarrss_t *arr, const bases_t *bases, bases_t nb,
+                               const oarrss_t *const *deltas, ord_t trc_out, int32_t mode,
+                               oarrss_t *res, dhelpl_t dhl)
     int oarrss_get_all_ims_to(const oarrss_t *arr, bases_t nbasis, ord_t order, int derivs,
                               coeff_t *out)
     bases_t oarrss_order_max_base(ord_t p, const oarrss_t *arr)

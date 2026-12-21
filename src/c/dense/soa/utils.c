@@ -688,66 +688,1277 @@ int oarr_rom_eval_to(const oarr_t* arr, const coeff_t* deltas, oarr_t* res){
 
     DNOB_IN1(arr, res, oarr_rom_eval_to(c_.in[0], deltas, c_.res));
 
-    bases_t k = oarr_nact(arr), u[256];
-    uint64_t m = oarr_size(arr), e, bp;
-    ord_t top = (k == 0) ? 0 : dnou_top(arr), p, i;
-    coeff_t* val;
+    bases_t k = oarr_nact(arr), v;
+    uint64_t m = oarr_size(arr);
+    ord_t top = (k == 0) ? 0 : dnou_top(arr);
+    const coeff_t* dp_stk[64];
+    const coeff_t** D_ptrs = dp_stk;
+    oarr_t local;
     int status;
 
-    if (m > SIZE_MAX / sizeof(coeff_t) - 1){
-        return DN_ERR_MEMORY;
+    oarr_init_empty(&local);
+
+    if (k > 64){
+        D_ptrs = (const coeff_t**)malloc((size_t)k * sizeof(const coeff_t*));
+        if (D_ptrs == NULL){
+            return DN_ERR_MEMORY;
+        }
     }
 
-    val = (coeff_t*)malloc((size_t)m * sizeof(coeff_t) + 1);
-
-    if (val == NULL){
-        return DN_ERR_MEMORY;
+    for (v = 0; v < k; v++){
+        D_ptrs[v] = deltas + v;
     }
 
-    if (m > 0){
-        memcpy(val, oarr_data(arr), (size_t)m * sizeof(coeff_t));
-    }
-
-    for (p = 1; p <= top; p++){
-
-        ndir_t Np = sshelp_ndir_order(k, p), j;
-
-        bp = oarr_block_index(k, p, 0);
-        memset(u, 0, (size_t)p * sizeof(bases_t));
-
-        for (j = 0; j < Np; j++){
-
-            const coeff_t* blk = oarr_data(arr) + (bp + j) * m;
-            coeff_t mono = 1.0;
-
-            for (i = 0; i < p; i++){
-                mono *= deltas[u[i]];
-            }
-
-            if (mono != 0.0){
-
-                for (e = 0; e < m; e++){
-                    val[e] += blk[e] * mono;
-                }
-
-            }
-
-            sshelp_next_dir(u, p, k);
-
-        } // end for
-
-    } // end for
-
-    // Only now touch res (it may alias arr).
-    status = oarr_zeros_nd_to(0, oarr_ndim(arr), arr->blocks.shape + 1, ND_LAYOUT_F, 0, res);
-
+    status = oarr_zeros_nd_to(0, oarr_ndim(arr), arr->blocks.shape + 1, ND_LAYOUT_F, 0, &local);
     if (status == DN_OK && m > 0){
-        memcpy(oarr_data(res), val, (size_t)m * sizeof(coeff_t));
+        status = oti_rom_eval_real_outer_core(oarr_data(arr), oarr_data(arr) + m, NULL, m, k, top,
+                                              D_ptrs, 1u, oarr_data(&local));
     }
 
-    free(val);
+    if (status == DN_OK){
+        status = oarr_zeros_nd_to(0, oarr_ndim(arr), arr->blocks.shape + 1, ND_LAYOUT_F, 0, res);
+        if (status == DN_OK && m > 0){
+            memcpy(oarr_data(res), oarr_data(&local), (size_t)m * sizeof(coeff_t));
+        }
+    }
+    oarr_free(&local);
+
+    if (D_ptrs != dp_stk){
+        free(D_ptrs);
+    }
 
     return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static inline int dnou_rom_res_writeable(const oarr_t* res){
+
+    if (res == NULL){
+        return 0;
+    }
+    if (res->blocks.data != NULL || oarr_is_view(res)){
+        return (res->blocks.flags & ND_WRITEABLE) != 0;
+    }
+    return 1;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnou_rom_bcast_deltas(bases_t nb, const oarr_t* const* deltas,
+                                 int32_t* p_ndim, int64_t* shape_pts){
+
+    ndarr_t d_stk[64];
+    const ndarr_t* p_stk[64];
+    ndarr_t* desc = d_stk;
+    const ndarr_t** ptrs = p_stk;
+    bases_t i;
+    int st;
+
+    if (nb == 0){
+        *p_ndim = 0;
+        return OTI_OK;
+    }
+
+    if (nb > 64){
+        desc = (ndarr_t*)malloc((size_t)nb * sizeof(ndarr_t));
+        ptrs = (const ndarr_t**)malloc((size_t)nb * sizeof(const ndarr_t*));
+        if (desc == NULL || ptrs == NULL){
+            free(desc);
+            free(ptrs);
+            return OTI_ERR_MEMORY;
+        }
+    }
+
+    for (i = 0; i < nb; i++){
+        int32_t nd = oarr_ndim(deltas[i]);
+        int32_t ax;
+        nd_init_empty(&desc[i]);
+        desc[i].ndim  = nd;
+        desc[i].dtype = OTI_F64;
+        for (ax = 0; ax < nd; ax++){
+            desc[i].shape[ax]   = deltas[i]->blocks.shape[ax + 1];
+            desc[i].strides[ax] = deltas[i]->blocks.strides[ax + 1];
+        }
+        ptrs[i] = &desc[i];
+    }
+
+    st = nd_broadcast_shapes((int32_t)nb, ptrs, p_ndim, shape_pts);
+
+    if (desc != d_stk){ free(desc); }
+    if (ptrs != p_stk){ free(ptrs); }
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnou_rom_expand_delta_outer(const oarr_t* dv, bases_t ku, ord_t trc_out,
+                                       int32_t ndim_pts, const int64_t* shape_pts, uint64_t P,
+                                       const coeff_t** out_ptr, oarr_t* owned){
+
+    bases_t kd = oarr_nact(dv);
+    ord_t trc_d = oarr_trc_order(dv);
+    ord_t dt = (kd == 0) ? 0 : ((oarr_act_order(dv) < trc_d) ? oarr_act_order(dv) : trc_d);
+    int same_shape = (oarr_ndim(dv) == ndim_pts);
+    int32_t ax;
+    dnob_shape_t S_pts;
+    uint64_t nblocks = 0, sz_out = 0;
+    size_t need = 0;
+    int st = OTI_OK;
+
+    oarr_init_empty(owned);
+    if (dt > trc_out){ dt = trc_out; }
+
+    for (ax = 0; same_shape && ax < ndim_pts; ax++){
+        if (dv->blocks.shape[ax + 1] != shape_pts[ax]){
+            same_shape = 0;
+        }
+    }
+
+    if (same_shape && dnob_elems_compact(dv, ND_LAYOUT_C)
+        && (dt == 0 || (kd == ku && trc_d >= trc_out))){
+        *out_ptr = oarr_data(dv);
+        return OTI_OK;
+    }
+
+    S_pts.sdim = ndim_pts;
+    S_pts.layout = ND_LAYOUT_C;
+    for (ax = 0; ax < ndim_pts; ax++){
+        S_pts.ext[ax] = (uint64_t)shape_pts[ax];
+    }
+
+    st = dnob_layout_size(ku, trc_out, &S_pts, 1, &nblocks, &sz_out, &need);
+    if (st == OTI_OK){
+        st = dnob_new_owned(owned, need, ku, trc_out);
+    }
+    if (st != OTI_OK){
+        return st;
+    }
+    dnob_set_layout(owned, nblocks, &S_pts);
+    if (need > 0){
+        memset(oarr_data(owned), 0, need * sizeof(coeff_t));
+    }
+
+    if (P > 0){
+        ndarr_t src_desc, bview, dst_desc;
+        ord_t p;
+
+        nd_init_empty(&src_desc);
+        src_desc.ndim  = oarr_ndim(dv);
+        src_desc.dtype = OTI_F64;
+        for (ax = 0; ax < src_desc.ndim; ax++){
+            src_desc.shape[ax]   = dv->blocks.shape[ax + 1];
+            src_desc.strides[ax] = dv->blocks.strides[ax + 1];
+        }
+
+        nd_init_empty(&dst_desc);
+        dst_desc.ndim  = ndim_pts;
+        dst_desc.dtype = OTI_F64;
+        if (ndim_pts > 0){
+            int64_t stride = 1;
+            for (ax = ndim_pts - 1; ax >= 0; ax--){
+                dst_desc.shape[ax]   = shape_pts[ax];
+                dst_desc.strides[ax] = stride;
+                stride *= shape_pts[ax];
+            }
+        }
+        nd_update_flags(&dst_desc);
+        dst_desc.flags |= ND_WRITEABLE;
+
+        // Order 0 (real block).
+        src_desc.data = oarr_data(dv);
+        nd_init_empty(&bview);
+        st = nd_view_broadcast_to(&src_desc, ndim_pts, shape_pts, &bview);
+        if (st == OTI_OK){
+            dst_desc.data = oarr_data(owned);
+            st = nd_assign(NULL, &bview, &dst_desc);
+        }
+
+        // Dense prefix orders 1..dt: direction d of (kd, p) is direction d of (ku, p).
+        for (p = 1; p <= dt && st == OTI_OK && kd > 0; p++){
+            ndir_t np = sshelp_ndir_order(kd, p), d;
+            uint64_t os = oarr_block_index(kd, p, 0);
+            uint64_t od = oarr_block_index(ku, p, 0);
+            for (d = 0; d < np && st == OTI_OK; d++){
+                src_desc.data = oarr_data(dv) + (int64_t)(os + d) * oarr_bstride(dv);
+                nd_init_empty(&bview);
+                st = nd_view_broadcast_to(&src_desc, ndim_pts, shape_pts, &bview);
+                if (st == OTI_OK){
+                    dst_desc.data = oarr_data(owned) + (od + d) * P;
+                    st = nd_assign(NULL, &bview, &dst_desc);
+                }
+            }
+        }
+    }
+
+    if (st == OTI_OK){
+        oarr_set_act_order(owned, dt);
+        *out_ptr = oarr_data(owned);
+    } else {
+        oarr_free(owned);
+    }
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oti_rom_eval_oti_to(const otinum_t* num, const bases_t* bases, bases_t nb,
+                        const oarr_t* const* deltas, ord_t trc_out, oarr_t* res, dhelpl_t dhl){
+
+    bases_t pos_stk[64], src_stk[64], k_eff = 0, ku = 0, v;
+    ord_t dact_stk[64];
+    const coeff_t* dp_stk[64];
+    uint64_t map_stk[512];
+    bases_t *pos_eff = pos_stk, *src_idx = src_stk;
+    ord_t* d_act = dact_stk;
+    const coeff_t** D_ptrs = dp_stk;
+    oarr_t* D_own = NULL;
+    uint64_t* im_map = NULL;
+    int32_t ndim_pts = 0, ax;
+    int64_t shape_pts[OTI_ND_MAXDIM];
+    dnob_shape_t S_pts;
+    oarr_t local;
+    uint64_t nblocks = 0, P = 0;
+    size_t need = 0;
+    ord_t top, out_act = 0;
+    int st = OTI_OK;
+
+    oarr_init_empty(&local);
+
+    if (num == NULL || res == NULL || (nb > 0 && (bases == NULL || deltas == NULL))){
+        return OTI_ERR_ARGUMENT;
+    }
+    if (trc_out > _MAXORDER_OTI){
+        return OTI_ERR_INDEX;
+    }
+    if (!dnou_rom_res_writeable(res)){
+        return OTI_ERR_READONLY;
+    }
+
+    for (v = 0; v < nb; v++){
+        if (deltas[v] == NULL){
+            return OTI_ERR_ARGUMENT;
+        }
+    }
+
+    st = dnou_rom_bcast_deltas(nb, deltas, &ndim_pts, shape_pts);
+    if (st != OTI_OK){
+        return st;
+    }
+    if (ndim_pts > DNOB_MAX_SDIM){
+        return OTI_ERR_SIZE;
+    }
+
+    if (nb > 64){
+        pos_eff = (bases_t*)malloc((size_t)nb * sizeof(bases_t));
+        src_idx = (bases_t*)malloc((size_t)nb * sizeof(bases_t));
+        d_act   = (ord_t*)malloc((size_t)nb * sizeof(ord_t));
+        D_ptrs  = (const coeff_t**)malloc((size_t)nb * sizeof(const coeff_t*));
+        if (pos_eff == NULL || src_idx == NULL || d_act == NULL || D_ptrs == NULL){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+    }
+
+    st = dnsu_rom_prune(num->nact, bases, nb, pos_eff, src_idx, &k_eff);
+    if (st != OTI_OK){
+        goto cleanup;
+    }
+
+    top = (num->nact == 0) ? 0 : ((num->act_order < num->trc_order) ? num->act_order : num->trc_order);
+    if (top > 0 && k_eff > 0){
+        for (v = 0; v < k_eff; v++){
+            const oarr_t* dv = deltas[src_idx[v]];
+            ord_t dt = (oarr_nact(dv) == 0) ? 0
+                     : ((oarr_act_order(dv) < oarr_trc_order(dv)) ? oarr_act_order(dv) : oarr_trc_order(dv));
+            if (dt > trc_out){ dt = trc_out; }
+            if (dt > 0 && oarr_nact(dv) > ku){
+                ku = oarr_nact(dv);
+            }
+        }
+    }
+
+    S_pts.sdim = ndim_pts;
+    S_pts.layout = ND_LAYOUT_C;
+    for (ax = 0; ax < ndim_pts; ax++){
+        S_pts.ext[ax] = (uint64_t)shape_pts[ax];
+    }
+
+    st = dnob_layout_size(ku, trc_out, &S_pts, 1, &nblocks, &P, &need);
+    if (st == OTI_OK){
+        st = dnob_new_owned(&local, need, ku, trc_out);
+    }
+    if (st != OTI_OK){
+        goto cleanup;
+    }
+    dnob_set_layout(&local, nblocks, &S_pts);
+
+    if (P == 0 || top == 0 || k_eff == 0){
+        if (P > 0){
+            coeff_t* out = oarr_data(&local);
+            uint64_t t;
+            for (t = 0; t < P; t++){
+                out[t] = num->re;
+            }
+            if (nblocks > 1u){
+                memset(out + P, 0, (size_t)(nblocks - 1u) * (size_t)P * sizeof(coeff_t));
+            }
+        }
+        oarr_set_act_order(&local, 0);
+        st = dnob_store(&local, res);
+        goto cleanup;
+    }
+
+    D_own = (oarr_t*)malloc((size_t)k_eff * sizeof(oarr_t));
+    if (D_own == NULL){
+        st = OTI_ERR_MEMORY;
+        goto cleanup;
+    }
+    for (v = 0; v < k_eff; v++){
+        oarr_init_empty(&D_own[v]);
+    }
+
+    for (v = 0; v < k_eff; v++){
+        const oarr_t* dv = deltas[src_idx[v]];
+        ord_t dt = (oarr_nact(dv) == 0) ? 0
+                 : ((oarr_act_order(dv) < oarr_trc_order(dv)) ? oarr_act_order(dv) : oarr_trc_order(dv));
+        d_act[v] = (dt < trc_out) ? dt : trc_out;
+        st = dnou_rom_expand_delta_outer(dv, ku, trc_out, ndim_pts, shape_pts, P,
+                                         &D_ptrs[v], &D_own[v]);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+    }
+
+    if (k_eff < num->nact){
+        ndir_t n_im = 0;
+        if (sshelp_ndir_total_checked(k_eff, top, &n_im) != SSHELP_OK){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+        im_map = (n_im <= 512) ? map_stk : (uint64_t*)malloc((size_t)n_im * sizeof(uint64_t));
+        if (im_map == NULL){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+        st = oti_rom_build_im_map(pos_eff, k_eff, num->nact, top, im_map);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+    }
+
+    st = oti_rom_eval_oti_outer_core(&num->re, num->p_im, im_map, 1u, k_eff, top,
+                                     D_ptrs, d_act, P, ku, trc_out,
+                                     oarr_data(&local), &out_act, dhl);
+    if (st == OTI_OK){
+        oarr_set_act_order(&local, out_act);
+        st = dnob_store(&local, res);
+    }
+
+cleanup:
+    if (D_own != NULL){
+        for (v = 0; v < k_eff; v++){
+            oarr_free(&D_own[v]);
+        }
+        free(D_own);
+    }
+    oarr_free(&local);
+    if (im_map != NULL && im_map != map_stk){ free(im_map); }
+    if (pos_eff != pos_stk){ free(pos_eff); }
+    if (src_idx != src_stk){ free(src_idx); }
+    if (d_act != dact_stk){ free(d_act); }
+    if (D_ptrs != dp_stk){ free(D_ptrs); }
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnou_rom_pack_F(const oarr_t* arr, const bases_t* pos_eff, bases_t k_eff,
+                           ord_t top, int32_t target_layout,
+                           const coeff_t** p_Cre, const coeff_t** p_Cim,
+                           oarr_t* packed_out, coeff_t** owned_out){
+
+    bases_t k_F = oarr_nact(arr);
+    uint64_t M = oarr_size(arr);
+    ndir_t n_im_eff = 0;
+    uint64_t map_stk[512];
+    uint64_t* im_map = NULL;
+    dnob_shape_t St;
+    const coeff_t* src_base;
+    int64_t src_bs;
+    int st = OTI_OK;
+
+    oarr_init_empty(packed_out);
+    *owned_out = NULL;
+    *p_Cre = NULL;
+    *p_Cim = NULL;
+
+    if (top > 0 && k_eff > 0){
+        if (sshelp_ndir_total_checked(k_eff, top, &n_im_eff) != SSHELP_OK){
+            return OTI_ERR_MEMORY;
+        }
+    }
+
+    if (dnob_elems_compact(arr, target_layout)){
+        src_base = oarr_data(arr);
+        src_bs   = oarr_bstride(arr);
+        if (k_eff == k_F){
+            *p_Cre = src_base;
+            *p_Cim = (n_im_eff > 0) ? (src_base + src_bs) : NULL;
+            return OTI_OK;
+        }
+    } else {
+        St = dnob_shape_of(arr);
+        St.layout = target_layout;
+        st = dnob_pack(arr, &St, packed_out);
+        if (st != OTI_OK){
+            return st;
+        }
+        src_base = oarr_data(packed_out);
+        src_bs   = oarr_bstride(packed_out);
+        if (k_eff == k_F){
+            *p_Cre = src_base;
+            *p_Cim = (n_im_eff > 0) ? (src_base + src_bs) : NULL;
+            return OTI_OK;
+        }
+    }
+
+    {
+        size_t n_blk = 1u + (size_t)n_im_eff;
+        coeff_t* buf;
+        uint64_t d;
+
+        if (M > 0 && (n_blk > SIZE_MAX / (size_t)M || (n_blk * (size_t)M) > SIZE_MAX / sizeof(coeff_t))){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+        buf = (coeff_t*)malloc((M > 0 ? n_blk * (size_t)M : 1u) * sizeof(coeff_t));
+        if (buf == NULL){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+
+        if (M > 0){
+            memcpy(buf, src_base, (size_t)M * sizeof(coeff_t));
+            if (n_im_eff > 0){
+                im_map = (n_im_eff <= 512) ? map_stk
+                       : (uint64_t*)malloc((size_t)n_im_eff * sizeof(uint64_t));
+                if (im_map == NULL){
+                    free(buf);
+                    st = OTI_ERR_MEMORY;
+                    goto cleanup;
+                }
+                st = oti_rom_build_im_map(pos_eff, k_eff, k_F, top, im_map);
+                if (st != OTI_OK){
+                    free(buf);
+                    goto cleanup;
+                }
+                for (d = 0; d < (uint64_t)n_im_eff; d++){
+                    memcpy(buf + (1u + d) * M,
+                           src_base + (1 + (int64_t)im_map[d]) * src_bs,
+                           (size_t)M * sizeof(coeff_t));
+                }
+            }
+        }
+
+        *owned_out = buf;
+        *p_Cre = buf;
+        *p_Cim = (n_im_eff > 0) ? (buf + M) : NULL;
+    }
+
+cleanup:
+    if (im_map != NULL && im_map != map_stk){ free(im_map); }
+    if (st != OTI_OK){
+        oarr_free(packed_out);
+    }
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarr_rom_eval_real_1pt_to(const oarr_t* arr, const bases_t* bases, bases_t nb,
+                              const coeff_t* deltas, ndarr_t* res){
+
+    bases_t pos_stk[64], src_stk[64], k_eff = 0, w_eff = 0, v;
+    coeff_t d_stk[64];
+    const coeff_t* dp_stk[64];
+    uint64_t map_stk[512];
+    bases_t *pos_eff = pos_stk, *src_idx = src_stk;
+    coeff_t* d_eff = d_stk;
+    const coeff_t** D_ptrs = dp_stk;
+    uint64_t* im_map = NULL;
+    oarr_t packed;
+    const coeff_t *C_re = NULL, *C_im = NULL;
+    int32_t ndim_F, layout, ax;
+    int64_t shape_F[OTI_ND_MAXDIM];
+    uint64_t M;
+    ord_t top;
+    int st = OTI_OK;
+
+    oarr_init_empty(&packed);
+
+    if (arr == NULL || res == NULL || (nb > 0 && (bases == NULL || deltas == NULL))){
+        return OTI_ERR_ARGUMENT;
+    }
+    nd_init_empty(res);
+
+    if (nb > 64){
+        pos_eff = (bases_t*)malloc((size_t)nb * sizeof(bases_t));
+        src_idx = (bases_t*)malloc((size_t)nb * sizeof(bases_t));
+        d_eff   = (coeff_t*)malloc((size_t)nb * sizeof(coeff_t));
+        D_ptrs  = (const coeff_t**)malloc((size_t)nb * sizeof(const coeff_t*));
+        if (pos_eff == NULL || src_idx == NULL || d_eff == NULL || D_ptrs == NULL){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+    }
+
+    st = dnsu_rom_prune(oarr_nact(arr), bases, nb, pos_eff, src_idx, &k_eff);
+    if (st != OTI_OK){
+        goto cleanup;
+    }
+
+    for (v = 0; v < k_eff; v++){
+        coeff_t dv = deltas[src_idx[v]];
+        if (dv != 0.0){
+            pos_eff[w_eff] = pos_eff[v];
+            d_eff[w_eff]   = dv;
+            D_ptrs[w_eff]  = &d_eff[w_eff];
+            w_eff++;
+        }
+    }
+    k_eff = w_eff;
+
+    ndim_F = oarr_ndim(arr);
+    for (ax = 0; ax < ndim_F; ax++){
+        shape_F[ax] = arr->blocks.shape[ax + 1];
+    }
+    layout = (dnob_elems_compact(arr, ND_LAYOUT_F) && !dnob_elems_compact(arr, ND_LAYOUT_C))
+           ? ND_LAYOUT_F : ND_LAYOUT_C;
+
+    st = nd_empty(NULL, ndim_F, shape_F, layout, res);
+    if (st != OTI_OK){
+        goto cleanup;
+    }
+
+    M = (uint64_t)nd_size(res);
+    if (M == 0){
+        goto cleanup;
+    }
+
+    if (dnob_elems_compact(arr, layout)){
+        C_re = oarr_data(arr);
+        C_im = C_re + oarr_bstride(arr);
+    } else {
+        dnob_shape_t St = dnob_shape_of(arr);
+        St.layout = layout;
+        st = dnob_pack(arr, &St, &packed);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+        C_re = oarr_data(&packed);
+        C_im = C_re + oarr_bstride(&packed);
+    }
+
+    top = (oarr_nact(arr) == 0) ? 0
+        : ((oarr_act_order(arr) < oarr_trc_order(arr)) ? oarr_act_order(arr) : oarr_trc_order(arr));
+
+    if (top > 0 && k_eff > 0 && k_eff < oarr_nact(arr)){
+        ndir_t n_im = 0;
+        if (sshelp_ndir_total_checked(k_eff, top, &n_im) != SSHELP_OK){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+        im_map = (n_im <= 512) ? map_stk : (uint64_t*)malloc((size_t)n_im * sizeof(uint64_t));
+        if (im_map == NULL){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+        st = oti_rom_build_im_map(pos_eff, k_eff, oarr_nact(arr), top, im_map);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+    }
+
+    if (top > 0 && k_eff > 0){
+        int64_t bs = (oarr_data(&packed) != NULL) ? oarr_bstride(&packed) : oarr_bstride(arr);
+        if ((uint64_t)bs != M){
+            coeff_t* owned = NULL;
+            oarr_free(&packed);
+            st = dnou_rom_pack_F(arr, pos_eff, k_eff, top, layout, &C_re, &C_im, &packed, &owned);
+            if (st == OTI_OK){
+                st = oti_rom_eval_real_outer_core(C_re, C_im,
+                                                  (owned == NULL && k_eff < oarr_nact(arr)) ? im_map : NULL,
+                                                  M, k_eff, top, D_ptrs, 1u, nd_f64(res));
+            }
+            free(owned);
+            goto cleanup;
+        }
+    }
+
+    st = oti_rom_eval_real_outer_core(C_re, C_im, im_map, M, k_eff, top, D_ptrs, 1u, nd_f64(res));
+
+cleanup:
+    oarr_free(&packed);
+    if (st != OTI_OK){
+        nd_release(res);
+    }
+    if (im_map != NULL && im_map != map_stk){ free(im_map); }
+    if (pos_eff != pos_stk){ free(pos_eff); }
+    if (src_idx != src_stk){ free(src_idx); }
+    if (d_eff != d_stk){ free(d_eff); }
+    if (D_ptrs != dp_stk){ free(D_ptrs); }
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarr_rom_eval_real_to(const oarr_t* arr, const bases_t* bases, bases_t nb,
+                          const ndarr_t* const* deltas, int32_t mode, ndarr_t* res){
+
+    bases_t pos_stk[64], src_stk[64], k_eff = 0, v;
+    const coeff_t* dp_stk[64];
+    ndarr_t own_stk[64];
+    bases_t *pos_eff = pos_stk, *src_idx = src_stk;
+    const coeff_t** D_ptrs = dp_stk;
+    ndarr_t* D_own = own_stk;
+    int32_t ndim_pts = 0, ndim_F, ndim_out, ax;
+    int64_t shape_pts[OTI_ND_MAXDIM], shape_F[OTI_ND_MAXDIM], shape_out[OTI_ND_MAXDIM];
+    ord_t top;
+    int st = OTI_OK;
+
+    if (arr == NULL || res == NULL || (nb > 0 && (bases == NULL || deltas == NULL))){
+        return OTI_ERR_ARGUMENT;
+    }
+    if (mode != OTI_ROM_OUTER && mode != OTI_ROM_ELEMENTWISE){
+        return OTI_ERR_ARGUMENT;
+    }
+    nd_init_empty(res);
+
+    for (v = 0; v < nb; v++){
+        if (deltas[v] == NULL){
+            return OTI_ERR_ARGUMENT;
+        }
+        if (deltas[v]->dtype != OTI_F64){
+            return OTI_ERR_DTYPE;
+        }
+    }
+
+    if (nb > 0){
+        st = nd_broadcast_shapes((int32_t)nb, deltas, &ndim_pts, shape_pts);
+        if (st != OTI_OK){
+            return st;
+        }
+    }
+
+    ndim_F = oarr_ndim(arr);
+    for (ax = 0; ax < ndim_F; ax++){
+        shape_F[ax] = arr->blocks.shape[ax + 1];
+    }
+
+    if (mode == OTI_ROM_OUTER && ndim_pts == 0){
+        coeff_t d1_stk[64];
+        coeff_t* d1 = (nb <= 64) ? d1_stk : (coeff_t*)malloc((size_t)nb * sizeof(coeff_t));
+        if (nb > 0 && d1 == NULL){
+            return OTI_ERR_MEMORY;
+        }
+        for (v = 0; v < nb; v++){
+            d1[v] = nd_f64(deltas[v])[0];
+        }
+        st = oarr_rom_eval_real_1pt_to(arr, bases, nb, d1, res);
+        if (d1 != d1_stk){ free(d1); }
+        return st;
+    }
+
+    if (nb > 64){
+        pos_eff = (bases_t*)malloc((size_t)nb * sizeof(bases_t));
+        src_idx = (bases_t*)malloc((size_t)nb * sizeof(bases_t));
+        D_ptrs  = (const coeff_t**)malloc((size_t)nb * sizeof(const coeff_t*));
+        D_own   = (ndarr_t*)malloc((size_t)nb * sizeof(ndarr_t));
+        if (pos_eff == NULL || src_idx == NULL || D_ptrs == NULL || D_own == NULL){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+    }
+    for (v = 0; v < nb; v++){
+        nd_init_empty(&D_own[v]);
+    }
+
+    st = dnsu_rom_prune(oarr_nact(arr), bases, nb, pos_eff, src_idx, &k_eff);
+    if (st != OTI_OK){
+        goto cleanup;
+    }
+
+    top = (oarr_nact(arr) == 0) ? 0
+        : ((oarr_act_order(arr) < oarr_trc_order(arr)) ? oarr_act_order(arr) : oarr_trc_order(arr));
+
+    if (mode == OTI_ROM_OUTER){
+        oarr_t packed;
+        coeff_t* c_owned = NULL;
+        const coeff_t *C_re = NULL, *C_im = NULL;
+        uint64_t P = 1, M = 1;
+
+        oarr_init_empty(&packed);
+
+        if (ndim_pts + ndim_F > OTI_ND_MAXDIM){
+            st = OTI_ERR_SIZE;
+            goto cleanup;
+        }
+        ndim_out = ndim_pts + ndim_F;
+        for (ax = 0; ax < ndim_pts; ax++){
+            shape_out[ax] = shape_pts[ax];
+            P *= (uint64_t)shape_pts[ax];
+        }
+        for (ax = 0; ax < ndim_F; ax++){
+            shape_out[ndim_pts + ax] = shape_F[ax];
+            M *= (uint64_t)shape_F[ax];
+        }
+
+        st = nd_empty(NULL, ndim_out, shape_out, ND_LAYOUT_C, res);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+        if (P == 0 || M == 0){
+            goto cleanup;
+        }
+
+        st = dnou_rom_pack_F(arr, pos_eff, k_eff, top, ND_LAYOUT_C, &C_re, &C_im, &packed, &c_owned);
+        if (st != OTI_OK){
+            oarr_free(&packed);
+            free(c_owned);
+            goto cleanup;
+        }
+
+        if (top > 0 && k_eff > 0){
+            for (v = 0; v < k_eff; v++){
+                const ndarr_t* src = deltas[src_idx[v]];
+                if ((src->flags & ND_C_CONTIG) && dnsu_nd_same_shape(src, ndim_pts, shape_pts)){
+                    D_ptrs[v] = nd_f64(src);
+                } else {
+                    ndarr_t bview;
+                    nd_init_empty(&bview);
+                    st = nd_view_broadcast_to(src, ndim_pts, shape_pts, &bview);
+                    if (st == OTI_OK){
+                        st = nd_copy(NULL, &bview, ND_LAYOUT_C, &D_own[v]);
+                    }
+                    if (st != OTI_OK){
+                        oarr_free(&packed);
+                        free(c_owned);
+                        goto cleanup;
+                    }
+                    D_ptrs[v] = nd_f64(&D_own[v]);
+                }
+            }
+        }
+
+        st = oti_rom_eval_real_outer_core(C_re, C_im, NULL, M, k_eff, top, D_ptrs, P, nd_f64(res));
+        oarr_free(&packed);
+        free(c_owned);
+    } else {
+        ndarr_t F_elem, F_bcast;
+        const ndarr_t* bops[2];
+        int64_t* D_strides = NULL;
+        uint64_t map_stk[512];
+        uint64_t* im_map = NULL;
+
+        nd_init_empty(&F_elem);
+        nd_init_empty(&F_bcast);
+        F_elem.ndim  = ndim_F;
+        F_elem.dtype = OTI_F64;
+        F_elem.data  = oarr_data(arr);
+        for (ax = 0; ax < ndim_F; ax++){
+            F_elem.shape[ax]   = arr->blocks.shape[ax + 1];
+            F_elem.strides[ax] = arr->blocks.strides[ax + 1];
+        }
+
+        if (nb > 0){
+            ndarr_t pts_desc;
+            nd_init_empty(&pts_desc);
+            pts_desc.ndim  = ndim_pts;
+            pts_desc.dtype = OTI_F64;
+            for (ax = 0; ax < ndim_pts; ax++){
+                pts_desc.shape[ax] = shape_pts[ax];
+            }
+            bops[0] = &F_elem;
+            bops[1] = &pts_desc;
+            st = nd_broadcast_shapes(2, bops, &ndim_out, shape_out);
+            if (st != OTI_OK){
+                goto cleanup;
+            }
+        } else {
+            ndim_out = ndim_F;
+            for (ax = 0; ax < ndim_F; ax++){
+                shape_out[ax] = shape_F[ax];
+            }
+        }
+
+        st = nd_empty(NULL, ndim_out, shape_out, ND_LAYOUT_C, res);
+        if (st != OTI_OK || nd_size(res) == 0){
+            goto cleanup;
+        }
+
+        st = nd_view_broadcast_to(&F_elem, ndim_out, shape_out, &F_bcast);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+
+        if (top > 0 && k_eff > 0){
+            if (ndim_out > 0){
+                D_strides = (int64_t*)malloc((size_t)k_eff * (size_t)ndim_out * sizeof(int64_t));
+                if (D_strides == NULL){
+                    st = OTI_ERR_MEMORY;
+                    goto cleanup;
+                }
+            }
+            for (v = 0; v < k_eff; v++){
+                ndarr_t dv;
+                nd_init_empty(&dv);
+                st = nd_view_broadcast_to(deltas[src_idx[v]], ndim_out, shape_out, &dv);
+                if (st != OTI_OK){
+                    free(D_strides);
+                    goto cleanup;
+                }
+                D_ptrs[v] = nd_f64(&dv);
+                for (ax = 0; ax < ndim_out; ax++){
+                    D_strides[(size_t)v * (size_t)ndim_out + (size_t)ax] = dv.strides[ax];
+                }
+            }
+            if (k_eff < oarr_nact(arr)){
+                ndir_t n_im = 0;
+                if (sshelp_ndir_total_checked(k_eff, top, &n_im) != SSHELP_OK){
+                    free(D_strides);
+                    st = OTI_ERR_MEMORY;
+                    goto cleanup;
+                }
+                im_map = (n_im <= 512) ? map_stk
+                       : (uint64_t*)malloc((size_t)n_im * sizeof(uint64_t));
+                if (im_map == NULL){
+                    free(D_strides);
+                    st = OTI_ERR_MEMORY;
+                    goto cleanup;
+                }
+                st = oti_rom_build_im_map(pos_eff, k_eff, oarr_nact(arr), top, im_map);
+                if (st != OTI_OK){
+                    if (im_map != map_stk){ free(im_map); }
+                    free(D_strides);
+                    goto cleanup;
+                }
+            }
+        }
+
+        st = oti_rom_eval_real_elem_core(oarr_data(arr), oarr_bstride(arr), F_bcast.strides,
+                                         im_map, k_eff, top, D_ptrs, D_strides,
+                                         ndim_out, shape_out, nd_f64(res));
+        if (im_map != NULL && im_map != map_stk){ free(im_map); }
+        free(D_strides);
+    }
+
+cleanup:
+    for (v = 0; v < nb; v++){
+        nd_release(&D_own[v]);
+    }
+    if (st != OTI_OK){
+        nd_release(res);
+    }
+    if (pos_eff != pos_stk){ free(pos_eff); }
+    if (src_idx != src_stk){ free(src_idx); }
+    if (D_ptrs != dp_stk){ free(D_ptrs); }
+    if (D_own != own_stk){ free(D_own); }
+    return st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarr_rom_eval_oti_to(const oarr_t* arr, const bases_t* bases, bases_t nb,
+                         const oarr_t* const* deltas, ord_t trc_out, int32_t mode, oarr_t* res,
+                         dhelpl_t dhl){
+
+    bases_t pos_stk[64], src_stk[64], k_eff = 0, ku = 0, v;
+    ord_t dact_stk[64];
+    const coeff_t* dp_stk[64];
+    bases_t *pos_eff = pos_stk, *src_idx = src_stk;
+    ord_t* d_act = dact_stk;
+    const coeff_t** D_ptrs = dp_stk;
+    oarr_t* D_own = NULL;
+    oarr_t local;
+    int32_t ndim_pts = 0, ndim_F, ndim_out, ax;
+    int64_t shape_pts[OTI_ND_MAXDIM], shape_F[OTI_ND_MAXDIM], shape_out[OTI_ND_MAXDIM];
+    dnob_shape_t S_out;
+    uint64_t nblocks = 0, sz_out = 0;
+    size_t need = 0;
+    ord_t top, out_act = 0;
+    int st = OTI_OK;
+
+    oarr_init_empty(&local);
+
+    if (arr == NULL || res == NULL || (nb > 0 && (bases == NULL || deltas == NULL))){
+        return OTI_ERR_ARGUMENT;
+    }
+    if (trc_out > _MAXORDER_OTI){
+        return OTI_ERR_INDEX;
+    }
+    if (mode != OTI_ROM_OUTER && mode != OTI_ROM_ELEMENTWISE){
+        return OTI_ERR_ARGUMENT;
+    }
+    if (!dnou_rom_res_writeable(res)){
+        return OTI_ERR_READONLY;
+    }
+
+    for (v = 0; v < nb; v++){
+        if (deltas[v] == NULL){
+            return OTI_ERR_ARGUMENT;
+        }
+    }
+
+    st = dnou_rom_bcast_deltas(nb, deltas, &ndim_pts, shape_pts);
+    if (st != OTI_OK){
+        return st;
+    }
+
+    ndim_F = oarr_ndim(arr);
+    for (ax = 0; ax < ndim_F; ax++){
+        shape_F[ax] = arr->blocks.shape[ax + 1];
+    }
+
+    if (nb > 64){
+        pos_eff = (bases_t*)malloc((size_t)nb * sizeof(bases_t));
+        src_idx = (bases_t*)malloc((size_t)nb * sizeof(bases_t));
+        d_act   = (ord_t*)malloc((size_t)nb * sizeof(ord_t));
+        D_ptrs  = (const coeff_t**)malloc((size_t)nb * sizeof(const coeff_t*));
+        if (pos_eff == NULL || src_idx == NULL || d_act == NULL || D_ptrs == NULL){
+            st = OTI_ERR_MEMORY;
+            goto cleanup;
+        }
+    }
+
+    st = dnsu_rom_prune(oarr_nact(arr), bases, nb, pos_eff, src_idx, &k_eff);
+    if (st != OTI_OK){
+        goto cleanup;
+    }
+
+    top = (oarr_nact(arr) == 0) ? 0
+        : ((oarr_act_order(arr) < oarr_trc_order(arr)) ? oarr_act_order(arr) : oarr_trc_order(arr));
+
+    if (top > 0 && k_eff > 0){
+        for (v = 0; v < k_eff; v++){
+            const oarr_t* dv = deltas[src_idx[v]];
+            ord_t dt = (oarr_nact(dv) == 0) ? 0
+                     : ((oarr_act_order(dv) < oarr_trc_order(dv)) ? oarr_act_order(dv) : oarr_trc_order(dv));
+            if (dt > trc_out){ dt = trc_out; }
+            if (dt > 0 && oarr_nact(dv) > ku){
+                ku = oarr_nact(dv);
+            }
+        }
+    }
+
+    if (mode == OTI_ROM_OUTER){
+        oarr_t packed;
+        coeff_t* c_owned = NULL;
+        const coeff_t *C_re = NULL, *C_im = NULL;
+        uint64_t P = 1, M = 1;
+        int32_t out_layout;
+
+        oarr_init_empty(&packed);
+
+        if (ndim_pts + ndim_F > DNOB_MAX_SDIM){
+            st = OTI_ERR_SIZE;
+            goto cleanup;
+        }
+        ndim_out = ndim_pts + ndim_F;
+        for (ax = 0; ax < ndim_pts; ax++){
+            shape_out[ax] = shape_pts[ax];
+            P *= (uint64_t)shape_pts[ax];
+        }
+        for (ax = 0; ax < ndim_F; ax++){
+            shape_out[ndim_pts + ax] = shape_F[ax];
+            M *= (uint64_t)shape_F[ax];
+        }
+        out_layout = (ndim_pts > 0) ? ND_LAYOUT_C
+                   : ((dnob_elems_compact(arr, ND_LAYOUT_F)
+                       && !dnob_elems_compact(arr, ND_LAYOUT_C)) ? ND_LAYOUT_F : ND_LAYOUT_C);
+
+        S_out.sdim = ndim_out;
+        S_out.layout = out_layout;
+        for (ax = 0; ax < ndim_out; ax++){
+            S_out.ext[ax] = (uint64_t)shape_out[ax];
+        }
+
+        st = dnob_layout_size(ku, trc_out, &S_out, 1, &nblocks, &sz_out, &need);
+        if (st == OTI_OK){
+            st = dnob_new_owned(&local, need, ku, trc_out);
+        }
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+        dnob_set_layout(&local, nblocks, &S_out);
+
+        if (P == 0 || M == 0){
+            oarr_set_act_order(&local, 0);
+            st = dnob_store(&local, res);
+            goto cleanup;
+        }
+
+        st = dnou_rom_pack_F(arr, pos_eff, k_eff, top, out_layout, &C_re, &C_im, &packed, &c_owned);
+        if (st != OTI_OK){
+            oarr_free(&packed);
+            free(c_owned);
+            goto cleanup;
+        }
+
+        if (top > 0 && k_eff > 0){
+            D_own = (oarr_t*)malloc((size_t)k_eff * sizeof(oarr_t));
+            if (D_own == NULL){
+                oarr_free(&packed);
+                free(c_owned);
+                st = OTI_ERR_MEMORY;
+                goto cleanup;
+            }
+            for (v = 0; v < k_eff; v++){
+                oarr_init_empty(&D_own[v]);
+            }
+            for (v = 0; v < k_eff; v++){
+                const oarr_t* dv = deltas[src_idx[v]];
+                ord_t dt = (oarr_nact(dv) == 0) ? 0
+                         : ((oarr_act_order(dv) < oarr_trc_order(dv)) ? oarr_act_order(dv) : oarr_trc_order(dv));
+                d_act[v] = (dt < trc_out) ? dt : trc_out;
+                st = dnou_rom_expand_delta_outer(dv, ku, trc_out, ndim_pts, shape_pts, P,
+                                                 &D_ptrs[v], &D_own[v]);
+                if (st != OTI_OK){
+                    oarr_free(&packed);
+                    free(c_owned);
+                    goto cleanup;
+                }
+            }
+        }
+
+        st = oti_rom_eval_oti_outer_core(C_re, C_im, NULL, M, k_eff, top, D_ptrs, d_act,
+                                         P, ku, trc_out, oarr_data(&local), &out_act, dhl);
+        oarr_free(&packed);
+        free(c_owned);
+    } else {
+        ndarr_t F_elem, F_bcast;
+        const ndarr_t* bops[2];
+        int64_t* D_strides = NULL;
+        int64_t* D_bstrides = NULL;
+        uint64_t map_stk[512];
+        uint64_t* im_map = NULL;
+
+        nd_init_empty(&F_elem);
+        nd_init_empty(&F_bcast);
+        F_elem.ndim  = ndim_F;
+        F_elem.dtype = OTI_F64;
+        F_elem.data  = oarr_data(arr);
+        for (ax = 0; ax < ndim_F; ax++){
+            F_elem.shape[ax]   = arr->blocks.shape[ax + 1];
+            F_elem.strides[ax] = arr->blocks.strides[ax + 1];
+        }
+
+        if (nb > 0){
+            ndarr_t pts_desc;
+            nd_init_empty(&pts_desc);
+            pts_desc.ndim  = ndim_pts;
+            pts_desc.dtype = OTI_F64;
+            for (ax = 0; ax < ndim_pts; ax++){
+                pts_desc.shape[ax] = shape_pts[ax];
+            }
+            bops[0] = &F_elem;
+            bops[1] = &pts_desc;
+            st = nd_broadcast_shapes(2, bops, &ndim_out, shape_out);
+            if (st != OTI_OK){
+                goto cleanup;
+            }
+        } else {
+            ndim_out = ndim_F;
+            for (ax = 0; ax < ndim_F; ax++){
+                shape_out[ax] = shape_F[ax];
+            }
+        }
+        if (ndim_out > DNOB_MAX_SDIM){
+            st = OTI_ERR_SIZE;
+            goto cleanup;
+        }
+
+        S_out.sdim = ndim_out;
+        S_out.layout = ND_LAYOUT_C;
+        for (ax = 0; ax < ndim_out; ax++){
+            S_out.ext[ax] = (uint64_t)shape_out[ax];
+        }
+
+        st = dnob_layout_size(ku, trc_out, &S_out, 1, &nblocks, &sz_out, &need);
+        if (st == OTI_OK){
+            st = dnob_new_owned(&local, need, ku, trc_out);
+        }
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+        dnob_set_layout(&local, nblocks, &S_out);
+
+        if (sz_out == 0){
+            oarr_set_act_order(&local, 0);
+            st = dnob_store(&local, res);
+            goto cleanup;
+        }
+
+        st = nd_view_broadcast_to(&F_elem, ndim_out, shape_out, &F_bcast);
+        if (st != OTI_OK){
+            goto cleanup;
+        }
+
+        if (top > 0 && k_eff > 0){
+            D_own = (oarr_t*)malloc((size_t)k_eff * sizeof(oarr_t));
+            D_bstrides = (int64_t*)malloc((size_t)k_eff * sizeof(int64_t));
+            if (ndim_out > 0){
+                D_strides = (int64_t*)malloc((size_t)k_eff * (size_t)ndim_out * sizeof(int64_t));
+            }
+            if (D_own == NULL || D_bstrides == NULL || (ndim_out > 0 && D_strides == NULL)){
+                free(D_bstrides);
+                free(D_strides);
+                st = OTI_ERR_MEMORY;
+                goto cleanup;
+            }
+            for (v = 0; v < k_eff; v++){
+                oarr_init_empty(&D_own[v]);
+            }
+
+            for (v = 0; v < k_eff; v++){
+                const oarr_t* dv = deltas[src_idx[v]];
+                bases_t kd = oarr_nact(dv);
+                ord_t dt = (kd == 0) ? 0
+                         : ((oarr_act_order(dv) < oarr_trc_order(dv)) ? oarr_act_order(dv) : oarr_trc_order(dv));
+                ndarr_t d_elem, d_bcast;
+                int32_t d_nd = oarr_ndim(dv);
+                int64_t d_sh[OTI_ND_MAXDIM];
+                const coeff_t* d_ptr = NULL;
+                int64_t d_bs = 0;
+
+                if (dt > trc_out){ dt = trc_out; }
+                d_act[v] = dt;
+
+                for (ax = 0; ax < d_nd; ax++){
+                    d_sh[ax] = dv->blocks.shape[ax + 1];
+                }
+
+                if (dt == 0 || (kd == ku && oarr_trc_order(dv) >= trc_out)){
+                    d_ptr = oarr_data(dv);
+                    d_bs  = oarr_bstride(dv);
+                    nd_init_empty(&d_elem);
+                    d_elem.ndim  = d_nd;
+                    d_elem.dtype = OTI_F64;
+                    d_elem.data  = (void*)d_ptr;
+                    for (ax = 0; ax < d_nd; ax++){
+                        d_elem.shape[ax]   = dv->blocks.shape[ax + 1];
+                        d_elem.strides[ax] = dv->blocks.strides[ax + 1];
+                    }
+                } else {
+                    uint64_t d_P = 1;
+                    for (ax = 0; ax < d_nd; ax++){
+                        d_P *= (uint64_t)d_sh[ax];
+                    }
+                    st = dnou_rom_expand_delta_outer(dv, ku, trc_out, d_nd, d_sh, d_P,
+                                                     &d_ptr, &D_own[v]);
+                    if (st != OTI_OK){
+                        free(D_bstrides);
+                        free(D_strides);
+                        goto cleanup;
+                    }
+                    d_bs = (int64_t)d_P;
+                    nd_init_empty(&d_elem);
+                    d_elem.ndim  = d_nd;
+                    d_elem.dtype = OTI_F64;
+                    d_elem.data  = (void*)d_ptr;
+                    if (d_nd > 0){
+                        int64_t stride = 1;
+                        for (ax = d_nd - 1; ax >= 0; ax--){
+                            d_elem.shape[ax]   = d_sh[ax];
+                            d_elem.strides[ax] = stride;
+                            stride *= d_sh[ax];
+                        }
+                    }
+                }
+
+                nd_init_empty(&d_bcast);
+                st = nd_view_broadcast_to(&d_elem, ndim_out, shape_out, &d_bcast);
+                if (st != OTI_OK){
+                    free(D_bstrides);
+                    free(D_strides);
+                    goto cleanup;
+                }
+                D_ptrs[v]     = nd_f64(&d_bcast);
+                D_bstrides[v] = d_bs;
+                for (ax = 0; ax < ndim_out; ax++){
+                    D_strides[(size_t)v * (size_t)ndim_out + (size_t)ax] = d_bcast.strides[ax];
+                }
+            }
+
+            if (k_eff < oarr_nact(arr)){
+                ndir_t n_im = 0;
+                if (sshelp_ndir_total_checked(k_eff, top, &n_im) != SSHELP_OK){
+                    free(D_bstrides);
+                    free(D_strides);
+                    st = OTI_ERR_MEMORY;
+                    goto cleanup;
+                }
+                im_map = (n_im <= 512) ? map_stk
+                       : (uint64_t*)malloc((size_t)n_im * sizeof(uint64_t));
+                if (im_map == NULL){
+                    free(D_bstrides);
+                    free(D_strides);
+                    st = OTI_ERR_MEMORY;
+                    goto cleanup;
+                }
+                st = oti_rom_build_im_map(pos_eff, k_eff, oarr_nact(arr), top, im_map);
+                if (st != OTI_OK){
+                    if (im_map != map_stk){ free(im_map); }
+                    free(D_bstrides);
+                    free(D_strides);
+                    goto cleanup;
+                }
+            }
+        }
+
+        st = oti_rom_eval_oti_elem_core(oarr_data(arr), oarr_bstride(arr), F_bcast.strides,
+                                        im_map, k_eff, top, D_ptrs, D_bstrides, D_strides, d_act,
+                                        ndim_out, shape_out, ku, trc_out,
+                                        oarr_data(&local), &out_act, dhl);
+        if (im_map != NULL && im_map != map_stk){ free(im_map); }
+        free(D_bstrides);
+        free(D_strides);
+    }
+
+    if (st == OTI_OK){
+        oarr_set_act_order(&local, out_act);
+        st = dnob_store(&local, res);
+    }
+
+cleanup:
+    if (D_own != NULL){
+        for (v = 0; v < k_eff; v++){
+            oarr_free(&D_own[v]);
+        }
+        free(D_own);
+    }
+    oarr_free(&local);
+    if (pos_eff != pos_stk){ free(pos_eff); }
+    if (src_idx != src_stk){ free(src_idx); }
+    if (d_act != dact_stk){ free(d_act); }
+    if (D_ptrs != dp_stk){ free(D_ptrs); }
+    return st;
 
 }
 // -------------------------------------------------------------------------------------------------------

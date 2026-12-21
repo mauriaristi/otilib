@@ -15,6 +15,15 @@ cdef extern from "oti/dense.h" nogil:
     int oti_trunc_sub_to(ord_t order, const otinum_t* num1, const otinum_t* num2, otinum_t* res)
     coeff_t oti_rom_eval(const otinum_t* num, const coeff_t* deltas)
     int oti_rom_eval_points(const otinum_t* num, const coeff_t* deltas, uint64_t npts, coeff_t* out)
+    int oti_rom_eval_bases(const otinum_t* num, const bases_t* bases, bases_t nb, const coeff_t* deltas,
+                           coeff_t* out)
+    int oti_rom_eval_points_v2(const otinum_t* num, const bases_t* bases, bases_t nb,
+                               const coeff_t* deltas, uint64_t npts, coeff_t* out)
+    int oti_rom_eval_real_to(const otinum_t* num, const bases_t* bases, bases_t nb,
+                             const ndarr_t* const* deltas, ndarr_t* res)
+    int oti_rom_eval_oti_scalar_to(const otinum_t* num, const bases_t* bases, bases_t nb,
+                                   const otinum_t* const* deltas, ord_t trc_out, otinum_t* res,
+                                   dhelpl_t dhl)
     void oti_get_all_ims_to(const otinum_t* num, bases_t nbasis, ord_t order, int derivs, coeff_t* out,
                             uint64_t stride)
     bases_t oti_order_max_base(ord_t p, const otinum_t* num)
@@ -30,6 +39,15 @@ cdef extern from "oti/dense.h" nogil:
     int oarr_trunc_sub_OO_to(ord_t order, const oarr_t* A, const oarr_t* B, oarr_t* res)
     int oarr_dot_product_OO_to(const oarr_t* A, const oarr_t* B, otinum_t* res, dhelpl_t dhl)
     int oarr_rom_eval_to(const oarr_t* arr, const coeff_t* deltas, oarr_t* res)
+    int oti_rom_eval_oti_to(const otinum_t* num, const bases_t* bases, bases_t nb,
+                            const oarr_t* const* deltas, ord_t trc_out, oarr_t* res, dhelpl_t dhl)
+    int oarr_rom_eval_real_1pt_to(const oarr_t* arr, const bases_t* bases, bases_t nb,
+                                  const coeff_t* deltas, ndarr_t* res)
+    int oarr_rom_eval_real_to(const oarr_t* arr, const bases_t* bases, bases_t nb,
+                              const ndarr_t* const* deltas, int32_t mode, ndarr_t* res)
+    int oarr_rom_eval_oti_to(const oarr_t* arr, const bases_t* bases, bases_t nb,
+                             const oarr_t* const* deltas, ord_t trc_out, int32_t mode, oarr_t* res,
+                             dhelpl_t dhl)
     int oarr_get_all_ims_to(const oarr_t* arr, bases_t nbasis, ord_t order, int derivs, coeff_t* out)
     bases_t oarr_order_max_base(ord_t p, const oarr_t* arr)
     int oarr_get_order_im_array_to(ord_t p, const oarr_t* arr, ndir_t width, coeff_t* out)

@@ -20,6 +20,7 @@
 #include <math.h>
 #include <oti/oti.h>
 #include <oti/semisparse.h>
+#include <oti/dense/soa/kernels.h>
 
 #define TOL_SPARSE 1e-13
 #define TOL_SEMI   1e-14
@@ -1511,6 +1512,207 @@ static void test_interp1d(dhelpl_t dhl){
 
 
 // *******************************************************************************************************
+static void test_rom_eval_v2(dhelpl_t dhl){
+
+    oarr_t A = oarr_init(), A_res = oarr_init(), d_oa[2];
+    otinum_t x = oti_init(), r_sc = oti_init(), d_sc[3];
+    ndarr_t nd_d[2], nd_res;
+    const ndarr_t* nd_ptrs[2];
+    const otinum_t* ot_ptrs[3];
+    const oarr_t* oa_ptrs[2];
+    bases_t bases_sub[2] = {3, 1};
+    bases_t bases_dup[2] = {1, 1};
+    bases_t bases_zero[1] = {0};
+    bases_t b123[3] = {1, 2, 3};
+    coeff_t vals_sub[2] = {0.15, -0.25};
+    coeff_t vals_123[3] = {-0.25, 0.0, 0.15};
+    coeff_t sc_out = 0.0, ref_sc = 0.0;
+    int i, bad = 0;
+
+    rng_seed(650);
+    A = build_dense(2, 3, 3, 3, 3, 0.6);
+    check(oarr_get_item_to(1, 2, &A, &x) == DN_OK, "get_item_to scalar");
+
+    // 1. oti_rom_eval_bases (out-of-order subset + exact-zero pruning + error checks).
+    check(oti_rom_eval_bases(&x, bases_sub, 2, vals_sub, &sc_out) == OTI_OK,
+          "oti_rom_eval_bases status");
+    ref_sc = oti_rom_eval(&x, vals_123);
+    check(approx_equal(sc_out, ref_sc, 1e-14), "oti_rom_eval_bases pruned match");
+    check(oti_rom_eval_bases(&x, bases_dup, 2, vals_sub, &sc_out) == OTI_ERR_ARGUMENT,
+          "oti_rom_eval_bases duplicate rejected");
+    check(oti_rom_eval_bases(&x, bases_zero, 1, vals_sub, &sc_out) == OTI_ERR_ARGUMENT,
+          "oti_rom_eval_bases base 0 rejected");
+
+    // 2. oti_rom_eval_points_v2 (pruned + empty).
+    {
+        coeff_t pts[2 * 5] = {0.1, -0.2, 0.05, 0.3, -0.1,
+                              -0.15, 0.25, 0.0, -0.05, 0.2};
+        coeff_t outp[5];
+        check(oti_rom_eval_points_v2(&x, bases_sub, 2, pts, 0, outp) == OTI_OK,
+              "oti_rom_eval_points_v2 empty");
+        check(oti_rom_eval_points_v2(&x, bases_sub, 2, pts, 5, outp) == OTI_OK,
+              "oti_rom_eval_points_v2 status");
+        for (i = 0; i < 5; i++){
+            coeff_t loc[3] = {pts[5 + i], 0.0, pts[i]};
+            bad += !approx_equal(outp[i], oti_rom_eval(&x, loc), 1e-14);
+        }
+        check(bad == 0, "oti_rom_eval_points_v2 values");
+    }
+
+    // 3. oti_rom_eval_real_to (broadcast (2,1) + (1,3) -> (2,3) + errors).
+    {
+        coeff_t d0[2] = {0.1, -0.2};
+        coeff_t d1[3] = {0.05, 0.0, -0.15};
+        int64_t sh0[2] = {2, 1}, sh1[2] = {1, 3}, sh_bad[2] = {3, 2};
+        ndarr_t nd_bad, nd_i64;
+        nd_init_empty(&nd_d[0]); nd_init_empty(&nd_d[1]); nd_init_empty(&nd_res);
+        nd_init_empty(&nd_bad); nd_init_empty(&nd_i64);
+        nd_wrap_trusted(d0, OTI_F64, 2, sh0, NULL, 0, &nd_d[0]);
+        nd_wrap_trusted(d1, OTI_F64, 2, sh1, NULL, 0, &nd_d[1]);
+        nd_ptrs[0] = &nd_d[0]; nd_ptrs[1] = &nd_d[1];
+        check(oti_rom_eval_real_to(&x, bases_sub, 2, nd_ptrs, &nd_res) == OTI_OK,
+              "oti_rom_eval_real_to status");
+        check(nd_res.ndim == 2 && nd_res.shape[0] == 2 && nd_res.shape[1] == 3,
+              "oti_rom_eval_real_to shape");
+        bad = 0;
+        for (int r = 0; r < 2; r++){
+            for (int c = 0; c < 3; c++){
+                coeff_t loc[3] = {d1[c], 0.0, d0[r]};
+                bad += !approx_equal(nd_f64(&nd_res)[r * 3 + c], oti_rom_eval(&x, loc), 1e-14);
+            }
+        }
+        check(bad == 0, "oti_rom_eval_real_to values");
+        nd_release(&nd_res);
+
+        nd_wrap_trusted(d0, OTI_F64, 2, sh_bad, NULL, 0, &nd_bad);
+        nd_ptrs[1] = &nd_bad;
+        check(oti_rom_eval_real_to(&x, bases_sub, 2, nd_ptrs, &nd_res) == OTI_ERR_SHAPE,
+              "oti_rom_eval_real_to bad shape");
+        nd_wrap_trusted(d0, OTI_I64, 2, sh0, NULL, 0, &nd_i64);
+        nd_ptrs[1] = &nd_i64;
+        check(oti_rom_eval_real_to(&x, bases_sub, 2, nd_ptrs, &nd_res) == OTI_ERR_DTYPE,
+              "oti_rom_eval_real_to bad dtype");
+    }
+
+    // 4. oti_rom_eval_oti_scalar_to (mixed real + OTI + aliasing + order override).
+    {
+        otinum_t ref_o = oti_init();
+        d_sc[0] = oti_create_empty(2, 2);
+        d_sc[0].re = 0.1; d_sc[0].p_im[0] = 0.25; d_sc[0].act_order = 1;
+        d_sc[1] = oti_create_r(-0.05, 0);
+        d_sc[2] = oti_create_empty(2, 2);
+        d_sc[2].re = -0.15; d_sc[2].p_im[1] = 0.1; d_sc[2].p_im[4] = 0.05; d_sc[2].act_order = 2;
+        ot_ptrs[0] = &d_sc[0]; ot_ptrs[1] = &d_sc[1]; ot_ptrs[2] = &d_sc[2];
+
+        check(oti_rom_eval_oti_scalar_to(&x, b123, 3, ot_ptrs, 2, &r_sc, dhl) == OTI_OK,
+              "oti_rom_eval_oti_scalar_to status");
+        check(r_sc.nact == 2 && r_sc.trc_order == 2, "oti_rom_eval_oti_scalar_to meta");
+        check(oti_copy_to(&r_sc, &ref_o) == OTI_OK, "copy ref_o");
+        check(oti_rom_eval_oti_scalar_to(&x, b123, 3, ot_ptrs, 2, &d_sc[0], dhl) == OTI_OK,
+              "oti_rom_eval_oti_scalar_to aliased delta");
+        check(approx_equal(d_sc[0].re, ref_o.re, 1e-14)
+              && approx_equal(d_sc[0].p_im[0], ref_o.p_im[0], 1e-14)
+              && approx_equal(d_sc[0].p_im[4], ref_o.p_im[4], 1e-14),
+              "oti_rom_eval_oti_scalar_to aliased match");
+        d_sc[0].re = 0.1; d_sc[0].p_im[0] = 0.25; d_sc[0].p_im[4] = 0.0; d_sc[0].act_order = 1;
+        check(oti_rom_eval_oti_scalar_to(&x, b123, 3, ot_ptrs, 1, &r_sc, dhl) == OTI_OK
+              && r_sc.trc_order == 1
+              && approx_equal(r_sc.p_im[0], ref_o.p_im[0], 1e-14),
+              "oti_rom_eval_oti_scalar_to order=1 override");
+        oti_free(&ref_o);
+        oti_free(&d_sc[0]); oti_free(&d_sc[1]); oti_free(&d_sc[2]);
+    }
+
+    // 5. oarr_rom_eval_real_1pt_to and oarr_rom_eval_real_to (OUTER & ELEMENTWISE).
+    {
+        coeff_t d0[4] = {0.1, -0.1, 0.2, 0.05};
+        coeff_t d1[4] = {-0.05, 0.15, 0.0, -0.2};
+        int64_t sh4[1] = {4}, sh13[2] = {1, 3};
+        nd_init_empty(&nd_res);
+        check(oarr_rom_eval_real_1pt_to(&A, bases_sub, 2, vals_sub, &nd_res) == OTI_OK,
+              "oarr_rom_eval_real_1pt_to status");
+        check(nd_res.ndim == 2 && nd_res.shape[0] == 2 && nd_res.shape[1] == 3,
+              "oarr_rom_eval_real_1pt_to shape");
+        nd_release(&nd_res);
+
+        nd_init_empty(&nd_d[0]); nd_init_empty(&nd_d[1]);
+        nd_wrap_trusted(d0, OTI_F64, 1, sh4, NULL, 0, &nd_d[0]);
+        nd_wrap_trusted(d1, OTI_F64, 1, sh4, NULL, 0, &nd_d[1]);
+        nd_ptrs[0] = &nd_d[0]; nd_ptrs[1] = &nd_d[1];
+        check(oarr_rom_eval_real_to(&A, bases_sub, 2, nd_ptrs, OTI_ROM_OUTER, &nd_res) == OTI_OK,
+              "oarr_rom_eval_real_to OUTER status");
+        check(nd_res.ndim == 3 && nd_res.shape[0] == 4 && nd_res.shape[1] == 2 && nd_res.shape[2] == 3,
+              "oarr_rom_eval_real_to OUTER shape");
+        nd_release(&nd_res);
+
+        nd_wrap_trusted(d0, OTI_F64, 2, sh13, NULL, 0, &nd_d[0]);
+        nd_wrap_trusted(d1, OTI_F64, 2, sh13, NULL, 0, &nd_d[1]);
+        check(oarr_rom_eval_real_to(&A, bases_sub, 2, nd_ptrs, OTI_ROM_ELEMENTWISE, &nd_res) == OTI_OK,
+              "oarr_rom_eval_real_to ELEM status");
+        check(nd_res.ndim == 2 && nd_res.shape[0] == 2 && nd_res.shape[1] == 3,
+              "oarr_rom_eval_real_to ELEM shape");
+        nd_release(&nd_res);
+    }
+
+    // 6. oarr_rom_eval_oti_to (OUTER, ELEMENTWISE, READONLY) and oti_rom_eval_oti_to.
+    {
+        d_oa[0] = oarr_init(); d_oa[1] = oarr_init();
+        oarr_zeros_to(2, 3, 1, 2, &d_oa[0]);
+        oarr_zeros_to(2, 3, 1, 2, &d_oa[1]);
+        for (i = 0; i < 3; i++){
+            oarr_data(&d_oa[0])[i] = 0.05 * (i + 1);
+            oarr_data(&d_oa[0])[3 + i] = 0.1;
+            oarr_data(&d_oa[1])[i] = -0.04 * (i + 1);
+            oarr_data(&d_oa[1])[12 + i] = 0.03;
+        }
+        oarr_set_act_order(&d_oa[0], 1);
+        oarr_set_act_order(&d_oa[1], 2);
+        oa_ptrs[0] = &d_oa[0]; oa_ptrs[1] = &d_oa[1];
+
+        check(oarr_rom_eval_oti_to(&A, bases_sub, 2, oa_ptrs, 2, OTI_ROM_OUTER, &A_res, dhl) == OTI_OK,
+              "oarr_rom_eval_oti_to OUTER status");
+        check(oarr_ndim(&A_res) == 4 && oarr_shape(&A_res, 0) == 3
+              && oarr_shape(&A_res, 1) == 1 && oarr_shape(&A_res, 2) == 2
+              && oarr_shape(&A_res, 3) == 3,
+              "oarr_rom_eval_oti_to OUTER shape");
+        oarr_free(&A_res);
+
+        {
+            oarr_t e0 = oarr_init();
+            oarr_t e1 = oarr_init();
+            const oarr_t* e_ptrs[2] = {&e0, &e1};
+            oarr_zeros_to(2, 1, 3, 2, &e0);
+            oarr_zeros_to(2, 1, 3, 2, &e1);
+            oarr_set_act_order(&e0, 1); oarr_set_act_order(&e1, 1);
+            check(oarr_rom_eval_oti_to(&A, bases_sub, 2, e_ptrs, 2, OTI_ROM_ELEMENTWISE, &A_res, dhl) == OTI_OK,
+                  "oarr_rom_eval_oti_to ELEM status");
+            check(oarr_ndim(&A_res) == 2 && oarr_shape(&A_res, 0) == 2 && oarr_shape(&A_res, 1) == 3,
+                  "oarr_rom_eval_oti_to ELEM shape");
+            A_res.blocks.flags &= ~ND_WRITEABLE;
+            check(oarr_rom_eval_oti_to(&A, bases_sub, 2, e_ptrs, 2, OTI_ROM_ELEMENTWISE, &A_res, dhl) == OTI_ERR_READONLY,
+                  "oarr_rom_eval_oti_to READONLY");
+            A_res.blocks.flags |= ND_WRITEABLE;
+            oarr_free(&e0); oarr_free(&e1); oarr_free(&A_res);
+        }
+
+        check(oti_rom_eval_oti_to(&x, bases_sub, 2, oa_ptrs, 2, &A_res, dhl) == OTI_OK,
+              "oti_rom_eval_oti_to status");
+        check(oarr_ndim(&A_res) == 2 && oarr_shape(&A_res, 0) == 3 && oarr_shape(&A_res, 1) == 1,
+              "oti_rom_eval_oti_to shape");
+        oarr_free(&A_res);
+
+        oarr_free(&d_oa[0]); oarr_free(&d_oa[1]);
+    }
+
+    oarr_free(&A);
+    oti_free(&x);
+    oti_free(&r_sc);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 int main(void){
 
     dhelpl_t dhl;
@@ -1523,6 +1725,7 @@ int main(void){
     test_dot_product(dhl);
     test_fallback_k11(dhl);
     test_rom_eval(dhl);
+    test_rom_eval_v2(dhl);
     test_layouts(dhl);
     test_moving_average(dhl);
     test_interp1d(dhl);

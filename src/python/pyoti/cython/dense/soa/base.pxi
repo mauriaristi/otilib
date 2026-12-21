@@ -1478,27 +1478,33 @@ cdef class omat:
     # ----------------------------------------------------------------------------------------------------
 
     # ****************************************************************************************************
-    def rom_eval(self, bases, deltas):
+    def rom_eval(self, bases, deltas, mode="outer", order=None):
         """
-        Evaluate the Taylor series of every element at real perturbations of the bases.
+        Evaluate the Taylor series of every element at real, OTI, or Python-object deltas.
 
-        Same call as ``matso.rom_eval``; a scalar ``deltas`` (or ``bases=None``) perturbs every
-        active base by that value (Phase 2, ``dense/order.pxi``).
+        A scalar ``deltas`` (with ``bases=None``) perturbs every active base by that value.
+        Returns a ``numpy.ndarray`` (or ``float`` if 0-D) when all deltas are real, or an
+        ``omat`` (or ``otinum`` if 0-D) when any delta is a dense OTI value.
 
         Parameters
         ----------
         bases : sequence of int or None
-            Base labels.
-        deltas : sequence of float or float
-            Perturbation of each base.
+            1-based global base labels.
+        deltas : sequence of scalar/array or scalar
+            Perturbation per base.
+        mode : {'outer', 'elementwise'}, default 'outer'
+            ``'outer'`` returns shape ``S_pts + S_F``; ``'elementwise'`` returns
+            ``broadcast(S_F, S_pts)``.
+        order : int or None, default None
+            Optional truncation order override for OTI outputs.
 
         Returns
         -------
-        omat
-            Real values of the series (truncation order 0).
+        float, numpy.ndarray, otinum, omat, or object
+            Evaluated Taylor polynomial.
         """
 
-        return _order_rom_eval(self, bases, deltas)
+        return _order_rom_eval(self, bases, deltas, mode=mode, order=order)
 
     # end function
     # ----------------------------------------------------------------------------------------------------

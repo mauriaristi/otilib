@@ -216,6 +216,75 @@ int oti_soa_kron_core(const coeff_t* A, int32_t ndim_a, const int64_t* sh_a, con
                       coeff_t* R, int64_t blk_r, bases_t k, ord_t trc, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
+
+// -------------------------------------------------------------------------------------------------------
+// -------------------------   SHARED ROM EVALUATION ENGINE (PLAN-rom_eval-optim.md)   -------------------
+// -------------------------------------------------------------------------------------------------------
+// Raw-block Taylor series evaluation kernels (R1-R4, O1-O3) shared by dense and semi-sparse.
+// All kernels use active-variable-pruned colex recurrence (zero sshelp_next_dir / unrank in inner
+// loops), fixed point tiles for thread determinism, and BLAS3 dgemm for multi-point array sweeps.
+
+enum {
+    OTI_ROM_OUTER       = 0, ///< Output shape: S_pts + S_F (batch-first).
+    OTI_ROM_ELEMENTWISE = 1  ///< Output shape: broadcast(S_F, S_pts).
+};
+
+/**
+ * @brief Builds a map from 0-based imaginary index in (k_eff, 1..top) to (k_F, 1..top).
+ *
+ * Caller allocates @p im_map with sshelp_ndir_total(k_eff, top) entries. Needed whenever
+ * k_eff < k_F (even when pos_eff is a leading prefix, order offsets differ for p >= 2).
+ */
+int oti_rom_build_im_map(const bases_t* pos_eff, bases_t k_eff, bases_t k_F, ord_t top,
+                         uint64_t* im_map);
+
+/** @brief Kernel R1: scalar F evaluated at 1 real point (zero heap alloc for small orders). */
+coeff_t oti_rom_eval_scalar_real_1pt_core(coeff_t re, const coeff_t* im, const uint64_t* im_map,
+                                          bases_t k_eff, ord_t top, const coeff_t* deltas);
+
+/** @brief Kernel R2: scalar F evaluated at P real points (L1-tiled ping-pong colex + parallel). */
+int oti_rom_eval_scalar_real_pts_core(coeff_t re, const coeff_t* im, const uint64_t* im_map,
+                                      bases_t k_eff, ord_t top, const coeff_t* const* D_ptrs,
+                                      uint64_t P, coeff_t* out);
+
+/**
+ * @brief Kernel R3: M-element array F evaluated at P real points (OUTER: P x M row-major output).
+ *
+ * @p im_map may be non-NULL for zero-copy pruned evaluation when P == 1 or M == 1; when P > 1 and
+ * M > 1, @p C_im must be compact M x N_im_eff (col-major blocks) and @p im_map must be NULL.
+ */
+int oti_rom_eval_real_outer_core(const coeff_t* C_re, const coeff_t* C_im, const uint64_t* im_map,
+                                 uint64_t M, bases_t k_eff, ord_t top,
+                                 const coeff_t* const* D_ptrs, uint64_t P, coeff_t* out);
+
+/** @brief Kernel R4: array F evaluated elementwise against broadcast real deltas (nd_iter). */
+int oti_rom_eval_real_elem_core(const coeff_t* F_data, int64_t F_bstride, const int64_t* F_strides,
+                                const uint64_t* im_map, bases_t k_eff, ord_t top,
+                                const coeff_t* const* D_ptrs, const int64_t* D_strides,
+                                int32_t ndim_out, const int64_t* shape_out, coeff_t* out);
+
+/**
+ * @brief Kernels O1/O2: scalar or M-element array F evaluated at P OTI points (OUTER).
+ *
+ * Each D_ptrs[v] points to block 0 of a SoA OTI array of length P over (ku, trc_out) with block
+ * stride P. @p out receives (1 + nimag_out) blocks of (P * M) reals. When M > 1, @p C_im must be
+ * compact M x N_im_eff and @p im_map must be NULL; when M == 1, @p im_map may be non-NULL.
+ */
+int oti_rom_eval_oti_outer_core(const coeff_t* C_re, const coeff_t* C_im, const uint64_t* im_map,
+                                uint64_t M, bases_t k_eff, ord_t top,
+                                const coeff_t* const* D_ptrs, const ord_t* D_act, uint64_t P,
+                                bases_t ku, ord_t trc_out, coeff_t* out, ord_t* out_act,
+                                dhelpl_t dhl);
+
+/** @brief Kernel O3: array F evaluated elementwise against broadcast OTI deltas. */
+int oti_rom_eval_oti_elem_core(const coeff_t* F_data, int64_t F_bstride, const int64_t* F_strides,
+                               const uint64_t* im_map, bases_t k_eff, ord_t top,
+                               const coeff_t* const* D_ptrs, const int64_t* D_bstrides,
+                               const int64_t* D_strides, const ord_t* D_act, int32_t ndim_out,
+                               const int64_t* shape_out, bases_t ku, ord_t trc_out, coeff_t* out,
+                               ord_t* out_act, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
 #ifdef __cplusplus
 }
 #endif

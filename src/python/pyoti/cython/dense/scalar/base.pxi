@@ -1504,72 +1504,33 @@ cdef class otinum:
     # ----------------------------------------------------------------------------------------------------
 
     # ****************************************************************************************************
-    def rom_eval(self, bases, deltas):
+    def rom_eval(self, bases, deltas, mode="outer", order=None):
         """
-        Evaluate the Taylor series (reduced-order model) at real perturbations of the bases.
+        Evaluate the Taylor series (reduced-order model) at real, OTI, or Python-object deltas.
 
-        Same call as ``sotinum.rom_eval``; bases not listed get a zero perturbation (``order.pxi``).
+        Supports single points and n-D arrays of perturbations (including mixed real + OTI deltas).
+        Returns a Python ``float`` / ``numpy.ndarray`` when all deltas are real, or an
+        ``otinum`` / ``omat`` when any delta is a dense OTI value.
 
         Parameters
         ----------
-        bases : sequence of int
-            Base labels.
-        deltas : sequence of float
-            Perturbation of each base.
+        bases : sequence of int or None
+            1-based global base labels, or ``None`` to broadcast scalar ``deltas`` to all active
+            bases.
+        deltas : sequence of scalar/array or scalar
+            Perturbation per base.
+        mode : {'outer', 'elementwise'}, default 'outer'
+            Ignored for scalars (``S_F == ()``).
+        order : int or None, default None
+            Optional truncation order override for OTI outputs.
 
         Returns
         -------
-        otinum
-            Real value of the series (truncation order 0).
+        float, numpy.ndarray, otinum, omat, or object
+            Evaluated Taylor polynomial.
         """
 
-        return _order_rom_eval(self, bases, deltas)
-
-    # end function
-    # ----------------------------------------------------------------------------------------------------
-
-    # ****************************************************************************************************
-    def rom_eval_array(self, bases, deltas):
-        """
-        Evaluate the Taylor series at many perturbations, given as one NumPy array per base.
-
-        Parameters
-        ----------
-        bases : sequence of int
-            Base labels.
-        deltas : sequence of numpy.ndarray
-            Perturbations of each base, all of the same shape.
-
-        Returns
-        -------
-        numpy.ndarray
-            Values of the series, of the shape of ``deltas[0]``.
-        """
-
-        return _order_rom_eval_array(self, bases, deltas)
-
-    # end function
-    # ----------------------------------------------------------------------------------------------------
-
-    # ****************************************************************************************************
-    def rom_eval_object(self, bases, deltas):
-        """
-        Evaluate the Taylor series with arbitrary objects (e.g. OTI numbers) as perturbations.
-
-        Parameters
-        ----------
-        bases : sequence of int
-            Base labels.
-        deltas : sequence of object
-            Perturbation of each base.
-
-        Returns
-        -------
-        object
-            Value of the series.
-        """
-
-        return _order_rom_eval_object(self, bases, deltas)
+        return _order_rom_eval(self, bases, deltas, mode=mode, order=order)
 
     # end function
     # ----------------------------------------------------------------------------------------------------

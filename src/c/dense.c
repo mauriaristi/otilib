@@ -1,4 +1,5 @@
 #include "oti/dense.h"
+#include "oti/dense/soa/kernels.h"
 
 #ifdef OTI_ND_DEBUG
 #include <assert.h>
@@ -49,6 +50,9 @@
 
 // Residual-based Tier-2 linear algebra (2025_IJNME.pdf) and OTI tensor contractions.
 #include "dense/soa/linalg_tier2.c"
+
+// Shared raw-block Taylor series evaluation (rom_eval) engine.
+#include "dense/soa/rom_eval.c"
 
 // Order and derivative plumbing, truncated products, rom_eval, interp1d.
 #include "dense/soa/utils.c"

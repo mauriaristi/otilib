@@ -1466,161 +1466,267 @@ def inv_block(arr, out=None):
 # --------------------------------------------------------------------------------------------------------
 
 
+cdef extern from "oti/dense/soa/kernels.h" nogil:
+
+    enum:
+        OTI_ROM_OUTER
+        OTI_ROM_ELEMENTWISE
+
+    int oti_rom_build_im_map(const bases_t *pos_eff, bases_t k_eff, bases_t k_F, ord_t top,
+                             uint64_t *im_map)
+
+
 # ********************************************************************************************************
-cdef np.ndarray _order_deltas(object bases, object deltas, bases_t nact):
+cdef object _rom_nd_to_numpy(ndarr_t *src):
     """
-    Deltas of the bases 1..nact, from a list of base labels (0 for bases not listed).
-
-    Parameters
-    ----------
-    bases : sequence of int
-        Base labels; labels above ``nact`` are ignored (their coefficients are zero).
-    deltas : sequence of float
-        One delta per base.
-    nact : int
-        Number of active bases of the value.
-
-    Returns
-    -------
-    numpy.ndarray
-        max(nact, 1) reals; entry u is the delta of base u + 1 (at least one entry, so the buffer
-        is never empty).
+    Convert a compact retained ``ndarr_t`` to a Python ``float`` (0-D) or ``np.ndarray``, then
+    release ``src``.
     """
 
-    cdef np.ndarray[np.float64_t, ndim=1] loc = np.zeros(max(<int>nact, 1), dtype=np.float64)
-    cdef object b, d
+    cdef object out
+    cdef tuple shp
+    cdef int32_t d
+    cdef np.ndarray arr
 
-    if len(bases) != len(deltas):
+    if src.ndim == 0:
+        out = float(nd_f64(src)[0])
+        nd_release(src)
+        return out
 
-        raise ValueError("Both bases and deltas must have the same dimension")
+    shp = tuple([src.shape[d] for d in range(src.ndim)])
+    if (src.flags & ND_F_CONTIG) and not (src.flags & ND_C_CONTIG):
+        arr = np.empty(shp, dtype=np.float64, order="F")
+    else:
+        arr = np.empty(shp, dtype=np.float64, order="C")
 
-    # end if
+    if arr.size > 0:
+        memcpy(arr.data, src.data, <size_t>arr.size * sizeof(coeff_t))
 
-    for b, d in zip(bases, deltas):
-
-        if b < 1 or b > 65535:
-
-            raise ValueError("rom_eval: base labels must be between 1 and 65535")
-
-        # end if
-
-        if b <= nact:
-
-            loc[b - 1] = d
-
-        # end if
-
-    # end for
-
-    return loc
+    nd_release(src)
+    return arr
 
 # end function
 # --------------------------------------------------------------------------------------------------------
 
 
 # ********************************************************************************************************
-def _order_rom_eval(value, bases, deltas):
+cdef void _rom_wrap_real_delta(object obj, coeff_t *scalar_slot, ndarr_t *desc, list keep):
     """
-    Taylor-polynomial (ROM) evaluation of a scalar or an array at real deltas.
-
-    Parameters
-    ----------
-    value : otinum or omat or arro
-        Value to evaluate.
-    bases : sequence of int or None
-        Base labels. For arrays, None (or a real ``deltas``) applies ``deltas`` to every base
-        1..nact, as sparse's fallback intends.
-    deltas : sequence of float or float
-        Delta of each base.
-
-    Returns
-    -------
-    otinum or omat or arro
-        Real value(s) (truncation order 0) of the polynomial.
+    Wrap a real scalar or real ``np.ndarray`` into a temporary ``ndarr_t`` descriptor.
     """
 
-    cdef np.ndarray loc
-    cdef otinum s_val
+    cdef np.ndarray arr
+    cdef int64_t dims[OTI_ND_MAXDIM]
+    cdef int64_t strides[OTI_ND_MAXDIM]
+    cdef int32_t d, ndim
+
+    nd_init_empty(desc)
+
+    if not isinstance(obj, np.ndarray):
+        scalar_slot[0] = <coeff_t>float(obj)
+        _status("rom_eval", nd_wrap_trusted(<void *>scalar_slot, OTI_F64, 0, NULL, NULL, 0, desc))
+        return
+
+    arr = np.asarray(obj, dtype=np.float64)
+    ndim = arr.ndim
+    if ndim > OTI_ND_MAXDIM:
+        raise ValueError(_ndmsg("rank_limit", "pyoti.dense", OTI_ND_MAXDIM))
+
+    if any(st % 8 != 0 for st in (<object>arr).strides):
+        arr = arr.copy(order="C")
+
+    keep.append(arr)
+    for d in range(ndim):
+        dims[d] = arr.shape[d]
+        strides[d] = arr.strides[d] // 8
+
+    _status("rom_eval", nd_wrap_trusted(<void *>arr.data if arr.size > 0 else NULL,
+                                        OTI_F64, ndim, dims, strides, 0, desc))
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef object _rom_check_status(int status, str mode):
+    """
+    Translate C ``rom_eval`` error statuses into Python exceptions.
+    """
+
+    if status == OTI_OK:
+        return None
+    if status == OTI_ERR_SHAPE:
+        raise ValueError("rom_eval: incompatible delta or operand shapes for mode='{0}'".format(mode))
+    if status == OTI_ERR_DTYPE:
+        raise TypeError("rom_eval: real delta arrays must have a real numeric dtype")
+    if status == OTI_ERR_INDEX:
+        raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
+    if status == OTI_ERR_ARGUMENT:
+        raise ValueError("rom_eval: invalid bases, mode, or argument")
+    _status("rom_eval", status)
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef object _rom_eval_scalar_object(const otinum_t *num, dict lookup):
+    """
+    Pruned colex-recurrence fallback for one ``otinum_t`` with arbitrary Python-object deltas.
+    """
+
+    cdef bases_t k = num.nact
+    cdef ord_t top = 0 if k == 0 else min(num.act_order, num.trc_order), p
+    cdef list eff_deltas = []
+    cdef list pos_eff = []
+    cdef bases_t u, k_eff
+    cdef uint64_t off_eff, dst, idx, nprev
+    cdef uint64_t map_stk[512]
+    cdef bases_t pos_stk[64]
+    cdef bases_t *pos_ptr = pos_stk
+    cdef uint64_t *im_map = NULL
+    cdef ndir_t n_im = 0
+    cdef coeff_t coeff
+    cdef list prev, cur
+    cdef object res, m, dv
+
+    for u in range(k):
+        b = u + 1
+        if b in lookup:
+            dv = lookup[b]
+            if not (isinstance(dv, Real) and not isinstance(dv, complex) and float(dv) == 0.0):
+                pos_eff.append(u)
+                eff_deltas.append(dv)
+
+    k_eff = <bases_t>len(eff_deltas)
+    res = num.re
+
+    if top == 0 or k_eff == 0:
+        return res
+
+    if k_eff > 64:
+        pos_ptr = <bases_t *>malloc(<size_t>k_eff * sizeof(bases_t))
+        if pos_ptr == NULL:
+            raise MemoryError("rom_eval: allocation failed")
+    for u in range(k_eff):
+        pos_ptr[u] = <bases_t>pos_eff[u]
+
+    n_im = sshelp_ndir_total(k_eff, top)
+    if k_eff < k:
+        if n_im <= 512:
+            im_map = map_stk
+        else:
+            im_map = <uint64_t *>malloc(<size_t>n_im * sizeof(uint64_t))
+            if im_map == NULL:
+                if pos_ptr != pos_stk:
+                    free(pos_ptr)
+                raise MemoryError("rom_eval: allocation failed")
+        if oti_rom_build_im_map(pos_ptr, k_eff, k, top, im_map) != OTI_OK:
+            if im_map != map_stk:
+                free(im_map)
+            if pos_ptr != pos_stk:
+                free(pos_ptr)
+            raise MemoryError("rom_eval: allocation failed")
+
+    try:
+        for u in range(k_eff):
+            coeff = num.p_im[im_map[u] if im_map != NULL else <uint64_t>u]
+            if coeff != 0.0:
+                res = res + eff_deltas[u] * coeff
+
+        if top >= 2:
+            prev = list(eff_deltas)
+            for p in range(2, top + 1):
+                off_eff = <uint64_t>sshelp_order_offset(k_eff, p)
+                cur = [] if p < top else None
+                dst = 0
+                for u in range(k_eff):
+                    nprev = <uint64_t>sshelp_ndir_order(<bases_t>(u + 1), <ord_t>(p - 1))
+                    dv = eff_deltas[u]
+                    for idx in range(nprev):
+                        m = prev[idx] * dv
+                        if cur is not None:
+                            cur.append(m)
+                        coeff = num.p_im[im_map[off_eff + dst] if im_map != NULL else (off_eff + dst)]
+                        if coeff != 0.0:
+                            res = res + m * coeff
+                        dst += 1
+                if cur is not None:
+                    prev = cur
+    finally:
+        if im_map != NULL and im_map != map_stk:
+            free(im_map)
+        if pos_ptr != pos_stk:
+            free(pos_ptr)
+
+    return res
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef object _rom_eval_foreign(object value, list b_list, list d_list, str mode):
+    """
+    Python-object fallback for ``rom_eval`` (e.g. SymPy symbols or ``pyoti.sparse`` values).
+    """
+
+    cdef dict lookup = {b: d for b, d in zip(b_list, d_list)}
+    cdef otinum s
     cdef omat S
-    cdef arro A, R
-    cdef omat ores
-    cdef bases_t nact
-    cdef uint64_t e, n_elem, nc
-    cdef coeff_t val
-    cdef coeff_t *p_loc
-    cdef int status = DN_OK
+    cdef arro A
+    cdef uint64_t e, t, npts, M
+    cdef tuple shp_f, shp_pts, shp_out
+    cdef list arr_objs
+    cdef object out, pt_dict
 
     if isinstance(value, otinum):
+        s = value
+        return _rom_eval_scalar_object(&s.num, lookup)
 
-        s_val = value
-        loc = _order_deltas(bases, deltas, s_val.num.nact)
-        p_loc = <coeff_t *>loc.data
+    if isinstance(value, omat):
+        S = value
+        shp_f = S.shape
+        M = oarr_size(&S.arr)
+        any_obj_arr = any(isinstance(d, np.ndarray) for d in d_list)
+        if not any_obj_arr:
+            out = np.empty(shp_f, dtype=object)
+            flat = out.ravel()
+            for e in range(M):
+                idx_nd = np.unravel_index(e, shp_f)
+                s = S[idx_nd]
+                flat[e] = _rom_eval_scalar_object(&s.num, lookup)
+            return out
 
-        with nogil:
+        arr_objs = [np.asarray(d, dtype=object) for d in d_list]
+        bcast = np.broadcast_arrays(*arr_objs)
+        shp_pts = bcast[0].shape
+        npts = bcast[0].size
+        if mode == "outer":
+            out = np.empty(shp_pts + shp_f, dtype=object)
+            for t in range(npts):
+                t_idx = np.unravel_index(t, shp_pts)
+                pt_dict = {b_list[i]: bcast[i][t_idx] for i in range(len(b_list))}
+                sub = out[t_idx].ravel()
+                for e in range(M):
+                    f_idx = np.unravel_index(e, shp_f)
+                    s = S[f_idx]
+                    sub[e] = _rom_eval_scalar_object(&s.num, pt_dict)
+            return out
 
-            val = oti_rom_eval(&s_val.num, p_loc)
+        shp_out = np.broadcast_shapes(shp_f, shp_pts)
+        out = np.empty(shp_out, dtype=object)
+        b_all = np.broadcast_arrays(np.empty(shp_f, dtype=np.int8), *arr_objs)
+        for idx_o in np.ndindex(shp_out):
+            f_idx = tuple(idx_o[len(shp_out) - len(shp_f) + k] % shp_f[k] for k in range(len(shp_f)))
+            pt_dict = {b_list[i]: b_all[1 + i][idx_o] for i in range(len(b_list))}
+            s = S[f_idx]
+            out[idx_o] = _rom_eval_scalar_object(&s.num, pt_dict)
+        return out
 
-        # end with
-
-        return otinum(val)
-
-    elif isinstance(value, (omat, arro)):
-
-        nact = oarr_nact(&(<omat>value).arr) if isinstance(value, omat) else _order_aos_nact(value)
-
-        if bases is None or isinstance(deltas, Real):
-
-            bases = list(range(1, nact + 1))
-            deltas = [float(deltas)] * nact
-
-        # end if
-
-        loc = _order_deltas(bases, deltas, nact)
-        p_loc = <coeff_t *>loc.data
-
-        if isinstance(value, omat):
-
-            S = value
-            ores = omat.__new__(omat)
-
-            with nogil:
-
-                status = oarr_rom_eval_to(&S.arr, p_loc, &ores.arr)
-
-            # end with
-
-            _soa_ok("rom_eval", status, &ores.arr)
-            return ores
-
-        # end if
-
-        # Every element is a prefix of bases 1..nact, so the same deltas serve all of them.
+    if isinstance(value, arro):
         A = value
-        R = _order_aos_zeros(arro_nrows(&A.arr), arro_ncols(&A.arr), "rom_eval")
-        n_elem = arro_size(&A.arr)
-        nc = arro_ncols(&A.arr)
-
-        with nogil:
-
-            for e in range(n_elem):
-
-                val = oti_rom_eval(&arro_data(&A.arr)[e], p_loc)
-                status = arro_set_item_r(val, e // nc, e % nc, &R.arr)
-
-                if status != DN_OK:
-
-                    break
-
-                # end if
-
-            # end for
-
-        # end with
-
-        _status("rom_eval", status)
-        return R
-
-    # end if
+        return _rom_eval_foreign(_order_to_soa(A, "rom_eval"), b_list, d_list, mode)
 
     raise TypeError("rom_eval: unsupported type {0}".format(type(value).__name__))
 
@@ -1629,166 +1735,289 @@ def _order_rom_eval(value, bases, deltas):
 
 
 # ********************************************************************************************************
-def _order_rom_eval_array(otinum value, bases, deltas):
+def _order_rom_eval(value, bases, deltas, mode="outer", order=None):
     """
-    ROM evaluation of a scalar at many points: one NumPy array of deltas per base.
-
-    Parameters
-    ----------
-    value : otinum
-        Scalar to evaluate.
-    bases : sequence of int
-        Base labels; labels above nact are ignored.
-    deltas : sequence of numpy.ndarray
-        Deltas of each base, all of the same shape.
-
-    Returns
-    -------
-    numpy.ndarray
-        Values of the polynomial, of the shape of ``deltas[0]``.
+    Unified Taylor-polynomial (ROM) evaluation for ``otinum``, ``omat`` (including
+    ``pyoti.static.omatmXnY``), and ``arro``.
     """
 
-    cdef bases_t k = value.num.nact
-    cdef object shape, b, d
-    cdef np.ndarray[np.float64_t, ndim=2] D
-    cdef np.ndarray[np.float64_t, ndim=1] res
-    cdef uint64_t npts
-    cdef coeff_t *p_D
-    cdef coeff_t *p_res
-    cdef int status
+    cdef int32_t c_mode
+    cdef ord_t trc_out = 0
+    cdef bint has_order = (order is not None)
+    cdef bint has_oti = False, has_foreign = False, has_array = False, all_scalar = True
+    cdef Py_ssize_t nb, i
+    cdef list b_list, d_list, keep, o_keep
+    cdef set b_seen
+    cdef object b, d
+    cdef bases_t nact
+    cdef bases_t c_bases_stk[64]
+    cdef bases_t *c_bases = c_bases_stk
+    cdef coeff_t c_real_stk[64]
+    cdef coeff_t *c_real = c_real_stk
+    cdef ndarr_t d_nd_stk[64]
+    cdef ndarr_t *d_nd = d_nd_stk
+    cdef const ndarr_t *d_nd_p_stk[64]
+    cdef const ndarr_t **d_nd_p = d_nd_p_stk
+    cdef const otinum_t *d_ot_p_stk[64]
+    cdef const otinum_t **d_ot_p = d_ot_p_stk
+    cdef otinum_t tmp_ot_stk[64]
+    cdef otinum_t *tmp_ot = tmp_ot_stk
+    cdef bint tmp_ot_used_stk[64]
+    cdef bint *tmp_ot_used = tmp_ot_used_stk
+    cdef const oarr_t *d_oa_p_stk[64]
+    cdef const oarr_t **d_oa_p = d_oa_p_stk
+    cdef otinum s
+    cdef omat S, tmp_o
+    cdef arro A
+    cdef otinum_t sres = oti_init()
+    cdef otinum_t tmp_ot_0 = oti_init()
+    cdef oarr_t ores
+    cdef ndarr_t nd_res
+    cdef coeff_t sval = 0.0
+    cdef int status = OTI_OK
+    cdef ord_t d_ord, max_ord = 0
 
-    if len(bases) != len(deltas):
+    oarr_init_empty(&ores)
+    nd_init_empty(&nd_res)
 
+    if mode == "outer":
+        c_mode = OTI_ROM_OUTER
+    elif mode == "elementwise":
+        c_mode = OTI_ROM_ELEMENTWISE
+    else:
+        raise ValueError("rom_eval: mode must be 'outer' or 'elementwise', got {0!r}".format(mode))
+
+    if has_order:
+        if not isinstance(order, (int, np.integer)) or isinstance(order, bool):
+            raise TypeError("rom_eval: order must be an integer or None")
+        if order < 0 or order > _MAXORDER_OTI:
+            raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
+        trc_out = <ord_t>order
+
+    if bases is None:
+        if isinstance(value, otinum):
+            nact = (<otinum>value).num.nact
+        elif isinstance(value, omat):
+            nact = oarr_nact(&(<omat>value).arr)
+        elif isinstance(value, arro):
+            nact = _order_aos_nact(value)
+        else:
+            raise TypeError("rom_eval: unsupported type {0}".format(type(value).__name__))
+        b_list = list(range(1, nact + 1))
+        d_list = [deltas] * len(b_list)
+    else:
+        b_list = list(bases)
+        d_list = list(deltas)
+
+    if len(b_list) != len(d_list):
         raise ValueError("Both bases and deltas must have the same dimension")
 
-    # end if
-
-    if len(deltas) == 0:
-
-        raise ValueError("rom_eval_array needs at least one array of deltas")
-
-    # end if
-
-    shape = np.shape(deltas[0])
-    npts = int(np.prod(shape))
-    _order_check_bytes((max(<int>k, 1) + 1) * <object>npts, "rom_eval_array")
-    D = np.zeros((max(<int>k, 1), npts), dtype=np.float64)
-
-    for b, d in zip(bases, deltas):
-
+    nb = len(b_list)
+    b_seen = set()
+    for i in range(nb):
+        b = b_list[i]
+        if not isinstance(b, (int, np.integer)) or isinstance(b, bool):
+            raise ValueError("rom_eval: base labels must be between 1 and 65535")
+        b = int(b)
         if b < 1 or b > 65535:
+            raise ValueError("rom_eval: base labels must be between 1 and 65535")
+        if b in b_seen:
+            raise ValueError("rom_eval: duplicate base label {0}".format(b))
+        b_seen.add(b)
+        b_list[i] = b
 
-            raise ValueError("rom_eval_array: base labels must be between 1 and 65535")
+    for i in range(nb):
+        d = d_list[i]
+        if isinstance(d, otinum):
+            has_oti = True
+            d_ord = (<otinum>d).num.trc_order
+            if d_ord > max_ord:
+                max_ord = d_ord
+        elif isinstance(d, omat):
+            has_oti = True
+            has_array = True
+            all_scalar = False
+            d_ord = oarr_trc_order(&(<omat>d).arr)
+            if d_ord > max_ord:
+                max_ord = d_ord
+        elif isinstance(d, arro):
+            has_oti = True
+            has_array = True
+            all_scalar = False
+            d_ord = d.order
+            if d_ord > max_ord:
+                max_ord = d_ord
+        elif _is_real_ndarray(d):
+            has_array = True
+            all_scalar = False
+        elif isinstance(d, Real) and not isinstance(d, complex):
+            pass
+        else:
+            has_foreign = True
 
-        # end if
+    if has_foreign:
+        return _rom_eval_foreign(value, b_list, d_list, mode)
 
-        if np.shape(d) != shape:
+    if nb > 64:
+        c_bases = <bases_t *>malloc(<size_t>nb * sizeof(bases_t))
+        if c_bases == NULL:
+            raise MemoryError("rom_eval: allocation failed")
 
-            raise ValueError("rom_eval_array: every array of deltas must have the same shape")
+    for i in range(nb):
+        c_bases[i] = <bases_t>b_list[i]
 
-        # end if
+    try:
+        # ---- Route 1: All deltas are real ----
+        if not has_oti:
+            if all_scalar:
+                if nb > 64:
+                    c_real = <coeff_t *>malloc(<size_t>nb * sizeof(coeff_t))
+                    if c_real == NULL:
+                        raise MemoryError("rom_eval: allocation failed")
+                for i in range(nb):
+                    c_real[i] = <coeff_t>float(d_list[i])
 
-        if b <= k:
+                if isinstance(value, otinum):
+                    s = value
+                    status = oti_rom_eval_bases(&s.num, c_bases, <bases_t>nb, c_real, &sval)
+                    _rom_check_status(status, mode)
+                    return float(sval)
 
-            D[b - 1, :] = np.asarray(d, dtype=np.float64).ravel()
+                S = _order_to_soa(value, "rom_eval")
+                with nogil:
+                    status = oarr_rom_eval_real_1pt_to(&S.arr, c_bases, <bases_t>nb, c_real,
+                                                      &nd_res)
+                _rom_check_status(status, mode)
+                return _rom_nd_to_numpy(&nd_res)
 
-        # end if
+            keep = []
+            if nb > 64:
+                c_real = <coeff_t *>malloc(<size_t>nb * sizeof(coeff_t))
+                d_nd   = <ndarr_t *>malloc(<size_t>nb * sizeof(ndarr_t))
+                d_nd_p = <const ndarr_t **>malloc(<size_t>nb * sizeof(const ndarr_t *))
+                if c_real == NULL or d_nd == NULL or d_nd_p == NULL:
+                    raise MemoryError("rom_eval: allocation failed")
+            for i in range(nb):
+                _rom_wrap_real_delta(d_list[i], &c_real[i], &d_nd[i], keep)
+                d_nd_p[i] = &d_nd[i]
 
-    # end for
+            if isinstance(value, otinum):
+                s = value
+                with nogil:
+                    status = oti_rom_eval_real_to(&s.num, c_bases, <bases_t>nb, d_nd_p, &nd_res)
+                _rom_check_status(status, mode)
+                return _rom_nd_to_numpy(&nd_res)
 
-    res = np.empty(npts, dtype=np.float64)
+            S = _order_to_soa(value, "rom_eval")
+            with nogil:
+                status = oarr_rom_eval_real_to(&S.arr, c_bases, <bases_t>nb, d_nd_p, c_mode,
+                                               &nd_res)
+            _rom_check_status(status, mode)
+            return _rom_nd_to_numpy(&nd_res)
 
-    if npts > 0:
+        # ---- Route 2: Native dense OTI (pure or mixed real + OTI) ----
+        if not has_order:
+            trc_out = max_ord
 
-        p_D = <coeff_t *>D.data
-        p_res = <coeff_t *>res.data
+        if isinstance(value, otinum) and all_scalar:
+            if nb > 64:
+                d_ot_p      = <const otinum_t **>malloc(<size_t>nb * sizeof(const otinum_t *))
+                tmp_ot      = <otinum_t *>malloc(<size_t>nb * sizeof(otinum_t))
+                tmp_ot_used = <bint *>malloc(<size_t>nb * sizeof(bint))
+                if d_ot_p == NULL or tmp_ot == NULL or tmp_ot_used == NULL:
+                    raise MemoryError("rom_eval: allocation failed")
+            for i in range(nb):
+                d = d_list[i]
+                if isinstance(d, otinum):
+                    tmp_ot_used[i] = False
+                    d_ot_p[i] = &(<otinum>d).num
+                else:
+                    tmp_ot_used[i] = True
+                    tmp_ot[i] = oti_create_r(<coeff_t>float(d), 0)
+                    d_ot_p[i] = &tmp_ot[i]
 
-        with nogil:
+            try:
+                s = value
+                with nogil:
+                    status = oti_rom_eval_oti_scalar_to(&s.num, c_bases, <bases_t>nb, d_ot_p,
+                                                        trc_out, &sres, _dhl)
+                _rom_check_status(status, mode)
+                return otinum.wrap(sres)
+            finally:
+                for i in range(nb):
+                    if tmp_ot_used[i]:
+                        oti_free(&tmp_ot[i])
 
-            status = oti_rom_eval_points(&value.num, p_D, npts, p_res)
+        o_keep = []
+        if nb > 64:
+            d_oa_p = <const oarr_t **>malloc(<size_t>nb * sizeof(const oarr_t *))
+            if d_oa_p == NULL:
+                raise MemoryError("rom_eval: allocation failed")
 
-        # end with
+        for i in range(nb):
+            d = d_list[i]
+            if isinstance(d, omat):
+                tmp_o = d
+            elif isinstance(d, arro):
+                tmp_o = _order_to_soa(d, "rom_eval")
+            elif isinstance(d, otinum):
+                tmp_o = omat.__new__(omat)
+                oarr_init_empty(&tmp_o.arr)
+                status = oarr_from_oti_to(&(<otinum>d).num, &tmp_o.arr)
+                _soa_ok("rom_eval", status, &tmp_o.arr)
+            elif _is_real_ndarray(d):
+                tmp_o = _soa_from_numpy(d, 0, ND_LAYOUT_C)
+            else:
+                tmp_o = omat.__new__(omat)
+                oarr_init_empty(&tmp_o.arr)
+                tmp_ot_0 = oti_create_r(<coeff_t>float(d), 0)
+                status = oarr_from_oti_to(&tmp_ot_0, &tmp_o.arr)
+                oti_free(&tmp_ot_0)
+                _soa_ok("rom_eval", status, &tmp_o.arr)
+            o_keep.append(tmp_o)
+            d_oa_p[i] = &tmp_o.arr
 
-        _status("rom_eval_array", status)
+        tmp_o = omat.__new__(omat)
+        oarr_init_empty(&tmp_o.arr)
+        if isinstance(value, otinum):
+            s = value
+            with nogil:
+                status = oti_rom_eval_oti_to(&s.num, c_bases, <bases_t>nb, d_oa_p, trc_out,
+                                             &tmp_o.arr, _dhl)
+        else:
+            S = _order_to_soa(value, "rom_eval")
+            with nogil:
+                status = oarr_rom_eval_oti_to(&S.arr, c_bases, <bases_t>nb, d_oa_p, trc_out,
+                                              c_mode, &tmp_o.arr, _dhl)
 
-    # end if
-
-    return res.reshape(shape)
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-def _order_rom_eval_object(otinum value, bases, deltas):
-    """
-    ROM evaluation of a scalar with arbitrary Python objects as deltas (e.g. OTI numbers).
-
-    Parameters
-    ----------
-    value : otinum
-        Scalar to evaluate.
-    bases : sequence of int
-        Base labels.
-    deltas : sequence of object
-        Delta of each base; must support ``*`` and ``+`` with floats.
-
-    Returns
-    -------
-    object
-        re + sum_d c_d prod_{b in d} delta_b, summed in global direction order as sparse does.
-    """
-
-    cdef bases_t k = value.num.nact
-    cdef bases_t u[256]
-    cdef ord_t top = min(value.num.act_order, value.num.trc_order), p, i
-    cdef ndir_t Np, j, off
-    cdef coeff_t coeff
-    cdef dict lookup
-    cdef list loc
-    cdef object res, prod
-
-    if len(bases) != len(deltas):
-
-        raise ValueError("Both bases and deltas must have the same dimension")
-
-    # end if
-
-    lookup = {b: d for b, d in zip(bases, deltas)}
-    loc = [lookup.get(i + 1, 0) for i in range(k)]
-    res = value.num.re
-
-    for p in range(1, top + 1):
-
-        Np = sshelp_ndir_order(k, p)
-        off = sshelp_order_offset(k, p)
-
-        for j in range(Np):
-
-            coeff = value.num.p_im[off + j]
-
-            if coeff == 0.0:
-
-                continue
-
-            # end if
-
-            sshelp_unrank(j, p, u)
-            prod = 1
-
-            for i in range(p):
-
-                prod = prod * loc[u[i]]
-
-            # end for
-
-            res = res + prod * coeff
-
-        # end for
-
-    # end for
-
-    return res
+        if status != OTI_OK:
+            oarr_free(&tmp_o.arr)
+            _rom_check_status(status, mode)
+        if oarr_ndim(&tmp_o.arr) == 0:
+            status = oarr_get_elem_to(&tmp_o.arr, 0, NULL, &sres)
+            oarr_free(&tmp_o.arr)
+            if status != OTI_OK:
+                oti_free(&sres)
+                _status("rom_eval", status)
+            return otinum.wrap(sres)
+        return tmp_o
+    finally:
+        if c_bases != c_bases_stk:
+            free(c_bases)
+        if c_real != c_real_stk:
+            free(c_real)
+        if d_nd != d_nd_stk:
+            free(d_nd)
+        if d_nd_p != d_nd_p_stk:
+            free(d_nd_p)
+        if d_ot_p != d_ot_p_stk:
+            free(d_ot_p)
+        if tmp_ot != tmp_ot_stk:
+            free(tmp_ot)
+        if tmp_ot_used != tmp_ot_used_stk:
+            free(tmp_ot_used)
+        if d_oa_p != d_oa_p_stk:
+            free(d_oa_p)
 
 # end function
 # --------------------------------------------------------------------------------------------------------

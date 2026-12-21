@@ -11,7 +11,9 @@ header, the Fortran module, the Python package and the conda recipe. Use
 
 ## [Unreleased]
 
-Development toward 2.0.0 (`PLAN-ndarray.md`). 2.0.0 breaks the Python API: see Breaking, and
+## [2.0.0] - 2026-12-20
+
+OTIlib 2.0.0 breaks the Python API: see Breaking, and
 [Migrating to OTIlib 2.0](doc/source/migrating_to_2_0.rst).
 
 ### Breaking

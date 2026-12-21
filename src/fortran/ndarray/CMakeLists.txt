@@ -34,9 +34,17 @@ if (NOT otif_cfi_header)
       set (otif_cfi_header "${otif_ifx_hdr}")
     endif ()
     list (APPEND otif_cfi_dirs
+          "${otif_fc_bindir}/../opt/compiler/include"
+          "${otif_fc_bindir}/../linux/compiler/include"
           "${otif_fc_bindir}/../include"
           "${otif_fc_bindir}/../compiler/include"
+          "${otif_fc_bindir}/../../compiler/latest/opt/compiler/include"
           "${otif_fc_bindir}/../../compiler/latest/include")
+    if (DEFINED ENV{CMPLR_ROOT})
+      list (APPEND otif_cfi_dirs
+            "$ENV{CMPLR_ROOT}/opt/compiler/include"
+            "$ENV{CMPLR_ROOT}/include")
+    endif ()
   elseif (CMAKE_Fortran_COMPILER_ID MATCHES "^(NVHPC|PGI)")
     list (APPEND otif_cfi_dirs
           "${otif_fc_bindir}/../include"

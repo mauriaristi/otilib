@@ -30,6 +30,14 @@ include "c_otilib/dense_io.pxi"
 include "c_otilib/dense_gauss.pxi"
 include "c_otilib/dense_csr.pxi"
 
+# Diagonal (PLAN-diagonal.md): after real_ndarray, sparse, semisparse, and dense.
+# Generated from include/oti/diagonal/**/*.h by tools/gen_diagonal_pxi.py.
+include "c_otilib/diagonal.pxi"
+include "c_otilib/diagonal_utils.pxi"
+include "c_otilib/diagonal_io.pxi"
+include "c_otilib/diagonal_gauss.pxi"
+include "c_otilib/diagonal_csr.pxi"
+
 # Static algebras.
 include "c_otilib/static.pxi"
 

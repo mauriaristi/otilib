@@ -33,7 +33,7 @@ set(OTI_CYTHON_SHARED_DEPS ${_oti_pxd_deps} ${_oti_common_pxi} ${_oti_nd_pxi})
 
 # Core and algebra extension modules (placed in build/pyoti/).
 set(_all_cython_targets "")
-foreach(_mod core real dense sparse semisparse fem)
+foreach(_mod core real dense sparse semisparse diagonal fem)
   oti_add_cython_module(
     "pyoti_${_mod}"
     "${CMAKE_CURRENT_SOURCE_DIR}/cython/${_mod}.pyx"

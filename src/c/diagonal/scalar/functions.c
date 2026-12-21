@@ -75,6 +75,12 @@ static void dgsf_taylor1d_cbrt(coeff_t x0, ord_t m, coeff_t* c){
 }
 
 static void dgsf_taylor1d_pow(coeff_t x0, coeff_t e, ord_t m, coeff_t* c){
+    if (x0 == 0.0 && e >= 0.0 && floor(e) == e){
+        ord_t p;
+        for (p = 0; p <= m; p++){ c[p] = 0.0; }
+        if (e <= (coeff_t)m){ c[(ord_t)e] = 1.0; }
+        return;
+    }
     coeff_t v = pow(x0, e), inv_x0 = 1.0 / x0, alpha = e;
     ord_t p;
     c[0] = v;

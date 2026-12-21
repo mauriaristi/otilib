@@ -742,7 +742,7 @@ def main(argv=None):
     >>> main(["--algebra", "sparse", "--ndivs", "4", "4", "--order", "2"])
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--algebra", choices=("sparse", "semisparse", "dense"), default="sparse")
+    parser.add_argument("--algebra", choices=("sparse", "semisparse", "dense", "diagonal"), default="sparse")
     parser.add_argument("--ndivs", nargs=2, type=int, default=(4, 4), metavar=("RADIAL", "THETA"))
     parser.add_argument("--order", type=int, default=2)
     parser.add_argument("--perturb", action="store_true", help="also differentiate the radii")
@@ -755,6 +755,10 @@ def main(argv=None):
     elif args.algebra == "semisparse":
 
         import pyoti.semisparse as algebra
+
+    elif args.algebra == "diagonal":
+
+        import pyoti.diagonal as algebra
 
     else:
 

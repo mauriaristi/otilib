@@ -580,10 +580,13 @@ static inline int dgob_same_bases(const oarrdss_t* a, const oarrdss_t* b){
 
 static int dgob_bcast_blocks(const oarrdss_t* a, uint64_t b0, uint64_t nb,
                              const dgob_shape_t* s, ndarr_t* out){
-    int32_t sdim_a = oarrdss_ndim(a), d, lead = s->sdim - sdim_a;
+    int32_t sdim_a = oarrdss_ndim(a), d, e;
+    int32_t skip = (sdim_a > s->sdim) ? (sdim_a - s->sdim) : 0;
 
-    if (lead < 0){
-        return OTI_ERR_SIZE;
+    for (e = 0; e < skip; e++){
+        if (a->blocks.shape[1 + e] != 1){
+            return OTI_ERR_SIZE;
+        }
     }
     nd_init_empty(out);
     out->dtype      = OTI_F64;
@@ -595,21 +598,21 @@ static int dgob_bcast_blocks(const oarrdss_t* a, uint64_t b0, uint64_t nb,
     out->strides[0] = (nb <= 1) ? 0 : a->blocks.strides[0];
     out->flags      = 0;
 
-    for (d = 0; d < lead; d++){
-        out->shape[1 + d]   = (int64_t)s->ext[d];
-        out->strides[1 + d] = 0;
-    }
-    for (d = 0; d < sdim_a; d++){
-        int64_t ea = a->blocks.shape[1 + d];
-        int64_t es = (int64_t)s->ext[lead + d];
-        if (ea == es){
-            out->shape[1 + lead + d]   = es;
-            out->strides[1 + lead + d] = a->blocks.strides[1 + d];
-        } else if (ea == 1){
-            out->shape[1 + lead + d]   = es;
-            out->strides[1 + lead + d] = 0;
+    for (d = 0; d < s->sdim; d++){
+        int64_t es = (int64_t)s->ext[d];
+        e = d - (s->sdim - sdim_a);
+        out->shape[1 + d] = es;
+        if (e < 0){
+            out->strides[1 + d] = 0;
         } else {
-            return OTI_ERR_SIZE;
+            int64_t ea = a->blocks.shape[1 + e];
+            if (ea == es){
+                out->strides[1 + d] = a->blocks.strides[1 + e];
+            } else if (ea == 1){
+                out->strides[1 + d] = 0;
+            } else {
+                return OTI_ERR_SIZE;
+            }
         }
     }
     nd_update_flags(out);

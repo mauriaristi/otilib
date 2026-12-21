@@ -26,6 +26,7 @@ import pytest
 import pyoti
 import pyoti.core as core
 import pyoti.dense as dense
+import pyoti.diagonal as diagonal
 import pyoti.experimental as experimental
 import pyoti.fem as fem
 import pyoti.real as real
@@ -151,7 +152,7 @@ def test_extension_linkage_and_rpaths():
     )
     static_sos = sorted(glob.glob(os.path.join(pkg_dir, "static", ext)))
 
-    assert len(top_sos) >= 7, f"Unexpected top-level extensions: {top_sos}"
+    assert len(top_sos) >= 8, f"Unexpected top-level extensions: {top_sos}"
     assert len(static_sos) == len(STATIC_MODULES), f"Unexpected static extensions: {static_sos}"
 
     lib_name = _liboti_name()
@@ -205,6 +206,13 @@ def test_cross_module_exports_and_context():
     with pytest.raises(BufferError):
         s.set(s + semisparse.e(1, order=2))
     del s_real
+
+    dg = diagonal.array([[1.0, 2.0], [3.0, 4.0]])
+    dg_real = dg.real
+    assert not dg_real.flags.writeable
+    with pytest.raises(BufferError):
+        dg.set(dg + diagonal.e(1, order=2))
+    del dg_real
 
     sp = sparse.array([[1.0, 2.0], [3.0, 4.0]])
     sp_real = sp.real

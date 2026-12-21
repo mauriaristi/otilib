@@ -347,11 +347,21 @@ int oarrdss_dot_product_OO_to(const oarrdss_t* A, const oarrdss_t* B, dssotinum_
 // ---------------------------------     GLOBAL LAYOUTS     ----------------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
+static void dgou_block_to_rowmajor(const coeff_t* blk, uint64_t nrows, uint64_t ncols,
+                                   coeff_t f, coeff_t* out){
+    uint64_t r, c;
+    for (r = 0; r < nrows; r++){
+        for (c = 0; c < ncols; c++){
+            out[r * ncols + c] = f * blk[r + c * nrows];
+        }
+    }
+}
+
 int oarrdss_get_all_ims_to(const oarrdss_t* arr, bases_t nbasis, ord_t order, int derivs,
                            coeff_t* out){
     oarrdss_t packed;
     const oarrdss_t* a = arr;
-    uint64_t sz, ndirs, e;
+    uint64_t sz, nr, nc, ndirs;
     bases_t k, u;
     ord_t trc, act, p;
     coeff_t fact = 1.0;
@@ -370,17 +380,25 @@ int oarrdss_get_all_ims_to(const oarrdss_t* arr, bases_t nbasis, ord_t order, in
     }
 
     oarrdss_init_empty(&packed);
-    if (!dgob_canon(arr)){
-        dgob_shape_t s = dgob_shape_f(arr);
+    if (oarrdss_ndim(arr) > 2 || !dgob_canon(arr)){
+        dgob_shape_t s = dgob_shape_of(arr);
+        s.layout = ND_LAYOUT_C;
         st = dgob_pack(arr, &s, &packed);
         if (st != OTI_OK){ return st; }
+        /* Relabel packed C-order array as 1-D so nr=sz, nc=1 copies row-major directly. */
+        packed.blocks.ndim       = 2;
+        packed.blocks.shape[1]   = (int64_t)sz;
+        packed.blocks.strides[1] = 1;
+        nd_update_flags(&packed.blocks);
         a = &packed;
     }
 
+    nr  = oarrdss_nrows(a);
+    nc  = oarrdss_ncols(a);
     k   = oarrdss_nbases(a);
     trc = oarrdss_trc_order(a);
     act = dgoa_clip_act(a, (order < trc) ? order : trc);
-    memcpy(out, oarrdss_data(a), (size_t)sz * sizeof(coeff_t));
+    dgou_block_to_rowmajor(oarrdss_data(a), nr, nc, 1.0, out);
 
     for (p = 1; p <= act && k > 0; p++){
         fact *= (coeff_t)p;
@@ -391,11 +409,8 @@ int oarrdss_get_all_ims_to(const oarrdss_t* arr, bases_t nbasis, ord_t order, in
             if (b > nbasis){ continue; }
             if (dssoti_pure_global_index(b, p, &g) != OTI_OK){ continue; }
             pos = 1u + (uint64_t)sshelp_order_offset(nbasis, p) + (uint64_t)g;
-            const coeff_t* src = oarrdss_data(a) + oarrdss_block_index(k, p, u) * sz;
-            coeff_t* dst       = out + pos * sz;
-            for (e = 0; e < sz; e++){
-                dst[e] = derivs ? (src[e] * fact) : src[e];
-            }
+            dgou_block_to_rowmajor(oarrdss_data(a) + oarrdss_block_index(k, p, u) * sz,
+                                   nr, nc, derivs ? fact : 1.0, out + pos * sz);
         }
     }
 

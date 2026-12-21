@@ -198,29 +198,23 @@ void oarrdss_kernel_mul_acc(const coeff_t* A, ord_t alo, ord_t ahi, const coeff_
     }
 }
 
-// Writes R = A * B (overwriting R, not accumulating) for e in [e0, e1), using Path 0 or Path 2.
-static void dgok_mul_pair_range(const coeff_t* A, bases_t ka, ord_t aa,
-                                const coeff_t* B, bases_t kb, ord_t ab,
-                                const dgok_pair_plan_t* plan, ord_t trc, ord_t act,
-                                uint64_t m, uint64_t e0, uint64_t e1, coeff_t* R){
+// Writes imaginary blocks of R = A * B (overwriting R, not accumulating) for u in [u0, u1) and
+// e in [e0, e1), using Path 0 or Path 2. Disjoint (u, e) ranges touch strictly disjoint memory.
+static void dgok_mul_pair_urange(const coeff_t* A, bases_t ka, ord_t aa,
+                                 const coeff_t* B, bases_t kb, ord_t ab,
+                                 const dgok_pair_plan_t* plan, ord_t trc, ord_t act,
+                                 uint64_t m, bases_t u0, bases_t u1,
+                                 uint64_t e0, uint64_t e1, coeff_t* R){
     bases_t nu = plan->nu, u;
     uint64_t t0, t1, e, n;
     ord_t p, q;
 
-    if (e0 >= e1 || m == 0){
+    if (e0 >= e1 || m == 0 || nu == 0 || trc == 0 || u0 >= u1){
         return;
     }
+    if (u1 > nu){ u1 = nu; }
 
-    // Real block.
-    for (e = e0; e < e1; e++){
-        R[e] = A[e] * B[e];
-    }
-
-    if (nu == 0 || trc == 0){
-        return;
-    }
-
-    for (u = 0; u < nu; u++){
+    for (u = u0; u < u1; u++){
         int32_t ia = plan->path0 ? (int32_t)u : plan->ia[u];
         int32_t ib = plan->path0 ? (int32_t)u : plan->ib[u];
 
@@ -287,11 +281,11 @@ static void dgok_mul_pair_range(const coeff_t* A, bases_t ka, ord_t aa,
         }
     }
 
-    // Zero orders above act up to trc.
+    // Zero orders above act up to trc strictly for u in [u0, u1) and e in [e0, e1).
     if (act < trc){
         for (p = (ord_t)(act + 1u); p <= trc; p++){
             uint64_t off = oarrdss_order_offset(nu, p);
-            for (u = 0; u < nu; u++){
+            for (u = u0; u < u1; u++){
                 memset(R + (off + u) * m + e0, 0, (size_t)(e1 - e0) * sizeof(coeff_t));
             }
         }

@@ -9,16 +9,29 @@
 // ---------------------------------     PARALLEL HELPERS     --------------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
-static inline void dgoa_par_for(uint64_t m, double ns_per_elem, oti_chunk_fn fn, void* arg){
-    int64_t nchunks = (int64_t)((m + OTI_EXEC_CHUNK_ELEMS - 1u) / OTI_EXEC_CHUNK_ELEMS);
-    (void)ns_per_elem;
-    if (nchunks <= 1 || m == 0){
-        if (m > 0){
-            fn(arg, 0, 0);
-        }
-        return;
+#define DGOA_TASK_TARGET_NS 12000.0
+#define DGOA_STACK_ELEMS     2048u
+#define DGOA_STACK_TABLE     4096u
+#define DGOA_STACK_TILE_ORD    16u
+
+static int dgoa_par_elems(uint64_t m, double ns_per_elem, oti_chunk_fn fn, void* arg){
+    int64_t nch = oti_exec_nchunks((int64_t)m, OTI_EXEC_CHUNK_ELEMS);
+    if (m == 0 || nch <= 0){
+        return OTI_OK;
     }
-    oti_parallel_for(NULL, nchunks, fn, arg);
+    if (nch >= 2){
+        int32_t w = oti_exec_plan(NULL, (int64_t)m, OTI_EXEC_CHUNK_ELEMS, ns_per_elem);
+        if (w >= 2){
+            oti_ctx run = *oti_ctx_default();
+            run.exec.nthreads = w;
+            return oti_parallel_for(&run, nch, fn, arg);
+        }
+    }
+    return oti_serial_for(nch, fn, arg);
+}
+
+static inline void dgoa_par_for(uint64_t m, double ns_per_elem, oti_chunk_fn fn, void* arg){
+    (void)dgoa_par_elems(m, ns_per_elem, fn, arg);
 }
 
 static inline void dgoa_chunk_bounds(int64_t chunk, uint64_t m, uint64_t* e0, uint64_t* e1){
@@ -26,6 +39,80 @@ static inline void dgoa_chunk_bounds(int64_t chunk, uint64_t m, uint64_t* e0, ui
     uint64_t c1 = c0 + (uint64_t)OTI_EXEC_CHUNK_ELEMS;
     *e0 = (c0 < m) ? c0 : m;
     *e1 = (c1 < m) ? c1 : m;
+}
+
+// Deterministic 2-D (basis, elem_chunk) task grid; chunking never depends on thread count.
+typedef struct {
+    uint64_t m;
+    bases_t  nu;
+    bases_t  u_chunk;
+    int64_t  n_e;
+    int64_t  n_u;
+    int64_t  ntasks;
+    double   ns_per_task;
+} dgoa_par_2d_t;
+
+static void dgoa_par_2d_init(uint64_t m, bases_t nu, double ns_per_u_elem, dgoa_par_2d_t* grid){
+    uint64_t ce;
+    double ns_per_u, raw_uc;
+    bases_t uc;
+
+    grid->m = m;
+    grid->nu = nu;
+    if (m == 0 || nu == 0){
+        grid->u_chunk = 1;
+        grid->n_e = 0;
+        grid->n_u = 0;
+        grid->ntasks = 0;
+        grid->ns_per_task = 0.0;
+        return;
+    }
+    grid->n_e = oti_exec_nchunks((int64_t)m, OTI_EXEC_CHUNK_ELEMS);
+    ce = (m < (uint64_t)OTI_EXEC_CHUNK_ELEMS) ? m : (uint64_t)OTI_EXEC_CHUNK_ELEMS;
+    ns_per_u = (double)ce * ns_per_u_elem;
+    if (!(ns_per_u > 1.0)){ ns_per_u = 1.0; }
+    raw_uc = DGOA_TASK_TARGET_NS / ns_per_u;
+    if (raw_uc < 1.0){
+        uc = 1;
+    } else if (raw_uc >= (double)nu){
+        uc = nu;
+    } else {
+        uc = (bases_t)raw_uc;
+        if (uc == 0){ uc = 1; }
+    }
+    grid->u_chunk = uc;
+    grid->n_u = (int64_t)(((uint64_t)nu + (uint64_t)uc - 1u) / (uint64_t)uc);
+    grid->ntasks = grid->n_e * grid->n_u;
+    grid->ns_per_task = (double)uc * ns_per_u;
+}
+
+static int dgoa_par_2d_run(const dgoa_par_2d_t* grid, oti_chunk_fn fn, void* arg){
+    if (grid->ntasks <= 0){
+        return OTI_OK;
+    }
+    if (grid->ntasks >= 2){
+        int32_t w = oti_exec_plan(NULL, grid->ntasks, 1, grid->ns_per_task);
+        if (w >= 2){
+            oti_ctx run = *oti_ctx_default();
+            run.exec.nthreads = w;
+            return oti_parallel_for(&run, grid->ntasks, fn, arg);
+        }
+    }
+    return oti_serial_for(grid->ntasks, fn, arg);
+}
+
+static inline void dgoa_grid_bounds(const dgoa_par_2d_t* grid, int64_t chunk,
+                                    bases_t* u0, bases_t* u1, uint64_t* e0, uint64_t* e1){
+    int64_t ec = chunk / grid->n_u;
+    int64_t uc = chunk % grid->n_u;
+    uint64_t c0 = (uint64_t)ec * (uint64_t)OTI_EXEC_CHUNK_ELEMS;
+    uint64_t c1 = c0 + (uint64_t)OTI_EXEC_CHUNK_ELEMS;
+    uint64_t b0 = (uint64_t)uc * (uint64_t)grid->u_chunk;
+    uint64_t b1 = b0 + (uint64_t)grid->u_chunk;
+    *e0 = (c0 < grid->m) ? c0 : grid->m;
+    *e1 = (c1 < grid->m) ? c1 : grid->m;
+    *u0 = (bases_t)((b0 < (uint64_t)grid->nu) ? b0 : (uint64_t)grid->nu);
+    *u1 = (bases_t)((b1 < (uint64_t)grid->nu) ? b1 : (uint64_t)grid->nu);
 }
 
 static inline ord_t dgoa_clip_act(const oarrdss_t* a, ord_t trc){
@@ -158,27 +245,38 @@ static int dgoa_bin_finish(dgoa_bin_ctx_t* ctx, oarrdss_t* res, ord_t act, int s
 typedef struct {
     const coeff_t*          A;
     const coeff_t*          B;
+    const coeff_t*          inv_b0;
+    coeff_t*                inv_b0_w;
     coeff_t*                R;
     const dgok_pair_plan_t* plan;
+    const dgoa_par_2d_t*    grid;
     bases_t                 ka, kb;
     ord_t                   aa, ab, trc, act;
     uint64_t                m;
     coeff_t                 sa, sb;
 } dgoa_ew_arg_t;
 
-static int dgoa_axpby_chunk(void* varg, int64_t chunk, int32_t worker){
+static int dgoa_axpby_real_chunk(void* varg, int64_t chunk, int32_t worker){
     dgoa_ew_arg_t* g = (dgoa_ew_arg_t*)varg;
     uint64_t e0, e1, e;
-    bases_t nu = g->plan->nu, u;
-    ord_t p;
     (void)worker;
-
     dgoa_chunk_bounds(chunk, g->m, &e0, &e1);
     for (e = e0; e < e1; e++){
         g->R[e] = g->sa * g->A[e] + g->sb * g->B[e];
     }
+    return OTI_OK;
+}
+
+static int dgoa_axpby_chunk(void* varg, int64_t chunk, int32_t worker){
+    dgoa_ew_arg_t* g = (dgoa_ew_arg_t*)varg;
+    uint64_t e0, e1, e;
+    bases_t nu = g->plan->nu, u0, u1, u;
+    ord_t p;
+    (void)worker;
+
+    dgoa_grid_bounds(g->grid, chunk, &u0, &u1, &e0, &e1);
     for (p = 1; p <= g->act; p++){
-        for (u = 0; u < nu; u++){
+        for (u = u0; u < u1; u++){
             int32_t ia = g->plan->path0 ? (int32_t)u : g->plan->ia[u];
             int32_t ib = g->plan->path0 ? (int32_t)u : g->plan->ib[u];
             int has_a = (ia >= 0 && p <= g->aa);
@@ -208,7 +306,7 @@ static int dgoa_axpby_chunk(void* varg, int64_t chunk, int32_t worker){
     if (g->act < g->trc && nu > 0){
         for (p = (ord_t)(g->act + 1u); p <= g->trc; p++){
             uint64_t off = oarrdss_order_offset(nu, p);
-            for (u = 0; u < nu; u++){
+            for (u = u0; u < u1; u++){
                 memset(g->R + (off + u) * g->m + e0, 0, (size_t)(e1 - e0) * sizeof(coeff_t));
             }
         }
@@ -220,6 +318,7 @@ static int dgoa_axpby_OO(coeff_t sa, const oarrdss_t* a, coeff_t sb, const oarrd
                          oarrdss_t* res){
     dgoa_bin_ctx_t ctx;
     dgoa_ew_arg_t arg;
+    dgoa_par_2d_t grid;
     ord_t act;
     int st;
 
@@ -229,23 +328,29 @@ static int dgoa_axpby_OO(coeff_t sa, const oarrdss_t* a, coeff_t sb, const oarrd
     }
     act = (ctx.aa > ctx.ab) ? ctx.aa : ctx.ab;
     if (ctx.m > 0){
-        arg.A    = oarrdss_data(ctx.a);
-        arg.B    = oarrdss_data(ctx.b);
-        arg.R    = oarrdss_data(ctx.out);
-        arg.plan = &ctx.plan;
-        arg.ka   = oarrdss_nbases(ctx.a);
-        arg.kb   = oarrdss_nbases(ctx.b);
-        arg.aa   = ctx.aa;
-        arg.ab   = ctx.ab;
-        arg.trc  = ctx.trc;
-        arg.act  = act;
-        arg.m    = ctx.m;
-        arg.sa   = sa;
-        arg.sb   = sb;
-        dgoa_par_for(ctx.m, (double)(1u + (uint64_t)ctx.plan.nu * (uint64_t)act) * 0.5,
-                     dgoa_axpby_chunk, &arg);
+        arg.A        = oarrdss_data(ctx.a);
+        arg.B        = oarrdss_data(ctx.b);
+        arg.inv_b0   = NULL;
+        arg.inv_b0_w = NULL;
+        arg.R        = oarrdss_data(ctx.out);
+        arg.plan     = &ctx.plan;
+        arg.grid     = &grid;
+        arg.ka       = oarrdss_nbases(ctx.a);
+        arg.kb       = oarrdss_nbases(ctx.b);
+        arg.aa       = ctx.aa;
+        arg.ab       = ctx.ab;
+        arg.trc      = ctx.trc;
+        arg.act      = act;
+        arg.m        = ctx.m;
+        arg.sa       = sa;
+        arg.sb       = sb;
+        st = dgoa_par_elems(ctx.m, 0.8, dgoa_axpby_real_chunk, &arg);
+        if (st == OTI_OK && ctx.plan.nu > 0 && ctx.trc > 0){
+            dgoa_par_2d_init(ctx.m, ctx.plan.nu, 0.5 * (double)act + 0.5, &grid);
+            st = dgoa_par_2d_run(&grid, dgoa_axpby_chunk, &arg);
+        }
     }
-    return dgoa_bin_finish(&ctx, res, act, OTI_OK);
+    return dgoa_bin_finish(&ctx, res, act, st);
 }
 
 int oarrdss_sum_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* res){
@@ -256,19 +361,32 @@ int oarrdss_sub_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* r
     return dgoa_axpby_OO(1.0, arr1, -1.0, arr2, res);
 }
 
-static int dgoa_mul_chunk(void* varg, int64_t chunk, int32_t worker){
+static int dgoa_mul_real_chunk(void* varg, int64_t chunk, int32_t worker){
     dgoa_ew_arg_t* g = (dgoa_ew_arg_t*)varg;
-    uint64_t e0, e1;
+    uint64_t e0, e1, e;
     (void)worker;
     dgoa_chunk_bounds(chunk, g->m, &e0, &e1);
-    dgok_mul_pair_range(g->A, g->ka, g->aa, g->B, g->kb, g->ab,
-                        g->plan, g->trc, g->act, g->m, e0, e1, g->R);
+    for (e = e0; e < e1; e++){
+        g->R[e] = g->A[e] * g->B[e];
+    }
+    return OTI_OK;
+}
+
+static int dgoa_mul_chunk(void* varg, int64_t chunk, int32_t worker){
+    dgoa_ew_arg_t* g = (dgoa_ew_arg_t*)varg;
+    bases_t u0, u1;
+    uint64_t e0, e1;
+    (void)worker;
+    dgoa_grid_bounds(g->grid, chunk, &u0, &u1, &e0, &e1);
+    dgok_mul_pair_urange(g->A, g->ka, g->aa, g->B, g->kb, g->ab,
+                         g->plan, g->trc, g->act, g->m, u0, u1, e0, e1, g->R);
     return OTI_OK;
 }
 
 int oarrdss_mul_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* res){
     dgoa_bin_ctx_t ctx;
     dgoa_ew_arg_t arg;
+    dgoa_par_2d_t grid;
     ord_t act;
     int st;
 
@@ -279,45 +397,61 @@ int oarrdss_mul_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* r
     act = (ord_t)(ctx.aa + ctx.ab);
     if (act > ctx.trc){ act = ctx.trc; }
     if (ctx.m > 0){
-        arg.A    = oarrdss_data(ctx.a);
-        arg.B    = oarrdss_data(ctx.b);
-        arg.R    = oarrdss_data(ctx.out);
-        arg.plan = &ctx.plan;
-        arg.ka   = oarrdss_nbases(ctx.a);
-        arg.kb   = oarrdss_nbases(ctx.b);
-        arg.aa   = ctx.aa;
-        arg.ab   = ctx.ab;
-        arg.trc  = ctx.trc;
-        arg.act  = act;
-        arg.m    = ctx.m;
-        arg.sa   = 1.0;
-        arg.sb   = 1.0;
-        dgoa_par_for(ctx.m, (double)(1u + (uint64_t)ctx.plan.nu * (uint64_t)act * (uint64_t)act) * 0.4,
-                     dgoa_mul_chunk, &arg);
+        arg.A        = oarrdss_data(ctx.a);
+        arg.B        = oarrdss_data(ctx.b);
+        arg.inv_b0   = NULL;
+        arg.inv_b0_w = NULL;
+        arg.R        = oarrdss_data(ctx.out);
+        arg.plan     = &ctx.plan;
+        arg.grid     = &grid;
+        arg.ka       = oarrdss_nbases(ctx.a);
+        arg.kb       = oarrdss_nbases(ctx.b);
+        arg.aa       = ctx.aa;
+        arg.ab       = ctx.ab;
+        arg.trc      = ctx.trc;
+        arg.act      = act;
+        arg.m        = ctx.m;
+        arg.sa       = 1.0;
+        arg.sb       = 1.0;
+        st = dgoa_par_elems(ctx.m, 0.8, dgoa_mul_real_chunk, &arg);
+        if (st == OTI_OK && ctx.plan.nu > 0 && ctx.trc > 0){
+            dgoa_par_2d_init(ctx.m, ctx.plan.nu,
+                             0.4 * (double)act * (double)((uint64_t)act + 1u) + 0.5, &grid);
+            st = dgoa_par_2d_run(&grid, dgoa_mul_chunk, &arg);
+        }
     }
-    return dgoa_bin_finish(&ctx, res, act, OTI_OK);
+    return dgoa_bin_finish(&ctx, res, act, st);
+}
+
+static int dgoa_div_real_chunk(void* varg, int64_t chunk, int32_t worker){
+    dgoa_ew_arg_t* g = (dgoa_ew_arg_t*)varg;
+    uint64_t e0, e1, e;
+    (void)worker;
+    dgoa_chunk_bounds(chunk, g->m, &e0, &e1);
+    for (e = e0; e < e1; e++){
+        coeff_t iv = 1.0 / g->B[e];
+        g->inv_b0_w[e] = iv;
+        g->R[e] = g->A[e] * iv;
+    }
+    return OTI_OK;
 }
 
 static int dgoa_div_chunk(void* varg, int64_t chunk, int32_t worker){
     dgoa_ew_arg_t* g = (dgoa_ew_arg_t*)varg;
     uint64_t e0, e1, t0, t1, n, e;
-    bases_t nu = g->plan->nu, u;
+    bases_t nu = g->plan->nu, u0, u1, u;
     ord_t p, q;
-    coeff_t inv_b0[DGOK_TILE_ELEMS];
     (void)worker;
 
-    dgoa_chunk_bounds(chunk, g->m, &e0, &e1);
-    for (t0 = e0; t0 < e1; t0 += DGOK_TILE_ELEMS){
-        t1 = t0 + DGOK_TILE_ELEMS;
-        if (t1 > e1){ t1 = e1; }
-        n = t1 - t0;
-        for (e = 0; e < n; e++){
-            inv_b0[e] = 1.0 / g->B[t0 + e];
-            g->R[t0 + e] = g->A[t0 + e] * inv_b0[e];
-        }
-        for (u = 0; u < nu; u++){
-            int32_t ia = g->plan->path0 ? (int32_t)u : g->plan->ia[u];
-            int32_t ib = g->plan->path0 ? (int32_t)u : g->plan->ib[u];
+    dgoa_grid_bounds(g->grid, chunk, &u0, &u1, &e0, &e1);
+    for (u = u0; u < u1; u++){
+        int32_t ia = g->plan->path0 ? (int32_t)u : g->plan->ia[u];
+        int32_t ib = g->plan->path0 ? (int32_t)u : g->plan->ib[u];
+        for (t0 = e0; t0 < e1; t0 += DGOK_TILE_ELEMS){
+            const coeff_t* inv_b0 = g->inv_b0 + t0;
+            t1 = t0 + DGOK_TILE_ELEMS;
+            if (t1 > e1){ t1 = e1; }
+            n = t1 - t0;
             if (ib < 0){
                 ord_t hi = (g->aa < g->act) ? g->aa : g->act;
                 for (p = 1; p <= hi; p++){
@@ -363,6 +497,9 @@ static int dgoa_div_chunk(void* varg, int64_t chunk, int32_t worker){
 int oarrdss_div_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* res){
     dgoa_bin_ctx_t ctx;
     dgoa_ew_arg_t arg;
+    dgoa_par_2d_t grid;
+    coeff_t inv_stk[DGOA_STACK_ELEMS];
+    coeff_t* inv_buf = inv_stk;
     ord_t act;
     int st;
 
@@ -372,23 +509,39 @@ int oarrdss_div_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* r
     }
     act = (ctx.ab > 0) ? ctx.trc : ctx.aa;
     if (ctx.m > 0){
-        arg.A    = oarrdss_data(ctx.a);
-        arg.B    = oarrdss_data(ctx.b);
-        arg.R    = oarrdss_data(ctx.out);
-        arg.plan = &ctx.plan;
-        arg.ka   = oarrdss_nbases(ctx.a);
-        arg.kb   = oarrdss_nbases(ctx.b);
-        arg.aa   = ctx.aa;
-        arg.ab   = ctx.ab;
-        arg.trc  = ctx.trc;
-        arg.act  = act;
-        arg.m    = ctx.m;
-        arg.sa   = 1.0;
-        arg.sb   = 1.0;
-        dgoa_par_for(ctx.m, (double)(1u + (uint64_t)ctx.plan.nu * (uint64_t)act * (uint64_t)act) * 0.5,
-                     dgoa_div_chunk, &arg);
+        if (ctx.m > DGOA_STACK_ELEMS){
+            inv_buf = (coeff_t*)malloc((size_t)ctx.m * sizeof(coeff_t));
+            if (inv_buf == NULL){
+                return dgoa_bin_finish(&ctx, res, act, OTI_ERR_MEMORY);
+            }
+        }
+        arg.A        = oarrdss_data(ctx.a);
+        arg.B        = oarrdss_data(ctx.b);
+        arg.inv_b0   = inv_buf;
+        arg.inv_b0_w = inv_buf;
+        arg.R        = oarrdss_data(ctx.out);
+        arg.plan     = &ctx.plan;
+        arg.grid     = &grid;
+        arg.ka       = oarrdss_nbases(ctx.a);
+        arg.kb       = oarrdss_nbases(ctx.b);
+        arg.aa       = ctx.aa;
+        arg.ab       = ctx.ab;
+        arg.trc      = ctx.trc;
+        arg.act      = act;
+        arg.m        = ctx.m;
+        arg.sa       = 1.0;
+        arg.sb       = 1.0;
+        st = dgoa_par_elems(ctx.m, 3.0, dgoa_div_real_chunk, &arg);
+        if (st == OTI_OK && ctx.plan.nu > 0 && ctx.trc > 0){
+            dgoa_par_2d_init(ctx.m, ctx.plan.nu,
+                             0.5 * (double)act * (double)((uint64_t)act + 1u) + 0.5, &grid);
+            st = dgoa_par_2d_run(&grid, dgoa_div_chunk, &arg);
+        }
+        if (inv_buf != inv_stk){
+            free(inv_buf);
+        }
     }
-    return dgoa_bin_finish(&ctx, res, act, OTI_OK);
+    return dgoa_bin_finish(&ctx, res, act, st);
 }
 
 // Scalar-array wrappers reuse OO cleanly via 0-D oarrdss_t wrapper (zero extra kernel code).
@@ -615,16 +768,20 @@ enum {
 };
 
 typedef struct {
-    const coeff_t* A;
-    coeff_t*       R;
-    coeff_t*       R2;    ///< Optional second output (for sincos / sinhcosh).
-    const coeff_t* table; ///< Optional per-element Taylor coefficients (feval_taylor).
-    bases_t        k;
-    ord_t          trc;
-    ord_t          act;
-    uint64_t       m;
-    int            fn;
-    coeff_t        param; ///< Exponent for pow / log base scale.
+    const coeff_t*       A;
+    coeff_t*             R;
+    coeff_t*             R2;    ///< Optional second output (for sincos / sinhcosh).
+    const coeff_t*       table; ///< Contiguous (trc+1, m) Taylor table for Method B.
+    coeff_t*             table_w;
+    const coeff_t*       aux0;  ///< Optional real companion array (Method A).
+    coeff_t*             aux0_w;
+    const dgoa_par_2d_t* grid;
+    bases_t              k;
+    ord_t                trc;
+    ord_t                act;
+    uint64_t             m;
+    int                  fn;
+    coeff_t              param; ///< Exponent for pow / log base scale.
 } dgoa_fn_arg_t;
 
 static void dgoa_taylor1d_dispatch(int fn, coeff_t x0, ord_t trc, coeff_t param, coeff_t* c){
@@ -689,300 +846,661 @@ static inline coeff_t dgoa_eval_real(int fn, coeff_t x, coeff_t param){
     }
 }
 
-// Method B: per-element 1-D Taylor coefficients + univariate composition (fast for act==1,k>=8 and 3-step ODEs).
-static int dgoa_fn_taylor_chunk(void* varg, int64_t chunk, int32_t worker){
+// Method B pre-pass: fill contiguous C[(trc+1)*m] once per element and copy real part to R[0..m).
+static int dgoa_fill_taylor_chunk(void* varg, int64_t chunk, int32_t worker){
     dgoa_fn_arg_t* g = (dgoa_fn_arg_t*)varg;
     uint64_t e0, e1, e, m = g->m;
-    bases_t k = g->k, u;
-    ord_t trc = g->trc, act = g->act, p, q;
+    ord_t trc = g->trc, p;
     coeff_t c[_MAXORDER_OTI + 1];
-    coeff_t pw[_MAXORDER_OTI + 1];
-    coeff_t nx[_MAXORDER_OTI + 1];
+    coeff_t* C0 = g->table_w;
+    coeff_t* C1 = C0 + m;
     (void)worker;
 
     dgoa_chunk_bounds(chunk, m, &e0, &e1);
-    for (e = e0; e < e1; e++){
-        if (g->table != NULL){
-            for (p = 0; p <= trc; p++){
-                c[p] = g->table[(size_t)p * (size_t)m + e];
-            }
-        } else {
-            dgoa_taylor1d_dispatch(g->fn, g->A[e], trc, g->param, c);
+    if (trc == 1){
+        switch (g->fn){
+            case DGOA_FN_EXP:
+                for (e = e0; e < e1; e++){
+                    coeff_t v = exp(g->A[e]);
+                    C0[e] = v; C1[e] = v; g->R[e] = v;
+                }
+                return OTI_OK;
+            case DGOA_FN_SIN:
+                for (e = e0; e < e1; e++){
+                    coeff_t x = g->A[e], v = sin(x);
+                    C0[e] = v; C1[e] = cos(x); g->R[e] = v;
+                }
+                return OTI_OK;
+            case DGOA_FN_COS:
+                for (e = e0; e < e1; e++){
+                    coeff_t x = g->A[e], v = cos(x);
+                    C0[e] = v; C1[e] = -sin(x); g->R[e] = v;
+                }
+                return OTI_OK;
+            case DGOA_FN_LOG:
+                for (e = e0; e < e1; e++){
+                    coeff_t x = g->A[e], v = log(x);
+                    C0[e] = v; C1[e] = 1.0 / x; g->R[e] = v;
+                }
+                return OTI_OK;
+            case DGOA_FN_SQRT:
+                for (e = e0; e < e1; e++){
+                    coeff_t v = sqrt(g->A[e]);
+                    C0[e] = v; C1[e] = 0.5 / v; g->R[e] = v;
+                }
+                return OTI_OK;
+            default:
+                break;
         }
+    }
+    for (e = e0; e < e1; e++){
+        dgoa_taylor1d_dispatch(g->fn, g->A[e], trc, g->param, c);
         g->R[e] = c[0];
-        if (act == 1){
-            for (u = 0; u < k; u++){
-                coeff_t a1 = g->A[oarrdss_block_index(k, 1, u) * m + e];
-                coeff_t acc = a1;
-                for (p = 1; p <= trc; p++){
-                    g->R[oarrdss_block_index(k, p, u) * m + e] = c[p] * acc;
-                    acc *= a1;
-                }
-            }
-        } else {
-            for (u = 0; u < k; u++){
-                ord_t i;
-                for (p = 1; p <= trc; p++){
-                    pw[p] = (p <= act) ? g->A[oarrdss_block_index(k, p, u) * m + e] : 0.0;
-                    g->R[oarrdss_block_index(k, p, u) * m + e] = c[1] * pw[p];
-                }
-                for (i = 2; i <= trc; i++){
-                    ord_t lo = i, hi = trc;
-                    for (p = lo; p <= hi; p++){
-                        coeff_t acc = 0.0;
-                        ord_t qlo = (p > act) ? (ord_t)(p - act) : (ord_t)(i - 1u);
-                        if (qlo < (ord_t)(i - 1u)){ qlo = (ord_t)(i - 1u); }
-                        for (q = qlo; q < p; q++){
-                            acc += pw[q] * g->A[oarrdss_block_index(k, (ord_t)(p - q), u) * m + e];
-                        }
-                        nx[p] = acc;
-                    }
-                    for (p = lo; p <= hi; p++){
-                        pw[p] = nx[p];
-                        g->R[oarrdss_block_index(k, p, u) * m + e] += c[i] * nx[p];
-                    }
-                }
-            }
+        for (p = 0; p <= trc; p++){
+            C0[(size_t)p * (size_t)m + e] = c[p];
         }
     }
     return OTI_OK;
 }
 
-// Method A: direct Order-Major ODE recurrences (per-basis inside tile; zero stack gather).
-static int dgoa_fn_ode_chunk(void* varg, int64_t chunk, int32_t worker){
+// Method B imaginary pass: tiled element-innermost SIMD composition over (u, e) grid.
+static int dgoa_fn_taylor_chunk(void* varg, int64_t chunk, int32_t worker){
     dgoa_fn_arg_t* g = (dgoa_fn_arg_t*)varg;
-    uint64_t e0, e1, e, m = g->m;
-    bases_t k = g->k, u;
-    ord_t trc = g->trc, act = g->act, p, q;
-    coeff_t a[_MAXORDER_OTI + 1];
-    coeff_t r[_MAXORDER_OTI + 1];
-    coeff_t w[_MAXORDER_OTI + 1];
+    uint64_t e0, e1, t0, t1, n, e, m = g->m;
+    bases_t k = g->k, u0, u1, u;
+    ord_t trc = g->trc, act = g->act, p, q, i;
     (void)worker;
 
-    dgoa_chunk_bounds(chunk, m, &e0, &e1);
-    for (e = e0; e < e1; e++){
-        coeff_t x0 = g->A[e];
-        coeff_t r0 = dgoa_eval_real(g->fn, x0, g->param);
-        g->R[e] = r0;
-        if (g->R2 != NULL){
-            g->R2[e] = (g->fn == DGOA_FN_SIN) ? cos(x0) : cosh(x0);
+    dgoa_grid_bounds(g->grid, chunk, &u0, &u1, &e0, &e1);
+    if (act == 1){
+        coeff_t acc[DGOK_TILE_ELEMS];
+        for (u = u0; u < u1; u++){
+            uint64_t b1 = oarrdss_block_index(k, 1, u);
+            for (t0 = e0; t0 < e1; t0 += DGOK_TILE_ELEMS){
+                const coeff_t* A1 = g->A + b1 * m + t0;
+                const coeff_t* c1 = g->table + m + t0;
+                coeff_t* R1       = g->R + b1 * m + t0;
+                t1 = t0 + DGOK_TILE_ELEMS;
+                if (t1 > e1){ t1 = e1; }
+                n = t1 - t0;
+                for (e = 0; e < n; e++){
+                    coeff_t a1 = A1[e];
+                    acc[e] = a1;
+                    R1[e] = c1[e] * a1;
+                }
+                for (p = 2; p <= trc; p++){
+                    const coeff_t* cp = g->table + (size_t)p * (size_t)m + t0;
+                    coeff_t* Rp       = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                    for (e = 0; e < n; e++){
+                        coeff_t ap = acc[e] * A1[e];
+                        acc[e] = ap;
+                        Rp[e] = cp[e] * ap;
+                    }
+                }
+            }
         }
-        if (k == 0 || trc == 0 || act == 0){
-            continue;
-        }
+        return OTI_OK;
+    }
 
-        for (u = 0; u < k; u++){
-            for (p = 1; p <= act; p++){
-                a[p] = g->A[oarrdss_block_index(k, p, u) * m + e];
+    {
+        coeff_t pw_stk[DGOA_STACK_TILE_ORD * DGOK_TILE_ELEMS];
+        coeff_t nx_stk[DGOA_STACK_TILE_ORD * DGOK_TILE_ELEMS];
+        coeff_t* pw = pw_stk;
+        coeff_t* nx = nx_stk;
+        if (trc > DGOA_STACK_TILE_ORD){
+            size_t sz = (size_t)trc * (size_t)DGOK_TILE_ELEMS;
+            pw = (coeff_t*)malloc(2u * sz * sizeof(coeff_t));
+            if (pw == NULL){
+                return OTI_ERR_MEMORY;
             }
-            for (p = (ord_t)(act + 1u); p <= trc; p++){
-                a[p] = 0.0;
+            nx = pw + sz;
+        }
+        for (u = u0; u < u1; u++){
+            for (t0 = e0; t0 < e1; t0 += DGOK_TILE_ELEMS){
+                const coeff_t* c1 = g->table + m + t0;
+                t1 = t0 + DGOK_TILE_ELEMS;
+                if (t1 > e1){ t1 = e1; }
+                n = t1 - t0;
+                for (p = 1; p <= trc; p++){
+                    coeff_t* pwp = pw + (size_t)(p - 1u) * DGOK_TILE_ELEMS;
+                    coeff_t* Rp  = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                    if (p <= act){
+                        const coeff_t* Ap = g->A + oarrdss_block_index(k, p, u) * m + t0;
+                        for (e = 0; e < n; e++){
+                            coeff_t v = Ap[e];
+                            pwp[e] = v;
+                            Rp[e] = c1[e] * v;
+                        }
+                    } else {
+                        memset(pwp, 0, (size_t)n * sizeof(coeff_t));
+                        memset(Rp,  0, (size_t)n * sizeof(coeff_t));
+                    }
+                }
+                for (i = 2; i <= trc; i++){
+                    const coeff_t* ci = g->table + (size_t)i * (size_t)m + t0;
+                    for (p = i; p <= trc; p++){
+                        coeff_t* nxp = nx + (size_t)(p - 1u) * DGOK_TILE_ELEMS;
+                        ord_t qlo = (p > act) ? (ord_t)(p - act) : (ord_t)(i - 1u);
+                        if (qlo < (ord_t)(i - 1u)){ qlo = (ord_t)(i - 1u); }
+                        if (qlo < p){
+                            const coeff_t* pwq = pw + (size_t)(qlo - 1u) * DGOK_TILE_ELEMS;
+                            const coeff_t* Ad  = g->A + oarrdss_block_index(k, (ord_t)(p - qlo), u) * m + t0;
+                            for (e = 0; e < n; e++){
+                                nxp[e] = pwq[e] * Ad[e];
+                            }
+                            for (q = (ord_t)(qlo + 1u); q < p; q++){
+                                pwq = pw + (size_t)(q - 1u) * DGOK_TILE_ELEMS;
+                                Ad  = g->A + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0;
+                                for (e = 0; e < n; e++){
+                                    nxp[e] += pwq[e] * Ad[e];
+                                }
+                            }
+                        } else {
+                            memset(nxp, 0, (size_t)n * sizeof(coeff_t));
+                        }
+                    }
+                    for (p = i; p <= trc; p++){
+                        coeff_t* pwp = pw + (size_t)(p - 1u) * DGOK_TILE_ELEMS;
+                        coeff_t* nxp = nx + (size_t)(p - 1u) * DGOK_TILE_ELEMS;
+                        coeff_t* Rp  = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                        for (e = 0; e < n; e++){
+                            coeff_t v = nxp[e];
+                            pwp[e] = v;
+                            Rp[e] += ci[e] * v;
+                        }
+                    }
+                }
             }
-            a[0] = x0;
-            r[0] = r0;
+        }
+        if (pw != pw_stk){
+            free(pw);
+        }
+    }
+    return OTI_OK;
+}
+
+// Method A pre-pass: evaluate real part (and optional companion series) ONCE per element.
+static int dgoa_fn_real_chunk(void* varg, int64_t chunk, int32_t worker){
+    dgoa_fn_arg_t* g = (dgoa_fn_arg_t*)varg;
+    uint64_t e0, e1, e;
+    (void)worker;
+    dgoa_chunk_bounds(chunk, g->m, &e0, &e1);
+    switch (g->fn){
+        case DGOA_FN_SIN:
+            if (g->R2 != NULL){
+                for (e = e0; e < e1; e++){
+                    coeff_t x = g->A[e];
+                    g->R[e] = sin(x); g->R2[e] = cos(x);
+                }
+            } else {
+                for (e = e0; e < e1; e++){
+                    coeff_t x = g->A[e];
+                    g->R[e] = sin(x); g->aux0_w[e] = cos(x);
+                }
+            }
+            break;
+        case DGOA_FN_COS:
+            for (e = e0; e < e1; e++){
+                coeff_t x = g->A[e];
+                g->R[e] = cos(x); g->aux0_w[e] = sin(x);
+            }
+            break;
+        case DGOA_FN_SINH:
+            if (g->R2 != NULL){
+                for (e = e0; e < e1; e++){
+                    coeff_t x = g->A[e];
+                    g->R[e] = sinh(x); g->R2[e] = cosh(x);
+                }
+            } else {
+                for (e = e0; e < e1; e++){
+                    coeff_t x = g->A[e];
+                    g->R[e] = sinh(x); g->aux0_w[e] = cosh(x);
+                }
+            }
+            break;
+        case DGOA_FN_COSH:
+            for (e = e0; e < e1; e++){
+                coeff_t x = g->A[e];
+                g->R[e] = cosh(x); g->aux0_w[e] = sinh(x);
+            }
+            break;
+        case DGOA_FN_ASIN:
+            for (e = e0; e < e1; e++){
+                coeff_t x = g->A[e];
+                g->R[e] = asin(x); g->aux0_w[e] = sqrt(1.0 - x * x);
+            }
+            break;
+        case DGOA_FN_ACOS:
+            for (e = e0; e < e1; e++){
+                coeff_t x = g->A[e];
+                g->R[e] = acos(x); g->aux0_w[e] = sqrt(1.0 - x * x);
+            }
+            break;
+        case DGOA_FN_ASINH:
+            for (e = e0; e < e1; e++){
+                coeff_t x = g->A[e];
+                g->R[e] = asinh(x); g->aux0_w[e] = sqrt(1.0 + x * x);
+            }
+            break;
+        case DGOA_FN_ACOSH:
+            for (e = e0; e < e1; e++){
+                coeff_t x = g->A[e];
+                g->R[e] = acosh(x); g->aux0_w[e] = sqrt(x * x - 1.0);
+            }
+            break;
+        default:
+            for (e = e0; e < e1; e++){
+                g->R[e] = dgoa_eval_real(g->fn, g->A[e], g->param);
+            }
+            break;
+    }
+    return OTI_OK;
+}
+
+// Method A imaginary pass: tiled element-innermost unit-stride SIMD ODE recurrences.
+static int dgoa_fn_ode_chunk(void* varg, int64_t chunk, int32_t worker){
+    dgoa_fn_arg_t* g = (dgoa_fn_arg_t*)varg;
+    uint64_t e0, e1, t0, t1, n, e, m = g->m;
+    bases_t k = g->k, u0, u1, u;
+    ord_t trc = g->trc, act = g->act, p, q;
+    coeff_t tmp0[DGOK_TILE_ELEMS];
+    coeff_t tmp1[DGOK_TILE_ELEMS];
+    coeff_t acc[DGOK_TILE_ELEMS];
+    coeff_t W_stk[DGOA_STACK_TILE_ORD * DGOK_TILE_ELEMS];
+    coeff_t* W = W_stk;
+    int need_W = (g->fn == DGOA_FN_CBRT || g->fn == DGOA_FN_TAN || g->fn == DGOA_FN_TANH
+                  || g->fn == DGOA_FN_ATAN || g->fn == DGOA_FN_ATANH
+                  || g->fn == DGOA_FN_ASIN || g->fn == DGOA_FN_ACOS
+                  || g->fn == DGOA_FN_ASINH || g->fn == DGOA_FN_ACOSH
+                  || ((g->fn == DGOA_FN_SIN || g->fn == DGOA_FN_COS
+                       || g->fn == DGOA_FN_SINH || g->fn == DGOA_FN_COSH) && g->R2 == NULL));
+    (void)worker;
+
+    dgoa_grid_bounds(g->grid, chunk, &u0, &u1, &e0, &e1);
+    if (need_W && trc > DGOA_STACK_TILE_ORD){
+        W = (coeff_t*)malloc((size_t)trc * (size_t)DGOK_TILE_ELEMS * sizeof(coeff_t));
+        if (W == NULL){
+            return OTI_ERR_MEMORY;
+        }
+    }
+
+    for (u = u0; u < u1; u++){
+        for (t0 = e0; t0 < e1; t0 += DGOK_TILE_ELEMS){
+            const coeff_t* A0 = g->A + t0;
+            const coeff_t* R0 = g->R + t0;
+            t1 = t0 + DGOK_TILE_ELEMS;
+            if (t1 > e1){ t1 = e1; }
+            n = t1 - t0;
 
             switch (g->fn){
                 case DGOA_FN_EXP:
                     for (p = 1; p <= trc; p++){
-                        coeff_t acc = 0.0;
-                        ord_t qhi = (p < act) ? p : act;
-                        for (q = 1; q <= qhi; q++){
-                            acc += (coeff_t)q * a[q] * r[p - q];
+                        coeff_t inv_p = 1.0 / (coeff_t)p;
+                        coeff_t* Rp   = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                        ord_t qhi     = (p < act) ? p : act;
+                        const coeff_t* A1 = g->A + oarrdss_block_index(k, 1, u) * m + t0;
+                        const coeff_t* Rr = (p == 1) ? R0 : (g->R + oarrdss_block_index(k, (ord_t)(p - 1u), u) * m + t0);
+                        for (e = 0; e < n; e++){
+                            Rp[e] = A1[e] * Rr[e];
                         }
-                        r[p] = acc / (coeff_t)p;
+                        for (q = 2; q <= qhi; q++){
+                            coeff_t qd = (coeff_t)q;
+                            const coeff_t* Aq = g->A + oarrdss_block_index(k, q, u) * m + t0;
+                            Rr = (p == q) ? R0 : (g->R + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0);
+                            for (e = 0; e < n; e++){
+                                Rp[e] += (qd * Aq[e]) * Rr[e];
+                            }
+                        }
+                        if (p > 1){
+                            for (e = 0; e < n; e++){
+                                Rp[e] *= inv_p;
+                            }
+                        }
                     }
                     break;
+
                 case DGOA_FN_LOG:
                 case DGOA_FN_LOG10:
                 case DGOA_FN_LOGB: {
-                    coeff_t inv_x0 = 1.0 / x0;
                     coeff_t sc = (g->fn == DGOA_FN_LOG10) ? 0.4342944819032518276511289
                                  : ((g->fn == DGOA_FN_LOGB) ? g->param : 1.0);
-                    r[0] = log(x0);
+                    for (e = 0; e < n; e++){
+                        tmp0[e] = 1.0 / A0[e];
+                    }
                     for (p = 1; p <= trc; p++){
-                        coeff_t acc = 0.0;
-                        ord_t qlo = (p > act) ? (ord_t)(p - act) : 1u;
+                        coeff_t inv_p = 1.0 / (coeff_t)p;
+                        coeff_t* Rp   = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                        ord_t qlo     = (p > act) ? (ord_t)(p - act) : 1u;
+                        memset(acc, 0, (size_t)n * sizeof(coeff_t));
                         for (q = qlo; q < p; q++){
-                            acc += (coeff_t)q * r[q] * a[p - q];
+                            coeff_t qd = (coeff_t)q;
+                            const coeff_t* Rq = g->R + oarrdss_block_index(k, q, u) * m + t0;
+                            const coeff_t* Ad = g->A + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0;
+                            for (e = 0; e < n; e++){
+                                acc[e] += (qd * Rq[e]) * Ad[e];
+                            }
                         }
-                        r[p] = (a[p] - acc / (coeff_t)p) * inv_x0;
+                        if (p <= act){
+                            const coeff_t* Ap = g->A + oarrdss_block_index(k, p, u) * m + t0;
+                            for (e = 0; e < n; e++){
+                                Rp[e] = (Ap[e] - acc[e] * inv_p) * tmp0[e];
+                            }
+                        } else {
+                            for (e = 0; e < n; e++){
+                                Rp[e] = (-acc[e] * inv_p) * tmp0[e];
+                            }
+                        }
                     }
                     if (g->fn != DGOA_FN_LOG){
-                        for (p = 1; p <= trc; p++){ r[p] *= sc; }
-                    }
-                    break;
-                }
-                case DGOA_FN_SQRT: {
-                    coeff_t inv_2r0 = 0.5 / r0;
-                    for (p = 1; p <= trc; p++){
-                        coeff_t acc = 0.0;
-                        for (q = 1; q < p; q++){
-                            acc += r[q] * r[p - q];
-                        }
-                        r[p] = (a[p] - acc) * inv_2r0;
-                    }
-                    break;
-                }
-                case DGOA_FN_CBRT: {
-                    // 3 * s * r' = a', s = r^2 (exact factor of 3 from Phase 1 fix).
-                    coeff_t s0 = r0 * r0;
-                    coeff_t inv_3s0 = 1.0 / (3.0 * s0);
-                    w[0] = s0;
-                    for (p = 1; p <= trc; p++){
-                        coeff_t acc = 0.0;
-                        for (q = 1; q < p; q++){
-                            acc += (coeff_t)q * r[q] * w[p - q];
-                        }
-                        r[p] = (p <= act) ? (a[p] - 3.0 * acc / (coeff_t)p) * inv_3s0
-                                          : (-(acc / (coeff_t)p) / s0);
-                        if (p < trc){
-                            coeff_t sq = 0.0;
-                            for (q = 0; q <= p; q++){
-                                sq += r[q] * r[p - q];
-                            }
-                            w[p] = sq;
-                        }
-                    }
-                    break;
-                }
-                case DGOA_FN_POW: {
-                    coeff_t inv_x0 = 1.0 / x0;
-                    coeff_t alpha = g->param;
-                    for (p = 1; p <= trc; p++){
-                        coeff_t acc = 0.0;
-                        ord_t qhi = (p < act) ? p : act;
-                        for (q = 1; q <= qhi; q++){
-                            acc += ((alpha + 1.0) * (coeff_t)q - (coeff_t)p) * a[q] * r[p - q];
-                        }
-                        r[p] = acc * inv_x0 / (coeff_t)p;
-                    }
-                    break;
-                }
-                case DGOA_FN_SIN:
-                case DGOA_FN_COS: {
-                    coeff_t s0 = sin(x0), c0 = cos(x0);
-                    r[0] = s0;
-                    w[0] = c0;
-                    for (p = 1; p <= trc; p++){
-                        coeff_t acc_s = 0.0, acc_c = 0.0;
-                        ord_t qhi = (p < act) ? p : act;
-                        for (q = 1; q <= qhi; q++){
-                            coeff_t qa = (coeff_t)q * a[q];
-                            acc_s += qa * w[p - q];
-                            acc_c += qa * r[p - q];
-                        }
-                        r[p] = acc_s / (coeff_t)p;
-                        w[p] = -acc_c / (coeff_t)p;
-                    }
-                    if (g->R2 != NULL){
                         for (p = 1; p <= trc; p++){
-                            g->R[oarrdss_block_index(k, p, u) * m + e]  = r[p];
-                            g->R2[oarrdss_block_index(k, p, u) * m + e] = w[p];
+                            coeff_t* Rp = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                            for (e = 0; e < n; e++){
+                                Rp[e] *= sc;
+                            }
                         }
-                        continue;
-                    }
-                    if (g->fn == DGOA_FN_COS){
-                        for (p = 1; p <= trc; p++){ r[p] = w[p]; }
                     }
                     break;
                 }
+
+                case DGOA_FN_SQRT:
+                    for (e = 0; e < n; e++){
+                        tmp0[e] = 0.5 / R0[e];
+                    }
+                    for (p = 1; p <= trc; p++){
+                        coeff_t* Rp = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                        memset(acc, 0, (size_t)n * sizeof(coeff_t));
+                        for (q = 1; q < p; q++){
+                            const coeff_t* Rq = g->R + oarrdss_block_index(k, q, u) * m + t0;
+                            const coeff_t* Rr = g->R + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0;
+                            for (e = 0; e < n; e++){
+                                acc[e] += Rq[e] * Rr[e];
+                            }
+                        }
+                        if (p <= act){
+                            const coeff_t* Ap = g->A + oarrdss_block_index(k, p, u) * m + t0;
+                            for (e = 0; e < n; e++){
+                                Rp[e] = (Ap[e] - acc[e]) * tmp0[e];
+                            }
+                        } else {
+                            for (e = 0; e < n; e++){
+                                Rp[e] = (-acc[e]) * tmp0[e];
+                            }
+                        }
+                    }
+                    break;
+
+                case DGOA_FN_CBRT:
+                    // 3 * s * r' = a', s = r^2 (exact factor of 3 from Phase 1 fix).
+                    for (e = 0; e < n; e++){
+                        coeff_t s0 = R0[e] * R0[e];
+                        tmp0[e] = 1.0 / (3.0 * s0);
+                        tmp1[e] = 1.0 / s0;
+                    }
+                    for (p = 1; p <= trc; p++){
+                        coeff_t inv_p = 1.0 / (coeff_t)p;
+                        coeff_t* Rp   = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                        memset(acc, 0, (size_t)n * sizeof(coeff_t));
+                        for (q = 1; q < p; q++){
+                            coeff_t qd = (coeff_t)q;
+                            const coeff_t* Rq = g->R + oarrdss_block_index(k, q, u) * m + t0;
+                            const coeff_t* Wd = W + (size_t)(p - q - 1u) * DGOK_TILE_ELEMS;
+                            for (e = 0; e < n; e++){
+                                acc[e] += (qd * Rq[e]) * Wd[e];
+                            }
+                        }
+                        if (p <= act){
+                            const coeff_t* Ap = g->A + oarrdss_block_index(k, p, u) * m + t0;
+                            for (e = 0; e < n; e++){
+                                Rp[e] = (Ap[e] - 3.0 * acc[e] * inv_p) * tmp0[e];
+                            }
+                        } else {
+                            for (e = 0; e < n; e++){
+                                Rp[e] = -(acc[e] * inv_p) * tmp1[e];
+                            }
+                        }
+                        if (p < trc){
+                            coeff_t* Wp = W + (size_t)(p - 1u) * DGOK_TILE_ELEMS;
+                            memset(Wp, 0, (size_t)n * sizeof(coeff_t));
+                            for (q = 0; q <= p; q++){
+                                const coeff_t* Rq = (q == 0) ? R0 : (g->R + oarrdss_block_index(k, q, u) * m + t0);
+                                const coeff_t* Rr = (q == p) ? R0 : (g->R + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0);
+                                for (e = 0; e < n; e++){
+                                    Wp[e] += Rq[e] * Rr[e];
+                                }
+                            }
+                        }
+                    }
+                    break;
+
+                case DGOA_FN_POW: {
+                    coeff_t alpha = g->param;
+                    for (e = 0; e < n; e++){
+                        tmp0[e] = 1.0 / A0[e];
+                    }
+                    for (p = 1; p <= trc; p++){
+                        coeff_t inv_p = 1.0 / (coeff_t)p;
+                        coeff_t pd    = (coeff_t)p;
+                        coeff_t* Rp   = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                        ord_t qhi     = (p < act) ? p : act;
+                        memset(acc, 0, (size_t)n * sizeof(coeff_t));
+                        for (q = 1; q <= qhi; q++){
+                            coeff_t cpq = (alpha + 1.0) * (coeff_t)q - pd;
+                            const coeff_t* Aq = g->A + oarrdss_block_index(k, q, u) * m + t0;
+                            const coeff_t* Rr = (p == q) ? R0 : (g->R + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0);
+                            for (e = 0; e < n; e++){
+                                acc[e] += (cpq * Aq[e]) * Rr[e];
+                            }
+                        }
+                        for (e = 0; e < n; e++){
+                            Rp[e] = (acc[e] * tmp0[e]) * inv_p;
+                        }
+                    }
+                    break;
+                }
+
+                case DGOA_FN_SIN:
+                case DGOA_FN_COS:
                 case DGOA_FN_SINH:
                 case DGOA_FN_COSH: {
-                    coeff_t s0 = sinh(x0), c0 = cosh(x0);
-                    r[0] = s0;
-                    w[0] = c0;
+                    int is_trig  = (g->fn == DGOA_FN_SIN || g->fn == DGOA_FN_COS);
+                    int want_sin = (g->fn == DGOA_FN_SIN || g->fn == DGOA_FN_SINH);
+                    coeff_t sgn_c = is_trig ? -1.0 : 1.0;
+                    const coeff_t* S0 = want_sin ? R0 : (g->aux0 + t0);
+                    const coeff_t* C0 = want_sin ? ((g->R2 != NULL) ? (g->R2 + t0) : (g->aux0 + t0)) : R0;
                     for (p = 1; p <= trc; p++){
-                        coeff_t acc_s = 0.0, acc_c = 0.0;
+                        coeff_t inv_p = 1.0 / (coeff_t)p;
+                        coeff_t* Sp   = want_sin ? (g->R + oarrdss_block_index(k, p, u) * m + t0)
+                                                 : (W + (size_t)(p - 1u) * DGOK_TILE_ELEMS);
+                        coeff_t* Cp   = want_sin ? ((g->R2 != NULL)
+                                                    ? (g->R2 + oarrdss_block_index(k, p, u) * m + t0)
+                                                    : (W + (size_t)(p - 1u) * DGOK_TILE_ELEMS))
+                                                 : (g->R + oarrdss_block_index(k, p, u) * m + t0);
                         ord_t qhi = (p < act) ? p : act;
+                        memset(tmp0, 0, (size_t)n * sizeof(coeff_t));
+                        memset(tmp1, 0, (size_t)n * sizeof(coeff_t));
                         for (q = 1; q <= qhi; q++){
-                            coeff_t qa = (coeff_t)q * a[q];
-                            acc_s += qa * w[p - q];
-                            acc_c += qa * r[p - q];
+                            coeff_t qd = (coeff_t)q;
+                            const coeff_t* Aq = g->A + oarrdss_block_index(k, q, u) * m + t0;
+                            const coeff_t* Sr = (p == q) ? S0
+                                                : (want_sin ? (g->R + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0)
+                                                            : (W + (size_t)(p - q - 1u) * DGOK_TILE_ELEMS));
+                            const coeff_t* Cr = (p == q) ? C0
+                                                : (want_sin ? ((g->R2 != NULL)
+                                                               ? (g->R2 + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0)
+                                                               : (W + (size_t)(p - q - 1u) * DGOK_TILE_ELEMS))
+                                                            : (g->R + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0));
+                            for (e = 0; e < n; e++){
+                                coeff_t qa = qd * Aq[e];
+                                tmp0[e] += qa * Cr[e];
+                                tmp1[e] += qa * Sr[e];
+                            }
                         }
-                        r[p] = acc_s / (coeff_t)p;
-                        w[p] = acc_c / (coeff_t)p;
-                    }
-                    if (g->R2 != NULL){
-                        for (p = 1; p <= trc; p++){
-                            g->R[oarrdss_block_index(k, p, u) * m + e]  = r[p];
-                            g->R2[oarrdss_block_index(k, p, u) * m + e] = w[p];
+                        for (e = 0; e < n; e++){
+                            Sp[e] = tmp0[e] * inv_p;
+                            Cp[e] = (sgn_c * tmp1[e]) * inv_p;
                         }
-                        continue;
-                    }
-                    if (g->fn == DGOA_FN_COSH){
-                        for (p = 1; p <= trc; p++){ r[p] = w[p]; }
                     }
                     break;
                 }
+
                 case DGOA_FN_TAN:
                 case DGOA_FN_TANH: {
                     coeff_t sgn = (g->fn == DGOA_FN_TANH) ? -1.0 : 1.0;
-                    w[0] = 1.0 + sgn * r0 * r0;
+                    for (e = 0; e < n; e++){
+                        tmp0[e] = 1.0 + sgn * R0[e] * R0[e];
+                    }
                     for (p = 1; p <= trc; p++){
-                        coeff_t acc = 0.0;
-                        ord_t qhi = (p < act) ? p : act;
+                        coeff_t inv_p = 1.0 / (coeff_t)p;
+                        coeff_t* Rp   = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                        ord_t qhi     = (p < act) ? p : act;
+                        memset(acc, 0, (size_t)n * sizeof(coeff_t));
                         for (q = 1; q <= qhi; q++){
-                            acc += (coeff_t)q * a[q] * w[p - q];
+                            coeff_t qd = (coeff_t)q;
+                            const coeff_t* Aq = g->A + oarrdss_block_index(k, q, u) * m + t0;
+                            const coeff_t* Wr = (p == q) ? tmp0 : (W + (size_t)(p - q - 1u) * DGOK_TILE_ELEMS);
+                            for (e = 0; e < n; e++){
+                                acc[e] += (qd * Aq[e]) * Wr[e];
+                            }
                         }
-                        r[p] = acc / (coeff_t)p;
+                        for (e = 0; e < n; e++){
+                            Rp[e] = acc[e] * inv_p;
+                        }
                         if (p < trc){
-                            coeff_t sq = 0.0;
-                            for (q = 0; q <= p; q++){ sq += r[q] * r[p - q]; }
-                            w[p] = sgn * sq;
+                            coeff_t* Wp = W + (size_t)(p - 1u) * DGOK_TILE_ELEMS;
+                            memset(Wp, 0, (size_t)n * sizeof(coeff_t));
+                            for (q = 0; q <= p; q++){
+                                const coeff_t* Rq = (q == 0) ? R0 : (g->R + oarrdss_block_index(k, q, u) * m + t0);
+                                const coeff_t* Rr = (q == p) ? R0 : (g->R + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0);
+                                for (e = 0; e < n; e++){
+                                    Wp[e] += Rq[e] * Rr[e];
+                                }
+                            }
+                            for (e = 0; e < n; e++){
+                                Wp[e] *= sgn;
+                            }
                         }
                     }
                     break;
                 }
+
                 case DGOA_FN_ATAN:
                 case DGOA_FN_ATANH: {
                     coeff_t sgn = (g->fn == DGOA_FN_ATANH) ? -1.0 : 1.0;
-                    coeff_t inv_g0;
-                    w[0] = 1.0 + sgn * x0 * x0;
-                    inv_g0 = 1.0 / w[0];
+                    for (e = 0; e < n; e++){
+                        tmp0[e] = 1.0 / (1.0 + sgn * A0[e] * A0[e]);
+                    }
                     for (p = 1; p <= trc; p++){
-                        coeff_t acc = 0.0;
+                        coeff_t inv_p = 1.0 / (coeff_t)p;
+                        coeff_t* Rp   = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                        memset(acc, 0, (size_t)n * sizeof(coeff_t));
                         for (q = 1; q < p; q++){
-                            acc += (coeff_t)q * r[q] * w[p - q];
+                            coeff_t qd = (coeff_t)q;
+                            const coeff_t* Rq = g->R + oarrdss_block_index(k, q, u) * m + t0;
+                            const coeff_t* Wd = W + (size_t)(p - q - 1u) * DGOK_TILE_ELEMS;
+                            for (e = 0; e < n; e++){
+                                acc[e] += (qd * Rq[e]) * Wd[e];
+                            }
                         }
-                        r[p] = (a[p] - acc / (coeff_t)p) * inv_g0;
+                        if (p <= act){
+                            const coeff_t* Ap = g->A + oarrdss_block_index(k, p, u) * m + t0;
+                            for (e = 0; e < n; e++){
+                                Rp[e] = (Ap[e] - acc[e] * inv_p) * tmp0[e];
+                            }
+                        } else {
+                            for (e = 0; e < n; e++){
+                                Rp[e] = (-acc[e] * inv_p) * tmp0[e];
+                            }
+                        }
                         if (p < trc){
-                            coeff_t sq = 0.0;
-                            for (q = 0; q <= p; q++){ sq += a[q] * a[p - q]; }
-                            w[p] = sgn * sq;
+                            coeff_t* Wp = W + (size_t)(p - 1u) * DGOK_TILE_ELEMS;
+                            ord_t qlo = (p > act) ? (ord_t)(p - act) : 0u;
+                            ord_t qhi = (p < act) ? p : act;
+                            memset(Wp, 0, (size_t)n * sizeof(coeff_t));
+                            for (q = qlo; q <= qhi; q++){
+                                const coeff_t* Aq = (q == 0) ? A0 : (g->A + oarrdss_block_index(k, q, u) * m + t0);
+                                const coeff_t* Ar = (q == p) ? A0 : (g->A + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0);
+                                for (e = 0; e < n; e++){
+                                    Wp[e] += Aq[e] * Ar[e];
+                                }
+                            }
+                            for (e = 0; e < n; e++){
+                                Wp[e] *= sgn;
+                            }
                         }
                     }
                     break;
                 }
+
                 case DGOA_FN_ASIN:
                 case DGOA_FN_ACOS:
                 case DGOA_FN_ASINH:
                 case DGOA_FN_ACOSH: {
                     coeff_t sgn_v = (g->fn == DGOA_FN_ASIN || g->fn == DGOA_FN_ACOS) ? -1.0 : 1.0;
                     coeff_t sgn_r = (g->fn == DGOA_FN_ACOS) ? -1.0 : 1.0;
-                    coeff_t v0 = (g->fn == DGOA_FN_ACOSH) ? (x0 * x0 - 1.0) : (1.0 + sgn_v * x0 * x0);
-                    coeff_t g0 = sqrt(v0);
-                    coeff_t inv_2g0 = 0.5 / g0;
-                    coeff_t inv_g0  = 1.0 / g0;
-                    w[0] = g0;
+                    coeff_t v_sgn = (g->fn == DGOA_FN_ACOSH) ? 1.0 : sgn_v;
+                    const coeff_t* g0 = g->aux0 + t0;
+                    for (e = 0; e < n; e++){
+                        tmp0[e] = 0.5 / g0[e];
+                        tmp1[e] = 1.0 / g0[e];
+                    }
                     for (p = 1; p <= trc; p++){
-                        coeff_t vp = 0.0, acc_g = 0.0, acc_r = 0.0;
-                        for (q = 0; q <= p; q++){ vp += a[q] * a[p - q]; }
-                        vp *= (g->fn == DGOA_FN_ACOSH) ? 1.0 : sgn_v;
-                        for (q = 1; q < p; q++){ acc_g += w[q] * w[p - q]; }
-                        w[p] = (vp - acc_g) * inv_2g0;
-                        for (q = 1; q < p; q++){ acc_r += (coeff_t)q * r[q] * w[p - q]; }
-                        r[p] = (sgn_r * a[p] - acc_r / (coeff_t)p) * inv_g0;
+                        coeff_t inv_p = 1.0 / (coeff_t)p;
+                        coeff_t* Rp   = g->R + oarrdss_block_index(k, p, u) * m + t0;
+                        coeff_t* Wp   = W + (size_t)(p - 1u) * DGOK_TILE_ELEMS;
+                        ord_t qlo     = (p > act) ? (ord_t)(p - act) : 0u;
+                        ord_t qhi     = (p < act) ? p : act;
+                        memset(acc, 0, (size_t)n * sizeof(coeff_t));
+                        for (q = qlo; q <= qhi; q++){
+                            const coeff_t* Aq = (q == 0) ? A0 : (g->A + oarrdss_block_index(k, q, u) * m + t0);
+                            const coeff_t* Ar = (q == p) ? A0 : (g->A + oarrdss_block_index(k, (ord_t)(p - q), u) * m + t0);
+                            for (e = 0; e < n; e++){
+                                acc[e] += Aq[e] * Ar[e];
+                            }
+                        }
+                        for (e = 0; e < n; e++){
+                            acc[e] *= v_sgn;
+                        }
+                        for (q = 1; q < p; q++){
+                            const coeff_t* Wq = W + (size_t)(q - 1u) * DGOK_TILE_ELEMS;
+                            const coeff_t* Wd = W + (size_t)(p - q - 1u) * DGOK_TILE_ELEMS;
+                            for (e = 0; e < n; e++){
+                                acc[e] -= Wq[e] * Wd[e];
+                            }
+                        }
+                        for (e = 0; e < n; e++){
+                            Wp[e] = acc[e] * tmp0[e];
+                        }
+                        memset(acc, 0, (size_t)n * sizeof(coeff_t));
+                        for (q = 1; q < p; q++){
+                            coeff_t qd = (coeff_t)q;
+                            const coeff_t* Rq = g->R + oarrdss_block_index(k, q, u) * m + t0;
+                            const coeff_t* Wd = W + (size_t)(p - q - 1u) * DGOK_TILE_ELEMS;
+                            for (e = 0; e < n; e++){
+                                acc[e] += (qd * Rq[e]) * Wd[e];
+                            }
+                        }
+                        if (p <= act){
+                            const coeff_t* Ap = g->A + oarrdss_block_index(k, p, u) * m + t0;
+                            for (e = 0; e < n; e++){
+                                Rp[e] = (sgn_r * Ap[e] - acc[e] * inv_p) * tmp1[e];
+                            }
+                        } else {
+                            for (e = 0; e < n; e++){
+                                Rp[e] = (-acc[e] * inv_p) * tmp1[e];
+                            }
+                        }
                     }
                     break;
                 }
+
                 default:
                     break;
             }
-
-            for (p = 1; p <= trc; p++){
-                g->R[oarrdss_block_index(k, p, u) * m + e] = r[p];
-            }
         }
+    }
+
+    if (W != W_stk){
+        free(W);
     }
     return OTI_OK;
 }
@@ -999,6 +1517,7 @@ static int dgoa_run_fn(const oarrdss_t* arr1, int fn, coeff_t param, const coeff
     int32_t kind;
     int use_taylor, st;
     dgoa_fn_arg_t arg;
+    dgoa_par_2d_t grid;
 
     if (arr1 == NULL || res == NULL
         || dgob_check_kind(arr1) != OTI_OK || dgob_check_kind(res) != OTI_OK
@@ -1075,29 +1594,96 @@ static int dgoa_run_fn(const oarrdss_t* arr1, int fn, coeff_t param, const coeff
             oarrdss_set_act_order(out1, 0);
             if (out2 != NULL){ oarrdss_set_act_order(out2, 0); }
         } else {
-            // Phase 0b hybrid dispatch rule (SoA threshold k >= 8 on act==1).
+            // Hybrid dispatch: Method B for all act==1 (any k >= 1), table/erf, and small 3-step ODEs.
             int is_3step = (fn == DGOA_FN_ASIN || fn == DGOA_FN_ACOS
                             || fn == DGOA_FN_ASINH || fn == DGOA_FN_ACOSH);
             use_taylor = (table != NULL)
                          || (fn == DGOA_FN_ERF)
-                         || (res2 == NULL && act == 1 && k >= 8)
+                         || (res2 == NULL && act == 1)
                          || (res2 == NULL && is_3step && (act == 2 || trc <= 6));
 
-            arg.A     = oarrdss_data(src);
-            arg.R     = oarrdss_data(out1);
-            arg.R2    = (out2 != NULL) ? oarrdss_data(out2) : NULL;
-            arg.table = table;
-            arg.k     = k;
-            arg.trc   = trc;
-            arg.act   = act;
-            arg.m     = m;
-            arg.fn    = fn;
-            arg.param = param;
+            arg.A       = oarrdss_data(src);
+            arg.R       = oarrdss_data(out1);
+            arg.R2      = (out2 != NULL) ? oarrdss_data(out2) : NULL;
+            arg.table   = table;
+            arg.table_w = NULL;
+            arg.aux0    = NULL;
+            arg.aux0_w  = NULL;
+            arg.grid    = &grid;
+            arg.k       = k;
+            arg.trc     = trc;
+            arg.act     = act;
+            arg.m       = m;
+            arg.fn      = fn;
+            arg.param   = param;
 
-            dgoa_par_for(m, (double)(1u + (uint64_t)k * (uint64_t)trc * (uint64_t)trc) * 1.0,
-                         use_taylor ? dgoa_fn_taylor_chunk : dgoa_fn_ode_chunk, &arg);
-            oarrdss_set_act_order(out1, trc);
-            if (out2 != NULL){ oarrdss_set_act_order(out2, trc); }
+            if (use_taylor){
+                coeff_t c_stk[DGOA_STACK_TABLE];
+                coeff_t* c_buf = NULL;
+                if (table == NULL){
+                    size_t cnt = (size_t)((uint64_t)trc + 1u) * (size_t)m;
+                    if (cnt <= DGOA_STACK_TABLE){
+                        c_buf = c_stk;
+                    } else {
+                        c_buf = (coeff_t*)malloc(cnt * sizeof(coeff_t));
+                        if (c_buf == NULL){
+                            st = OTI_ERR_MEMORY;
+                        }
+                    }
+                    if (st == OTI_OK){
+                        arg.table   = c_buf;
+                        arg.table_w = c_buf;
+                        st = dgoa_par_elems(m, 8.0 + (double)trc * (double)trc * 0.5,
+                                            dgoa_fill_taylor_chunk, &arg);
+                    }
+                } else {
+                    memcpy(arg.R, table, (size_t)m * sizeof(coeff_t));
+                }
+                if (st == OTI_OK){
+                    double cost = (act == 1)
+                                  ? (0.8 * (double)trc + 0.5)
+                                  : (0.8 * (double)trc * (double)trc * (double)act + 1.0);
+                    dgoa_par_2d_init(m, k, cost, &grid);
+                    st = dgoa_par_2d_run(&grid, dgoa_fn_taylor_chunk, &arg);
+                }
+                if (c_buf != NULL && c_buf != c_stk){
+                    free(c_buf);
+                }
+            } else {
+                coeff_t aux_stk[DGOA_STACK_ELEMS];
+                coeff_t* aux_buf = NULL;
+                int need_aux = (is_3step
+                                || ((fn == DGOA_FN_SIN || fn == DGOA_FN_COS
+                                     || fn == DGOA_FN_SINH || fn == DGOA_FN_COSH) && arg.R2 == NULL));
+                if (need_aux){
+                    if (m <= DGOA_STACK_ELEMS){
+                        aux_buf = aux_stk;
+                    } else {
+                        aux_buf = (coeff_t*)malloc((size_t)m * sizeof(coeff_t));
+                        if (aux_buf == NULL){
+                            st = OTI_ERR_MEMORY;
+                        }
+                    }
+                    arg.aux0   = aux_buf;
+                    arg.aux0_w = aux_buf;
+                }
+                if (st == OTI_OK){
+                    st = dgoa_par_elems(m, 8.0, dgoa_fn_real_chunk, &arg);
+                }
+                if (st == OTI_OK){
+                    double cost = (double)trc * (double)(trc + 1u) * 0.6 + 1.0;
+                    dgoa_par_2d_init(m, k, cost, &grid);
+                    st = dgoa_par_2d_run(&grid, dgoa_fn_ode_chunk, &arg);
+                }
+                if (aux_buf != NULL && aux_buf != aux_stk){
+                    free(aux_buf);
+                }
+            }
+
+            if (st == OTI_OK){
+                oarrdss_set_act_order(out1, trc);
+                if (out2 != NULL){ oarrdss_set_act_order(out2, trc); }
+            }
         }
     } else {
         oarrdss_set_act_order(out1, 0);
@@ -1105,12 +1691,17 @@ static int dgoa_run_fn(const oarrdss_t* arr1, int fn, coeff_t param, const coeff
     }
 
     oarrdss_free(&packed);
-    if (out1 == &local1){
-        st = dgob_store(&local1, res);
-    }
-    if (out2 == &local2){
-        int st2 = dgob_store(&local2, res2);
-        if (st == OTI_OK){ st = st2; }
+    if (st == OTI_OK){
+        if (out1 == &local1){
+            st = dgob_store(&local1, res);
+        }
+        if (out2 == &local2){
+            int st2 = dgob_store(&local2, res2);
+            if (st == OTI_OK){ st = st2; }
+        }
+    } else {
+        if (out1 == &local1){ oarrdss_free(&local1); }
+        if (out2 == &local2){ oarrdss_free(&local2); }
     }
     return st;
 }

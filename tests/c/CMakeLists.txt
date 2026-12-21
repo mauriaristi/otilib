@@ -200,6 +200,13 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_static_cwrap.c")
     add_test(NAME c_static_cwrap_test COMMAND test_c_static_cwrap)
 endif()
 
+# Diagonal semi-sparse scalar and metadata tests (PLAN-diagonal.md Phase 1).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_diagonal_scalar.c")
+    add_executable(test_c_diagonal_scalar test_diagonal_scalar.c)
+    target_link_libraries(test_c_diagonal_scalar oti oticwrap ${LINK_TARGET_OMP_C})
+    add_test(NAME c_diagonal_scalar_test COMMAND test_c_diagonal_scalar)
+endif()
+
 # Ensure native C test binaries locate shared liboti.dll on Windows when run via ctest.
 if(WIN32 AND OTI_SHARED_LIB)
     get_directory_property(_oti_c_tests TESTS)

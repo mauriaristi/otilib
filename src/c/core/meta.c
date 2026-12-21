@@ -91,7 +91,8 @@ static int om_check_labels(const bases_t* labels, int32_t n){
 // Checks the layout arguments shared by oti_meta_create() and oti_meta_relayout().
 static int om_check_layout(int32_t kind, int32_t trc_order, int32_t nbases, const bases_t* bases){
 
-    if (kind != OTI_META_DENSE && kind != OTI_META_BASES){
+    if (kind != OTI_META_DENSE && kind != OTI_META_BASES
+        && kind != OTI_META_DIAG_DENSE && kind != OTI_META_DIAG_BASES){
         return OTI_ERR_ARGUMENT;
     }
     if (trc_order < 0 || trc_order > _MAXORDER_OTI){
@@ -100,7 +101,7 @@ static int om_check_layout(int32_t kind, int32_t trc_order, int32_t nbases, cons
     if (nbases < 0 || nbases > OM_MAX_BASES){
         return OTI_ERR_ARGUMENT;
     }
-    if (kind == OTI_META_DENSE){
+    if (!oti_meta_has_bases(kind)){
         return (bases == NULL) ? OTI_OK : OTI_ERR_ARGUMENT;
     }
 
@@ -168,7 +169,7 @@ int oti_meta_create(int32_t kind, int32_t trc_order, int32_t nbases, const bases
     if (st != OTI_OK){
         return st;
     }
-    if (kind == OTI_META_BASES && (cap_bases < nbases || cap_bases > OM_MAX_BASES)){
+    if (oti_meta_has_bases(kind) && (cap_bases < nbases || cap_bases > OM_MAX_BASES)){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -187,7 +188,7 @@ int oti_meta_create(int32_t kind, int32_t trc_order, int32_t nbases, const bases
     m->bases     = NULL;
     m->bases_i64 = NULL;
 
-    if (kind == OTI_META_BASES && cap_bases > 0){
+    if (oti_meta_has_bases(kind) && cap_bases > 0){
 
         if (om_alloc_labels(cap_bases, &m->bases, &m->bases_i64) != OTI_OK){
             free(m);
@@ -220,7 +221,7 @@ int oti_meta_init(oti_meta_t* m, int32_t kind, int32_t trc_order, int32_t nbases
     if (st != OTI_OK){
         return st;
     }
-    if (kind == OTI_META_BASES && (cap_bases < nbases || cap_bases > OM_MAX_BASES)){
+    if (oti_meta_has_bases(kind) && (cap_bases < nbases || cap_bases > OM_MAX_BASES)){
         return OTI_ERR_ARGUMENT;
     }
 
@@ -234,7 +235,7 @@ int oti_meta_init(oti_meta_t* m, int32_t kind, int32_t trc_order, int32_t nbases
     m->bases     = NULL;
     m->bases_i64 = NULL;
 
-    if (kind == OTI_META_BASES && cap_bases > 0){
+    if (oti_meta_has_bases(kind) && cap_bases > 0){
 
         if (om_alloc_labels(cap_bases, &m->bases, &m->bases_i64) != OTI_OK){
             return OTI_ERR_MEMORY;
@@ -346,7 +347,7 @@ int oti_meta_relayout(oti_meta_t* m, int32_t trc_order, int32_t nbases, const ba
         return st;
     }
 
-    if (m->kind == OTI_META_BASES){
+    if (oti_meta_has_bases(m->kind)){
 
         if (nbases > m->cap_bases){
 
@@ -446,7 +447,7 @@ static inline int64_t om_label(const bases_t* labels, int32_t i){
 // *******************************************************************************************************
 int oti_meta_fits(const oti_meta_t* m, int32_t trc, int32_t nbases, const bases_t* bases){
 
-    const bases_t* mb = (m->kind == OTI_META_BASES) ? m->bases : NULL;
+    const bases_t* mb = oti_meta_has_bases(m->kind) ? m->bases : NULL;
     int32_t i = 0, j = 0;
 
     if (trc < 0 || nbases < 0 || trc > m->trc_order){

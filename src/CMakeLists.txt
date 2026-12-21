@@ -141,6 +141,7 @@ add_library(oti ${_oti_lib_type}
   c/dense.c
   c/sparse.c
   c/semisparse.c
+  c/diagonal.c
   c/static.c
   c/fem.c
 )
@@ -161,6 +162,7 @@ set_source_files_properties(
   c/core/meta.c
   c/core/lapack.c
   c/core/lapack_provider.c
+  c/diagonal.c
   PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-wrapv"
 )
 

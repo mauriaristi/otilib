@@ -108,7 +108,7 @@ Additional static combinations can be generated with the `pyoti.cmod_writer` (`p
 
 ### Quick Install (Conda)
 
-Pre-built conda packages are published for **Linux (`linux-64`)**, **macOS (`osx-64`, `osx-arm64`)**, and **Windows (`win-64`)**.
+Pre-built conda packages are published for **Linux (`linux-64`)**, **macOS Apple Silicon (`osx-arm64`)**, and **Windows (`win-64`)**.
 
 Make sure Conda is installed (e.g., [Miniforge](https://github.com/conda-forge/miniforge) or [Anaconda](https://www.anaconda.com/download)), then create an environment:
 

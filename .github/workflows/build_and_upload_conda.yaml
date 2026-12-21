@@ -71,8 +71,6 @@ jobs:
         include:
           - os: ubuntu-latest
             target: linux-64
-          - os: macos-15-intel  # Intel runner (macos-13 was retired 2025-12-04)
-            target: osx-64
           - os: macos-latest    # Apple silicon runner
             target: osx-arm64
           - os: windows-latest

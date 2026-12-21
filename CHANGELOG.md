@@ -441,6 +441,8 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   and signatures, now in C.
 - The unused OpenMP helpers `setup_global_omp_dist` / `setup_omp_parallel_elementwise`: no library
   code changes the process-wide OpenMP thread count.
+- Prebuilt Intel macOS (`osx-64`) conda packages from CI (`build_and_upload_conda.yaml`); building
+  from source on Intel macOS remains supported.
 
 ### Fixed
 

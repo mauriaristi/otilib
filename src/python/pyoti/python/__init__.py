@@ -1,6 +1,15 @@
 # This file only imports the dense version of OTI numbers.
 # If required, use the sparse version of the library as
 
+import os
+import sys
+
+# On Windows, Python 3.8+ restricts DLL search paths for extension modules. Register the package
+# directory so pyoti/*.pyd and pyoti/static/*.pyd can locate pyoti/liboti.dll.
+_oti_dll_dir = None
+if sys.platform == "win32":
+    _oti_dll_dir = os.add_dll_directory(os.path.dirname(os.path.abspath(__file__)))
+
 # import pyoti.core as pyoti
 from pyoti.dense import *
 

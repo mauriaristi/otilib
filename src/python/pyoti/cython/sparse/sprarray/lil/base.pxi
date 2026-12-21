@@ -854,7 +854,7 @@ cdef class lil_matrix:
     cdef uint64_t i, j, k
     cdef lil_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     for i in range(self.nrows):
@@ -887,7 +887,7 @@ cdef class lil_matrix:
     cdef uint64_t i, j, k
     cdef lil_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     for i in range(self.nrows):
@@ -921,7 +921,7 @@ cdef class lil_matrix:
     cdef uint64_t i, j, k
     cdef lil_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     for i in range(self.nrows):
@@ -954,7 +954,7 @@ cdef class lil_matrix:
     cdef uint64_t i, j, k
     cdef lil_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     for i in range(self.nrows):
@@ -1018,7 +1018,7 @@ cdef class lil_matrix:
     cdef uint64_t i, j, k
     cdef lil_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     for i in range(self.nrows):

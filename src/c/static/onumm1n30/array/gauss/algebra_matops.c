@@ -141,7 +141,7 @@ feoarrm1n30_t feoarrm1n30_matmul_OF(oarrm1n30_t* lhs, feoarrm1n30_t* rhs){
     feoarrm1n30_t res = feoarrm1n30_init();
 
     // Check dimensions.
-    res = feoarrm1n30_createEmpty( lhs->nrows, rhs->ncols, rhs->nip);
+    res = feoarrm1n30_createEmpty( oarr_nrows(lhs), rhs->ncols, rhs->nip);
 
     feoarrm1n30_matmul_OF_to( lhs, rhs, &res);
 
@@ -173,7 +173,7 @@ feoarrm1n30_t feoarrm1n30_matmul_FO(feoarrm1n30_t* lhs, oarrm1n30_t* rhs){
     feoarrm1n30_t res = feoarrm1n30_init();
 
     // Check dimensions.
-    res = feoarrm1n30_createEmpty( lhs->nrows, rhs->ncols, lhs->nip);
+    res = feoarrm1n30_createEmpty( lhs->nrows, oarr_ncols(rhs), lhs->nip);
 
     feoarrm1n30_matmul_FO_to( lhs, rhs, &res);
 

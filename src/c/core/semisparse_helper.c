@@ -386,6 +386,7 @@ static sshelp_cache_node_t* sshelp_cache_head        = NULL;
 static uint64_t             sshelp_cache_bytes_used  = 0;
 static int                  sshelp_cache_limit_set   = 0;
 static uint64_t             sshelp_cache_limit_bytes = 0;
+static pthread_mutex_t      sshelp_cache_lock        = PTHREAD_MUTEX_INITIALIZER;
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -503,47 +504,46 @@ static sshelp_cache_node_t* sshelp_cache_get_or_build(bases_t k, ord_t p, ord_t 
 
     if (node == NULL){
 
-        #pragma omp critical(oti_ss_cache)
-        {
+        pthread_mutex_lock(&sshelp_cache_lock);
 
-            node = sshelp_cache_find(k, p, q);
+        node = sshelp_cache_find(k, p, q);
+
+        if (node == NULL){
+
+            node = (sshelp_cache_node_t*)malloc(sizeof(sshelp_cache_node_t));
 
             if (node == NULL){
-
-                node = (sshelp_cache_node_t*)malloc(sizeof(sshelp_cache_node_t));
-
-                if (node == NULL){
-                    printf("ERROR: Not enough memory for the semi-sparse product-table cache. "
-                        "Exiting...\n");
-                    exit(OTI_OutOfMemory);
-                }
-
-                node->k      = k;
-                node->p      = p;
-                node->q      = q;
-                node->stride = sshelp_ndir_order(k, q);
-                node->p_tab  = NULL;
-                node->ready  = 0;
-                node->next   = sshelp_cache_head;
-
-                __atomic_store_n(&sshelp_cache_head, node, __ATOMIC_RELEASE);
-
+                pthread_mutex_unlock(&sshelp_cache_lock);
+                printf("ERROR: Not enough memory for the semi-sparse product-table cache. "
+                    "Exiting...\n");
+                exit(OTI_OutOfMemory);
             }
 
+            node->k      = k;
+            node->p      = p;
+            node->q      = q;
+            node->stride = sshelp_ndir_order(k, q);
+            node->p_tab  = NULL;
+            node->ready  = 0;
+            node->next   = __atomic_load_n(&sshelp_cache_head, __ATOMIC_RELAXED);
+
+            __atomic_store_n(&sshelp_cache_head, node, __ATOMIC_RELEASE);
+
         }
+
+        pthread_mutex_unlock(&sshelp_cache_lock);
 
     }
 
     if (__atomic_load_n(&node->ready, __ATOMIC_ACQUIRE) == 0){
 
-        #pragma omp critical(oti_ss_cache)
-        {
+        pthread_mutex_lock(&sshelp_cache_lock);
 
-            if (__atomic_load_n(&node->ready, __ATOMIC_ACQUIRE) == 0){
-                sshelp_cache_build(node);
-            }
-
+        if (__atomic_load_n(&node->ready, __ATOMIC_ACQUIRE) == 0){
+            sshelp_cache_build(node);
         }
+
+        pthread_mutex_unlock(&sshelp_cache_lock);
 
     }
 
@@ -556,8 +556,13 @@ static sshelp_cache_node_t* sshelp_cache_get_or_build(bases_t k, ord_t p, ord_t 
 // *******************************************************************************************************
 void sshelp_cache_free(void){
 
-    sshelp_cache_node_t* node = sshelp_cache_head;
+    sshelp_cache_node_t* node;
     sshelp_cache_node_t* next;
+
+    pthread_mutex_lock(&sshelp_cache_lock);
+
+    node = __atomic_load_n(&sshelp_cache_head, __ATOMIC_RELAXED);
+    __atomic_store_n(&sshelp_cache_head, NULL, __ATOMIC_RELEASE);
 
     while (node != NULL){
 
@@ -568,10 +573,11 @@ void sshelp_cache_free(void){
 
     }
 
-    sshelp_cache_head        = NULL;
     sshelp_cache_bytes_used  = 0;
     sshelp_cache_limit_set   = 0;
     sshelp_cache_limit_bytes = 0;
+
+    pthread_mutex_unlock(&sshelp_cache_lock);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -607,7 +613,7 @@ sshelp_pair_t sshelp_get_pair(bases_t k, ord_t p, ord_t q, dhelpl_t dhl){
 
     node = sshelp_cache_get_or_build(k, cp, cq);
 
-    pair.p_tab  = node->p_tab;
+    pair.p_tab  = __atomic_load_n(&node->p_tab, __ATOMIC_RELAXED);
     pair.stride = node->stride;
 
     return pair;

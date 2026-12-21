@@ -54,6 +54,7 @@ cdef __cross_product_FX(matsofe Flhs, object rhs, object out = None):
     # end if 
   elif trhs is dmat:    # FR
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
 
       fres = out
@@ -72,6 +73,8 @@ cdef __cross_product_FX(matsofe Flhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -129,6 +132,7 @@ cdef __cross_product_OX( matso Olhs, object rhs, object out = None):
     # end if 
   elif trhs is dmat:    # OR
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
 
       ores = out
@@ -149,6 +153,8 @@ cdef __cross_product_OX( matso Olhs, object rhs, object out = None):
     return res
   # end if 
 
+  return out
+
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
@@ -157,6 +163,7 @@ cdef __cross_product_RX( dmat Rlhs, object rhs, object out = None):
   PURPOSE:  Vector cross product between matsofe and other array.
 
   """
+  Rlhs._sync()
   #***************************************************************************************************
   cdef matso      Orhs, Ores
   cdef dmat       Rrhs, Rres
@@ -223,6 +230,8 @@ cdef __cross_product_RX( dmat Rlhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 

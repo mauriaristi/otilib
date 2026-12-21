@@ -1,3 +1,5 @@
+// Statuses: OTI_OK / OTI_ERR_* (contracts 4.1); the legacy enum oti_errors is retired here (Phase 6a).
+#include "oti/core/status.h"
 
 
 
@@ -920,7 +922,7 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         // Call the solution for the corresponding 1D line element.
         fem_intPts_real(order, elLine, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp );
 
-        npoints = xi_tmp.nip * xi_tmp.nip;
+        npoints = fednum_nip(&xi_tmp) * fednum_nip(&xi_tmp);
 
         // Create as reals
         *xi      = fednum_zeros( npoints );
@@ -928,13 +930,13 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         *zeta    = fednum_zeros( npoints );
         *weights = fednum_zeros( npoints );
 
-        for ( i = 0; i < xi_tmp.nip; i++ ){
+        for ( i = 0; i < fednum_nip(&xi_tmp); i++ ){
 
             // Get the first weight.
             fednum_get_item_k_to(     &xi_tmp, i, &val_tmp ); a      = val_tmp;
             fednum_get_item_k_to(&weights_tmp, i, &val_tmp ); w_tmp1 = val_tmp;
 
-            for ( j = 0; j < xi_tmp.nip; j++ ){
+            for ( j = 0; j < fednum_nip(&xi_tmp); j++ ){
 
                 // Get the second weight.
                 fednum_get_item_k_to(     &xi_tmp, j, &val_tmp ); b      = val_tmp;
@@ -942,9 +944,9 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
 
                 w = w_tmp1 * w_tmp2;
                 
-                fednum_set_item_k_r( a, xi_tmp.nip * i + j, xi      );
-                fednum_set_item_k_r( b, xi_tmp.nip * i + j, eta     );
-                fednum_set_item_k_r( w, xi_tmp.nip * i + j, weights );
+                fednum_set_item_k_r( a, fednum_nip(&xi_tmp) * i + j, xi      );
+                fednum_set_item_k_r( b, fednum_nip(&xi_tmp) * i + j, eta     );
+                fednum_set_item_k_r( w, fednum_nip(&xi_tmp) * i + j, weights );
 
             }
 
@@ -972,7 +974,7 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         // Call the solution for the corresponding 1D line element.
         fem_intPts_real(order, elLineL, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp );
 
-        npoints = xi_tmp.nip * xi_tmp.nip;
+        npoints = fednum_nip(&xi_tmp) * fednum_nip(&xi_tmp);
 
         // Create as reals
         *xi      = fednum_zeros( npoints );
@@ -980,13 +982,13 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         *zeta    = fednum_zeros( npoints );
         *weights = fednum_zeros( npoints );
 
-        for ( i = 0; i < xi_tmp.nip; i++ ){
+        for ( i = 0; i < fednum_nip(&xi_tmp); i++ ){
 
             // Get the first weight.
             fednum_get_item_k_to(     &xi_tmp, i, &val_tmp ); a      = val_tmp;
             fednum_get_item_k_to(&weights_tmp, i, &val_tmp ); w_tmp1 = val_tmp;
 
-            for ( j = 0; j < xi_tmp.nip; j++ ){
+            for ( j = 0; j < fednum_nip(&xi_tmp); j++ ){
 
                 // Get the second weight.
                 fednum_get_item_k_to(     &xi_tmp, j, &val_tmp ); b      = val_tmp;
@@ -994,9 +996,9 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
 
                 w = w_tmp1 * w_tmp2;
                 
-                fednum_set_item_k_r( a, xi_tmp.nip * i + j, xi      );
-                fednum_set_item_k_r( b, xi_tmp.nip * i + j, eta     );
-                fednum_set_item_k_r( w, xi_tmp.nip * i + j, weights );
+                fednum_set_item_k_r( a, fednum_nip(&xi_tmp) * i + j, xi      );
+                fednum_set_item_k_r( b, fednum_nip(&xi_tmp) * i + j, eta     );
+                fednum_set_item_k_r( w, fednum_nip(&xi_tmp) * i + j, weights );
 
             }
 
@@ -1030,7 +1032,7 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         fem_intPts_real(order, elLine, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp );
 
         // Go for all possible combinations for 
-        npoints = xi_tmp.nip * xi_tmp.nip * xi_tmp.nip;
+        npoints = fednum_nip(&xi_tmp) * fednum_nip(&xi_tmp) * fednum_nip(&xi_tmp);
 
         // Create as reals
         *xi      = fednum_zeros( npoints );
@@ -1038,19 +1040,19 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         *zeta    = fednum_zeros( npoints );
         *weights = fednum_zeros( npoints );
 
-        for ( i = 0; i < xi_tmp.nip; i++ ){
+        for ( i = 0; i < fednum_nip(&xi_tmp); i++ ){
 
             // Get the first weight.
             fednum_get_item_k_to(     &xi_tmp, i, &val_tmp ); a      = val_tmp;
             fednum_get_item_k_to(&weights_tmp, i, &val_tmp ); w_tmp1 = val_tmp;
 
-            for ( j = 0; j < xi_tmp.nip; j++ ){
+            for ( j = 0; j < fednum_nip(&xi_tmp); j++ ){
 
                 // Get the second weight.
                 fednum_get_item_k_to(     &xi_tmp, j, &val_tmp); b      = val_tmp;
                 fednum_get_item_k_to(&weights_tmp, j, &val_tmp); w_tmp2 = val_tmp;
 
-                for ( k = 0; k < xi_tmp.nip; k++ ){
+                for ( k = 0; k < fednum_nip(&xi_tmp); k++ ){
 
                     // Get the second weight.
                     fednum_get_item_k_to(     &xi_tmp, k, &val_tmp); c      = val_tmp;
@@ -1098,7 +1100,7 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         fem_intPts_real(order, elLineL, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp );
 
         // Go for all possible combinations for 
-        npoints = xi_tmp.nip * xi_tmp.nip * xi_tmp.nip;
+        npoints = fednum_nip(&xi_tmp) * fednum_nip(&xi_tmp) * fednum_nip(&xi_tmp);
 
         // Create as reals
         *xi      = fednum_zeros( npoints );
@@ -1106,19 +1108,19 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         *zeta    = fednum_zeros( npoints );
         *weights = fednum_zeros( npoints );
 
-        for ( i = 0; i < xi_tmp.nip; i++ ){
+        for ( i = 0; i < fednum_nip(&xi_tmp); i++ ){
 
             // Get the first weight.
             fednum_get_item_k_to(     &xi_tmp, i, &val_tmp ); a      = val_tmp;
             fednum_get_item_k_to(&weights_tmp, i, &val_tmp ); w_tmp1 = val_tmp;
 
-            for ( j = 0; j < xi_tmp.nip; j++ ){
+            for ( j = 0; j < fednum_nip(&xi_tmp); j++ ){
 
                 // Get the second weight.
                 fednum_get_item_k_to(     &xi_tmp, j, &val_tmp); b      = val_tmp;
                 fednum_get_item_k_to(&weights_tmp, j, &val_tmp); w_tmp2 = val_tmp;
 
-                for ( k = 0; k < xi_tmp.nip; k++ ){
+                for ( k = 0; k < fednum_nip(&xi_tmp); k++ ){
 
                     // Get the second weight.
                     fednum_get_item_k_to(     &xi_tmp, k, &val_tmp); c      = val_tmp;
@@ -1171,7 +1173,7 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         fem_intPts_real(order, elLine, &xi_line_tmp, &eta_line_tmp, &zeta_line_tmp, &weights_line_tmp);
 
         // Go for all possible combinations for 
-        npoints = xi_tri_tmp.nip * xi_line_tmp.nip;
+        npoints = fednum_nip(&xi_tri_tmp) * fednum_nip(&xi_line_tmp);
 
         // Create as reals
         *xi      = fednum_zeros( npoints );
@@ -1179,14 +1181,14 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         *zeta    = fednum_zeros( npoints );
         *weights = fednum_zeros( npoints );
 
-        for ( i = 0; i < xi_tri_tmp.nip; i++ ){
+        for ( i = 0; i < fednum_nip(&xi_tri_tmp); i++ ){
 
             // Get the first weight.
             fednum_get_item_k_to(     &xi_tri_tmp, i, &val_tmp );  a      = val_tmp;
             fednum_get_item_k_to(    &eta_tri_tmp, i, &val_tmp );  b      = val_tmp;
             fednum_get_item_k_to(&weights_tri_tmp, i, &val_tmp );  w_tmp1 = val_tmp;
 
-            for ( j = 0; j < xi_line_tmp.nip; j++ ){
+            for ( j = 0; j < fednum_nip(&xi_line_tmp); j++ ){
 
                 // Get the second weight.
                 fednum_get_item_k_to(     &xi_line_tmp, j, &val_tmp ); c      = val_tmp;
@@ -1222,7 +1224,7 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
 
     }
 
-    return OTI_success;
+    return OTI_OK;
 
 } 
 // ----------------------------------------------------------------------------------------------------

@@ -11,6 +11,456 @@ header, the Fortran module, the Python package and the conda recipe. Use
 
 ## [Unreleased]
 
+Development toward 2.0.0 (`PLAN-ndarray.md`). 2.0.0 breaks the Python API: see Breaking, and
+[Migrating to OTIlib 2.0](doc/source/migrating_to_2_0.rst).
+
+### Breaking
+
+Details, before/after recipes and a checklist: [Migrating to OTIlib 2.0](doc/source/migrating_to_2_0.rst).
+
+1. **NumPy indexing** in `pyoti.dense`, `pyoti.semisparse`, `pyoti.sparse` and `pyoti.real.dmat`:
+   an integer index drops its axis (`A[i]` is 1-D, `A[:, j]` is 1-D), negative indices work
+   everywhere, `None` / `...` are supported, and `len()` / iteration run over the first axis. All
+   integers give an OTI scalar. The Gauss types keep the matrix indexing rule.
+2. **Creators return NumPy shapes**: `zeros(n)` and `array(1-D)` give `(n,)`, and `array(scalar)`
+   gives a 0-D array. Write `zeros((n, 1))` for a column.
+3. **Assignment broadcasts as NumPy does**: an `(n, 1)` column no longer fits an `(n,)` target.
+4. **Views**: in `pyoti.dense` (`omat`) and `pyoti.semisparse` (`oarrss`) basic slices, `.T` and
+   `reshape` are views and writes reach the parent. Whether a slice result shares memory is
+   algebra-dependent; do not rely on either.
+5. **Read-only exports**: `.real` (all algebras), `get_block` and `csr_matrix.real` (all three
+   algebras) are read-only. Use `.copy()`, `get_block(d, writeable=True)` or
+   `csr_matrix.get_real(writeable=True)`. Unchanged: sparse Gauss `.real` (a `dmatfe` object) and
+   `dmat.to_numpy()`.
+6. **Growth with live views or exports raises `BufferError`** (dense, and now semi-sparse). Size
+   arrays up front with `reserve`, `nbases=` / `bases=` / `order=`.
+7. **`nbases=` reserves the layout** of dense arrays (`active_bases` reports `1..nbases`; `nbases=0`,
+   the default, reserves nothing; a hint too large for the memory budget raises `MemoryError`) and of
+   `elm_help` helper fields. Scalar creators are unchanged.
+8. **1-D products follow NumPy**: `dot(x, y)` of 1-D arrays is a scalar, and `A @ x` is 1-D.
+9. **Saved files are version 2**: 1.x cannot read them; 2.0 reads 1.x files.
+10. **`nrows` / `ncols` are deprecated**; use `shape`.
+11. **Static array classes follow `pyoti.dense`** (Phase 10): all 17 `omatmXnY` classes now
+    subclass `pyoti.dense.omat` and share its NumPy indexing, n-D shapes, views, read-only exports,
+    broadcasting, linear algebra, and `'OTD'` v2 `save`/`read`. Static scalars are unchanged.
+
+New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in the creators, and
+`reserve()`.
+
+### Added
+
+- n-dimensional double arrays in the real module, C only so far (`include/oti/real/ndarray.h`,
+  `src/c/real_ndarray.c`, `src/c/real/ndarray/`):
+  - `ndarr_t` descriptors (rank 0 to 32, strides in elements, possibly negative or zero) over a
+    reference-counted `nd_buffer_t` with an atomic state word, exports and a layout lock for growth;
+  - a descriptor validator, checked size arithmetic, the PEP 3118 / DLPack format table, `nd_import`
+    (zero-copy or converting), overlap queries and the `oti_view` mapping;
+  - creators (`empty`, `empty_like`, `zeros`, `ones`, `full`, `eye`, `arange`, `linspace`), strided
+    allocation (`nd_alloc_strided`, e.g. the dense SoA block layout), a checked relayout after growth
+    (`nd_set_layout`), `copy`, `reshape`, `ascontiguous`, `asfortran`, and basic views (integer,
+    slice, newaxis, ellipsis, transpose, swapaxes, squeeze, expand_dims, read-only broadcast_to and
+    diagonal);
+  - a multi-operand strided iterator; elementwise `+ - * /`, `pow`, `maximum`, `minimum` with
+    broadcasting, scalar operands and `out=` (NumPy aliasing semantics), results in the memory
+    layout of the inputs; 30 unary math functions; `assign` and `fill`;
+  - every buffer the library allocates can grow while it is not shared.
+- Execution layer (`include/oti/core/exec.h`, `src/c/core/exec.c`): `oti_ctx` contexts with byte
+  budgets and per-thread / per-context last errors, `oti_status_string`, and `oti_serial_for` /
+  `oti_parallel_for` with fixed chunking and the lowest-failing-chunk error rule (serial and
+  OpenMP backends).
+- Library-wide status codes, `include/oti/core/status.h`.
+- Reductions (`sum`, `prod`, `min`, `max`, `argmin`, `argmax`, `mean`, `var`, `std`, `any`, `all`)
+  with `axis` / `keepdims` / `out=`, bit-identical at every thread count; comparisons into `uint8`
+  masks and mask operators; parallel elementwise and reduction kernels chosen by a cost model
+  (`oti_exec_plan`), and a fast path for operands of one layout.
+- BLAS / LAPACK through C wrappers (`include/oti/core/lapack.h`, `src/c/core/lapack.c`) with a
+  provider table and a run-time probe (Accelerate `$NEWLAPACK`, OpenBLAS, MKL, BLIS): `matmul`,
+  `dot`, `gemm`, `gemv`, `ger`, level 1; LU (also on stacks), `solve` / `lu_solve` / `cho_solve` /
+  `solve_triangular` with in-place `_to` forms, `inv`, `det` (from `slogdet`), `slogdet`,
+  Cholesky.
+- `darr_t` adapters (`include/oti/real/ndarray/compat_darr.h`).
+- Python: the private `pyoti.real._ndtest` handle and the `cdef` API `nd_from_object` /
+  `nd_to_numpy` (buffer protocol and DLPack in, NumPy views out); no public class yet.
+- Fortran: the `oti_real_ndarray` module and its C descriptor shim (`src/fortran/ndarray/`,
+  generated by `tools/gen_fortran_ndarray.py`), tested on gfortran 16.2 and flang 23.1.
+- A batched BLAS benchmark, `tools/bench/bench_blas_batch.c`, built only with `-DOTI_BUILD_BENCH=ON`.
+- Advanced indexing of ndarrays: `nd_index_get` (gather into a new C-contiguous array) and
+  `nd_index_set` (scatter; last write wins for duplicate indices, overlapping values are copied
+  first), with NumPy's rules for integer arrays, boolean masks and the axis placement of mixed
+  indices.
+- `pyoti.real.dmat` supports the buffer protocol and DLPack (`np.asarray(D)`, `memoryview(D)`,
+  `np.from_dlpack(D)`), through generic producers in `real/ndarray/base.pxi`.
+- `oti_meta_t` (`include/oti/core/meta.h`, `src/c/core/meta.c`): reference-counted layout metadata
+  shared by an OTI array and its views.
+- Static modules: compile-time layout checks of `onummXnY_t` and the Gauss value types for all 17
+  combinations; a generator of fixed-order block kernels
+  (`src/python/pyoti/python/block_kernel_writer.py`) with an opt-in harness
+  (`-DOTI_BUILD_STATIC_BLOCK=ON`).
+- C tests: `test_real_ndarray_{core,views,iter,ufunc,reduce,blas,linalg,index}`, `test_exec`,
+  `test_oti_meta`, `test_dense_7b_ready`; Python tests for `dmat`, advanced indexing, and the 2.0.0
+  compatibility suite (`test_compat_2_0_*`, expected failures until Phase 7b).
+- Per-call dense benchmarks `tools/bench/bench_7a.c` (with `-DOTI_BUILD_BENCH=ON`) and
+  `tools/bench/bench_7a_py.py`.
+- `nd_alloc_extra` (caller storage in the control block, living as long as the buffer),
+  `ND_ALLOC_SCRATCH` (call-local arrays from a per-thread arena, never exported), `nd_buffer_extra`,
+  `nd_buffer_extra_bytes`, `nd_scratch_release`.
+- n-D dense arrays (up to 31 element dimensions), `layout=`, `reserve()` in `pyoti.dense` and
+  `pyoti.semisparse` (`reserve(bases=, order=)`), `elm_help.allocate(..., bases=)` for semi-sparse.
+- `reshape` for `matso` and `dmat` (within two dimensions), `dmat.T`, `pyoti.sparse.matmul`, `abs()` of
+  `matso` and `dmat`.
+- C tests `test_dense_7b`, `test_real_ndarray_alloc`, `test_core_slice`, `test_real_darr_abs`; Python
+  tests for version-1 and version-2 files (`tests/python/data/v1/` fixtures written by the 1.x writers)
+  and `test_compat_2_0_fix2.py`.
+
+- `pyoti.dense.det(..., singular='error' | 'exact')`: `'exact'` runs Bird's division-free algorithm, so a
+  matrix with a singular real part has a determinant.
+- `det`, `inv`, `solve` and `matmul` of stacked dense arrays `(..., n, n)` are computed in C, in parallel
+  over whole matrices, with the same values at any thread count; Gauss-point `solve`; NumPy broadcasting
+  between AoS (`arro`) operands.
+- C API: `oarr_det_ex_to`, `oarr_det_nd_to`, `OARR_DET_ERROR` / `OARR_DET_EXACT`, `fearr_det_ex_to`,
+  `fearr_solve_to`, `oarr_init_empty`, `fearr_init_empty`, `fearr_move`; `oarr_matmul_OO_to`,
+  `oarr_solve_to` and `oarr_inv_to` accept stacks, `oarr_solve_to` / `oarr_lu_solve` a 1-D `b`.
+- `pyoti.real.matmul`, `pyoti.real.abs`.
+- Tests: `test_parity_2_0.py` (the four array modules against NumPy and each other),
+  `test_dense_det_7c.py` and `test_dense_7c.c` (sympy and batched oracles).
+- `oarr_empty_to()` (`include/oti/dense/soa/base.h`, `src/c/dense/soa/base.c`): uninitialized dense
+  SoA allocation for callers that overwrite every element of every block.
+- **Native Windows (`win-64`) 2.0.0 runtime & test portability:** Win32 LAPACK provider lookup
+  (`GetModuleHandleExA`/`GetProcAddress`), `_aligned_malloc`/`ndb_aligned_free` aligned buffer paths,
+  `QueryPerformanceCounter`/`GetSystemInfo` and `pthread_atfork` guards in `exec.c`,
+  `os.add_dll_directory` in `pyoti/__init__.py`, `oarrss_det_lu` trace-dot port, and Windows-safe
+  C/Python tests.
+- **Linux & macOS Fortran compiler matrix CI (`.github/workflows/fortran_matrix.yaml`):** tests Linux
+  `gfortran 12–15` (`pthreads` + `gfortran 14` `openmp`), Linux Intel oneAPI `ifx`, and macOS
+  `gfortran`/`flang` with `-DOTI_FORTRAN_CFI_REQUIRED=ON`; improved `ISO_Fortran_binding.h` discovery
+  for Intel `ifx` (`opt/compiler/include`, `linux/compiler/include`, `CMPLR_ROOT`) and `nvfortran`
+  in `src/fortran/ndarray/CMakeLists.txt`.
+- **Real `ndarr_t` tensor contractions & Tier-2 linear algebra (`src/c/real/ndarray/{tensor,linalg_tier2}.c`):**
+  `nd_tensordot(_to)`, N-D `nd_dot(_to)`, `nd_kron(_to)`, 1-/2-operand `nd_einsum(_to)`, `nd_qr`,
+  `nd_lstsq`, `nd_eigh`, `nd_geigh`, `nd_svd`, `nd_eig`; exposed via `pyoti.real._ndtest` and public
+  `pyoti.real.{eigh,geigh,qr,lstsq,svd,tensordot,kron}` wrappers
+  (`tests/c/test_real_ndarray_{tensor,linalg_tier2}.c`, `tests/python/test_tier2_real.py`).
+- **Residual-based OTI Tier-2 linear algebra & tensor contractions (`src/c/dense/soa/linalg_tier2.c`,
+  `src/c/semisparse/soa/linalg_tier2.c`):** shared raw-block SoA engines (`oti_soa_*_core`) and
+  public C/Python APIs `eigh`, `geigh` (full + `subset_by_index`/`modes` bordered tangent), `qr`,
+  `lstsq`, `svd`, `tensordot`, `kron` across `pyoti.dense` (and inherited `pyoti.static` `omatmXnY`
+  subclasses) and `pyoti.semisparse` (`oarrss`/`arrss`, disjoint high bases); order-by-order HYPAD
+  lifting with `LinAlgError` on repeated eigenvalues / rank deficiency
+  (`tests/c/test_{dense,semisparse}_tier2.c`, `tests/python/test_tier2_oti.py`).
+- **Generic residual solver & sparse CSR `eigsh` (`src/python/pyoti/python/residual.py`):**
+  `residual_solve(residual_fn, u0, tangent, ...)` for arbitrary nonlinear/implicit OTI problems and
+  sparse CSR bordered-tangent `eigsh(K, M, k=...)` for `pyoti.dense.csr_matrix` and
+  `pyoti.semisparse.csr_matrix`, verified with SymPy order-4 oracles and the 50-element 3-D
+  cantilever beam free-vibration benchmark up to order 10 (`tests/python/test_residual_and_eigsh.py`).
+
+### Changed
+
+- The build defines `OTI_PARALLEL_OPENMP` or `OTI_PARALLEL_SERIAL`, and refuses fast-math or
+  vector-math-library compiler flags (results must not change between builds).
+- With Accelerate the minimum macOS deployment target is 13.3 (`$NEWLAPACK`).
+- `fem` C code no longer uses the legacy `enum oti_errors`, `printf` or `exit()`.
+- `pyoti.real.dmat` sits on `ndarr_t`: slices are views of the parent (writes go through in both
+  directions; its indexing shapes become NumPy's, see Breaking); `to_numpy()` arrays keep the
+  memory alive; a shape mismatch in `D[i:j, k:l] = E` raises `ValueError` instead of terminating the
+  process; a strided view as `out=` raises `ValueError`; `numpy.ndarray op dmat` raises `TypeError`.
+- Dense arrays (`oarr_t`, `feoarr_t`, `arro_t`) sit on `ndarr_t` and `oti_meta_t`, with no change in
+  results, saved files or the Python API; their parallel loops run on `oti_parallel_for` with
+  thresholds from the cost model, and results no longer depend on the thread count. `DN_ERR_*` are
+  aliases of `OTI_ERR_*`.
+- `src/c/real_ndarray.c` and `src/c/core/exec.c` are compiled with `-ffp-contract=off` and
+  `-fno-wrapv`.
+- ndarray arrays with at most 65536 data bytes (64 KiB, `NDB_INLINE_MAX`, raised from 4096 in
+  Phase U) take one allocation (control block and 64-byte-aligned data); a dense or semi-sparse
+  array's `oti_meta_t` lives in its buffer.
+- **Phase U — dense / semi-sparse unification:**
+  - `oarrss_t` is now `typedef oarr_t oarrss_t;` (and `oarrss_lu_t` is `typedef oarr_lu_t
+    oarrss_lu_t;`), carrying `OTI_META_BASES` / `OTI_META_EMBEDDED` in the buffer's extra zone, with
+    `oarrss_init_empty()` and 18 inline `oarrss_*` accessors. Real-only semi-sparse arrays
+    (`cap_bases == 0`) skip label allocation in `oti_meta_init` / `oti_meta_create` /
+    `oti_meta_relayout`.
+  - Unified SoA block kernels (`include/oti/dense/soa/kernels.h`, `src/c/dense/soa/kernels.c`) run
+    with a runtime active-set policy (`OTI_META_DENSE` vs. `OTI_META_BASES`) and local-to-union basis
+    remap tables (`oti_basis_map_t`) in the workspace, so semi-sparse operations with disjoint or
+    nested bases never expand operand coefficient buffers.
+  - Shared compact C-order and F-order dense/semi-sparse operands run in place with zero packing
+    (`dnob_compact_layout`, `B^T @ A^T` for `C @ C` matrix products); a single `nd_iter`-based
+    strided SoA driver replaces `dnoa_axpby_views` and per-operation special cases.
+  - C `_to` functions and Python `out=` paths in `pyoti.dense` and `pyoti.semisparse` write directly
+    in place, preserving `out`'s buffer pointer, capacity, compact layout, and `(bases, order)`
+    reservations; `oarrss_lu_solve` solves directly into non-aliased F-compact `x` using a stack
+    union buffer, and `oarrss_inv_to` builds the identity in place without allocating `oarrss_eye`.
+  - `pyoti.dense` and `pyoti.semisparse` release the GIL (`with nogil:`) around all non-O(1) C calls
+    (`nogil` declared on all `dense*.pxi` and `semisparse*.pxi` `cdef extern` blocks).
+  - `@cython.freelist(32)` added on `oarrss`, `arrss`, `_ssfe` (semi-sparse), and moved onto `_dnfe`
+    (dense Gauss base class, eliminating the two Cython subclass freelist warnings).
+  - All 42 `#pragma omp` directives in `src/c/semisparse/array/array.c` and the one in
+    `src/c/semisparse/soa/algebra.c` moved to `oti_parallel_for` / `oti_serial_for` with fixed
+    logical chunks (`0` `#pragma omp` remain under `src/c/semisparse/`).
+  - All 15 `exit()` sites under `src/c/semisparse/` replaced with status returns (`0` `exit()` code
+    matches and `0` `ssoti_out_of_memory` calls remain): 164 mutating/allocating `void` signatures
+    now return `int` (`OTI_OK` or negative `OTI_ERR_*`), plus `ssoti_e_to` and `ssoti_to_soti_to`
+    companions; value-returning creators keep their return types and return empty/`NaN` on failure.
+  - Dense C NULL convention documented in `include/oti/dense/scalar/base.h`: pointer arguments must
+    not be NULL unless explicitly documented as nullable; debug builds (`OTI_ND_DEBUG`) assert non-NULL
+    at public entry points (`DN_ASSERT_NN`). `oarr_memory_size(NULL)` returns `0` and all six dense
+    `*_free(NULL)` functions are safe no-ops.
+  - `oarr_det_nd_to` is now atomic (leaves `res` untouched if any matrix in the stack is singular);
+    `oarr_reshape_root` returns `OTI_ERR_BUSY` before `OTI_ERR_LAYOUT` when changing shape on a
+    shared/exported root; `oarr_reserve` rejects shrinking `cap` on read-only roots with
+    `OTI_ERR_READONLY`; `arrss_zeros`/`arrss_resize` and `ssoti_create_r` enforce `_MAXORDER_OTI`.
+  - Settled contracts (2026-12-19, `PLAN-ndarray-contracts.md` 11.2 and 11.12): Rule C2 specifies
+    never creating a Gauss array without explicit `nip=`, first-axis `(nip, nrows, ncols)` layout
+    when `nip=` is given, and `ValueError` on mismatched `nip=` or 3-D input in 2-D-only modules;
+    `'OTI'` v2 bytes `32–39` stay reserved-zero with strict rejection.
+- **Phase 8 — semi-sparse n-D/views, unified `arrss_t`/`feoarrss_t`, 7c linalg, Rule C2, and NumPy protocol:**
+  - `oarrss_t` / `pyoti.semisparse` moved to full n-D (`0 .. OTI_ND_MAXDIM - 1`) with tracked views
+    (basic slices, `.T`, `reshape`), advanced indexing (integer arrays/lists, boolean masks, mixed
+    keys), full NumPy broadcasting via `nd_iter`, `layout='F'|'C'` on creators, `bases=` on `eye`,
+    native `nd_buffer_t` export tracking (retiring `_SS_EXPORTS` / `_SSExport` and the 2-D
+    `_ndim`/`_lk` logical-shape shim), and `'OTS'` v2 n-D save/read (`ndim` at bytes 40–43,
+    `SSIO_LAYOUT_F=1` / `SSIO_LAYOUT_C=2` at byte 44, uint64 extents at byte 64+).
+  - Semi-sparse Phase 7c linear algebra: `oarrss_det_ex_to` / `det(..., singular='error'|'exact')`
+    (closed forms `n <= 3`, LU `slogdet` `n >= 4`, Bird's division-free algorithm with exact
+    `frexp`/`ldexp` row scaling for `'exact'`), atomic `oarrss_det_nd_to`, stacked `matmul`, `solve`
+    (including 1-D `b`), `inv`, `det` via `oarrss_batch_run` + `oti_parallel_for_blas`, and Gauss
+    `solve` (`feoarrss_solve_to`, `feoarrss_det_ex_to`).
+  - `arrss_t` migrated onto `{ ndarr_t elems; }` with `ARRSS_W` static asserts, inline accessors,
+    `arrss_{init_empty,zeros_to,zeros_nd_to,reshape}`, `arrss_set_item_r -> int`, n-D
+    `arrss_to_oarrss`/`arrss_from_oarrss`/I/O, and `READONLY`/`BUSY` enforcement; fresh AoS `zeros`
+    (`keep == 0`) in both `src/c/dense/aos/aos.c` and `src/c/semisparse/array/array.c` use `calloc`
+    and initialize only `trc_order` (and `flag = 1` for `ssotinum_t`).
+  - `feoarrss_t` unified onto `{ oarrss_t arr; }` with `(nblocks, nip, nrows, ncols)` F-order
+    (`OARR_GAUSS`), `feoarrss_{nrows,ncols,nip,init_empty,move,zeros_to,det_ex_to,solve_to}`,
+    `feoarrss_set_shape -> int`, and `READONLY`/`BUSY` rules.
+  - `csrss_solve_rhs` enforces `CSRSS_ERR_SIZE` (`ndim != 2`), `OTI_ERR_READONLY`, and
+    `OTI_ERR_LAYOUT`.
+  - Rule C2 applied in `pyoti.dense` and `pyoti.semisparse` (`array(x)` alone never constructs a
+    Gauss array; 3-D `array(x, nip=K)` takes integration points on axis 0 and raises `ValueError` on
+    mismatch).
+- **Phase 9 — sparse C interop and real Gauss migration onto `ndarr_t`:**
+  - Sparse C real-array interop (`arrso_*_{RO,OR}`, `fearrso_*_{RF,FR}`, `fearrso_set_R`, and
+    `dimCheck_*`) takes `const ndarr_t*` directly with arbitrary element strides (0/1/2-D,
+    C/F/transposed/negative/zero strides) and removes `._sync()` copies from `dmat` operands;
+    implemented `fearrso_set_R` with overlap snapshotting and `NULL`/shape guards.
+  - Added C99-safe static asserts on `sotinum_t` (`sizeof(sotinum_t) % sizeof(coeff_t) == 0`,
+    `offsetof(sotinum_t, re) == 0`), aliased `OTI_LINALG_ERR_*` onto `OTI_ERR_*`, and added
+    `arrso_real_view(const arrso_t*, ndarr_t*)` (read-only temporary strided view).
+  - `matso.real` is now a read-only zero-copy strided NumPy view over `sotinum_t.re`, pinned via
+    `_MatsoExport` (`matso._real_exports` blocks `matso.__init__` re-initialization with
+    `BufferError` while any `.real` view is live).
+  - `matso.__init__`, `pyoti.sparse.array`, and `pyoti.real.array` accept PEP 3118 buffers and
+    DLPack objects via `nd_from_object` (with DLPack `null_shape` and `null_data + byte_offset`
+    guards), and enforce Rule C2 across `pyoti.real` and `pyoti.sparse` (3-D without `nip=` raises
+    `ValueError`, 3-D with `nip=` uses axis 0 as integration points).
+  - Migrated `fednum_t` (`(nip,)`) and `fedarr_t` (`(nip, nrows, ncols)` F-order, points fastest)
+    onto `ndarr_t` with inline accessors, alias-safe and `ND_WRITEABLE`-checked `*_to` kernels,
+    `int64_t` stride arithmetic, per-point `nd_det`/`nd_inv` (all `n >= 0`, incl. `n >= 4`),
+    `elemd_allocate` re-allocation leak fix, and `dnumfe`/`dmatfe` `nd_move`/`nd_view_retain`
+    ownership (`real_numpy` keeps shape `(nrows, ncols, nip)`).
+  - Minimal 2.0.0 NumPy protocol extended to `pyoti.real.dmat` and `dmatfe` (`__array_ufunc__ =
+    None`, `+ - * / @` with real numeric `np.ndarray`); `matsofe` re-enabled `dmat` binary ops on
+    `ndarr_t`.
+  - Minimal 2.0.0 NumPy protocol across `pyoti.dense`, `pyoti.semisparse`, and `pyoti.sparse`:
+    `__array_ufunc__ = None` and binary `+ - * / @` between real numeric `np.ndarray`
+    (`floating`, `integer`, `bool_`) and OTI scalars/arrays/Gauss/CSR objects (returning
+    `NotImplemented` for complex/object/str/bytes/void).
+  - Additional fixes: `oarrss_matmul_OO_to`, `oarrss_lu_factor`, `oarrss_lu_solve_impl`,
+    `oarrss_det_ex_to`, and `feoarrss_from_oarrss_to` now F-pack C-order operands where required;
+    `pyoti.semisparse.dot` rejects `ndim > 2` (contracts S15); `oarr_matmul_OO_to` handles
+    `blocks.shape[0] <= 1` with non-default outer stride; `oarrss_lu_factor` frees workspace on
+    `info < 0`; `feoarrss_det_ex_to` checks `OTI_ERR_READONLY` before singular `info > 0`;
+    `ssio_header_read` checks `SSIO_TYPE_AOS` byte-size overflow and `arrss_resize_nd` checks
+    negative extents and `uint64_t` overflow; `arrss_zeros_to` resets all elements on shape change.
+- **Shared `liboti` and CMake Cython targets:**
+  - `liboti` now builds as a single shared library (`OTI_SHARED_LIB=ON` by default) placed in
+    `build/pyoti/` (`liboti.dylib` / `liboti.so`) with `@loader_path` / `$ORIGIN` rpaths, so all 24
+    Cython extension modules share one copy of process globals (`__PY_ERROR_OTI_EXIT`,
+    `ndb_tls_arena`, `sshelp`/`dhelp` caches, `oti_ctx`, LAPACK provider probe) instead of
+    statically embedding `liboti.a`. On Linux ELF, `liboti.so` links with
+    `-Wl,-Bsymbolic-functions` to avoid intra-library PLT indirection. On macOS, unused Fortran
+    OpenMP links were removed from `otistatic`/`oticwrap`/`otiarrinter` so `liboti.dylib` loads
+    only one OpenMP runtime (`libomp`).
+  - Replaced `src/python/pyoti/cython/setup.py.in` and the vendored CMake modules
+    (`FindCython.cmake`, `UseCython.cmake`, `copyfiles.cmake`, `ReplicatePythonSourceTree.cmake`)
+    with `cmake/OTICython.cmake` (`Python3_add_library(... MODULE WITH_SOABI)`), moving generated
+    Cython `.c` files into `build/pyoti_build/cython_gen/` and keeping `build/pyoti/` clean of
+    CMake build metadata. Added `src/python/pyoti/python/static/__init__.py` and
+    `tests/python/test_shared_liboti.py`.
+  - Portability and option cleanups in root `CMakeLists.txt` and `src/CMakeLists.txt`: removed
+    hardcoded `-arch arm64`, hardcoded `/opt/homebrew/opt/libomp` include/link flags, and the
+    ineffective post-`project()` `CMAKE_OSX_DEPLOYMENT_TARGET 11.0`; added `OTI_BUILD_PYTHON`
+    (with fallback to `GENERATE_CYTHON_OTI`), `OTI_SHARED_LIB`, and `OTI_BUILD_EXAMPLES`; fixed
+    `ISOCBIND_Fortran_LFLAG` to check `CMAKE_Fortran_COMPILER_ID`; added standard `OpenMP`
+    discovery before falling back to `brew --prefix libomp` on macOS.
+  - Removed the now-unneeded `setuptools` host dependency from `conda/meta.yaml`.
+  - Fixed `dhelp_load()` (`src/c/core/base.c`) to stop calling `start_python_error_function()`,
+    which previously cleared `pyoti.core`'s registered Python error handler (`is_python_error_def`)
+    whenever another `dHelp()` was instantiated in the shared `liboti` image.
+- **Static library migrated to fixed-`(k, p)` dense SoA (Phase 10):**
+  - Migrated `oarrmXnY_t` across all 17 static combinations onto `typedef oarr_t oarrmXnY_t;` with
+    5 generated fixed-`(k, p)` block kernels (`block_kernel_writer.py`: `mul`, `trunc_mul`,
+    `mul_acc`, `mul_o`, `mul_acc_o`), verified bit-identical to `oarr_kernel_mul_acc` across 150
+    runs in `tools/static_block/test_static_block`.
+  - Updated Fortran `cwrap` (`src/fortran/static/templates/cwrapmtemplate.f90`, 12 `cwrapm*.f90`) to
+    mirror `ndarr_t`/`oarr_t` using C-probed `sizeof`/`offsetof` constants maintained by
+    `tools/gen_cwrap_layout.py --check`.
+  - Converted all 17 Python static array classes `omatmXnY` into thin subclasses of
+    `pyoti.dense.omat` (NumPy indexing, n-D shapes, tracked views, `layout=`, read-only
+    `.real`/`get_block`, `det(..., singular='error'|'exact')`, `inv`, `solve`, `lu_factor`/
+    `lu_solve`, batched linalg, Rule C2, `'OTD'` v2 `save`/`read`, mixed `dmat`/real `np.ndarray`),
+    with canonical 2-D fast-path products using the generated block kernels. Added
+    `tests/c/test_static_array.c`, `tests/c/test_static_cwrap.c`,
+    `tests/fortran/test_static_cwrap.f90`, and `tests/python/test_static_phase10.py`.
+  - Removed obsolete `source_conv/baseline/array_{div_oo_to,functions_to}.c.in` and dead
+    `algebra_utils/add_old.pxi` templates and generated copies; updated `tests/c/test_core_slice.c`
+    to use `oarr_t` accessors.
+- **Pthreads parallel backend and lock-free/mutex core caches (Phase P):**
+  - Added `-DOTI_PARALLEL=openmp|pthreads|serial` in `CMakeLists.txt` and linked
+    `Threads::Threads` into `oti` and execution tests (`pthreads` and `serial` builds never search
+    or link `libomp`/`libgomp`). Removed dead `openmp`/`prange` imports and `omp_get_num_procs()`
+    from `pyoti.experimental` so all Python modules build cleanly without OpenMP.
+  - Replaced `#pragma omp critical` in `dhelp_get_multtabl()` (`include/oti/core/dhelp_inline.h`,
+    `src/c/core/generation.c`) and `sshelp_cache_get_or_build()` (`src/c/core/semisparse_helper.c`)
+    with `pthread_mutex_t` and strict acquire/release atomics; added a `pthread_key_t` destructor
+    for `ssoti_ws` (`src/c/semisparse/scalar/memory.c`).
+  - Implemented the pthreads worker pool in `src/c/core/exec.c` (lazy init, bounded 64-slot job
+    queue, worker-0 participation, inline fallback on saturation/nesting/init-failure,
+    `pthread_atfork` child re-creation, `oti_exec_shutdown()` + `atexit` drain/join, and
+    `oti_exec_test_fail_pool_init()` test hook), plus region-cost probing on both OpenMP and
+    pthreads backends.
+  - Added `tests/c/test_pthreads.c` (`c_pthreads_test`) covering multi-host submission, queue
+    saturation, nested workers, bit-identical determinism, concurrent cache init, CAS
+    retain/release vs `nd_grow`, BLAS scopes, shutdown/re-init, init-failure fallback, and
+    `pthread_atfork`; updated `tests/c/test_exec.c` and `tests/c/test_lapack.c` for pthreads and
+    serial builds. Verified under OpenMP, pthreads (zero OpenMP linkage + Python), serial, TSan
+    (0 data races), ASan+UBSan, and Accelerate.
+- **Phase 10 follow-up optimizations & `dnol_det_lu` speedup:**
+  - Static block kernels (`src/python/pyoti/python/block_kernel_writer.py`) fuse output blocks in
+    balanced groups (up to `MAX_R_PER_LOOP = 15` blocks per loop, hoisting reused loads) inside
+    `TILE_ELEMS = 128` tiles, with a per-block fallback for large power-of-2 strides (`n >= 512`,
+    stride divisible by 512 doubles / 4 KiB). Verified bit-identical across 175 runs in
+    `tools/static_block/test_static_block`.
+  - Static C/Cython templates (`source_conv/`): replaced branched `affine_OO` with direct
+    branch-free elementwise loops, dropped unconditional 560-byte `tmp = _init()` copies in
+    `mul_OO_to`/`mul_oO_to`/`gem_OO_to`/`gem_oO_to`, and added direct C fast paths for
+    `zeros`/`ones`/`eye`, canonical 2-D `mul`/`sum`/`sub` (with `oarr_empty_to`), `dot`/`matmul`
+    (`oarr_matmul_OO_to`), and `det(..., singular='error')` (`oarr_det_to`).
+  - Dense `dnol_det_lu` (`src/c/dense/soa/linalg.c`): scratch-arena working buffers, stack
+    `t_stack` up to `DNOL_DET_STACK`, direct `trc == 1` evaluation without `oti_exp_to`, transposed
+    `M1T` contiguous dot products for the final trace step, and symmetric `j >= i` accumulation
+    for `trc == 2`.
+- `A.set(rhs)` is `A[...] = rhs` in every algebra (NumPy broadcasting; sparse was strict).
+- `out=` returns the `out` it was given (1.x returned `None`), also when `out` has extra leading axes
+  of extent 1.
+- `bool()` of an empty array is `False` (arrays have a length); `numpy.ndarray * matso` works for
+  real numeric dtypes (`floating`, `integer`, `bool_`) and raises `TypeError` for others (was
+  `ValueError`); `x[i].real` of a 1-D array is a float.
+- Version-2 `'OTD'`, `'OTS'` and `'OTI'` files share one header rule (contracts 11.12). `'OTI'` files
+  are read from Python by a validating Cython decoder (the C reader is no longer called): a corrupt
+  file raises `ValueError` instead of terminating the process.
+- `VERSION` is 2.0.0 on the development branch (the release is tagged after Phase 8).
+
+- One error-message table for `pyoti.dense`, `sparse`, `semisparse` and `real`, with NumPy's texts where
+  NumPy has one (`index N is out of bounds for axis A with size S`, `could not broadcast input array from
+  shape .. into shape ..`, `operands could not be broadcast together with shapes .. ..`, `shapes .. and ..
+  not aligned: ..`, the `LinAlgError` texts); the `nrows` / `ncols` `DeprecationWarning` has one wording.
+- Dense `det` of n >= 4 computes its real part by NumPy's `slogdet` rule, so `det(A).real` equals
+  `numpy.linalg.det(A.real)` (last-bit differences from 1.x).
+- `dmat.T` is a view; `str` of a semi-sparse array begins with its class name (`oarrss<`, `arrss<`).
+- Small contiguous arrays (at most 4 KiB of data, no context budgets) take a fast allocation path; dense
+  results are laid out in one size and budget pass.
+- `pyoti.dense.det` in the default mode (`singular='error'`) raises `LinAlgError` for an exactly
+  singular real part at every size, n <= 3 included (Gauss values too, at the first such point), as 1.x;
+  `singular='exact'` returns the value. In C, `oarr_det_ex_to`, `oarr_det_nd_to` and `fearr_det_ex_to`
+  return `info > 0` from the n <= 3 closed forms. "Exactly singular" means an exactly zero pivot of the
+  real part's LU, as at n >= 4: a nonsingular real part whose determinant underflows does not raise.
+  At n <= 3 the pivot test runs only when the closed-form real determinant is exactly 0, so NaN or inf
+  entries return a value there.
+- Dense `out=`: an `omat` holder of a Gauss operation (`gauss_integrate`, `elm_help.get_local`) must
+  have the result's shape (`ValueError`; 1.x reshaped it); a Gauss holder with a live `.real` or
+  `get_block` is written in place.
+- `get_all_ims` of a dense array of rank above 2 returns `(ndir, *shape)`; `get_order_im_array` and
+  `set_order_im_from_array` refuse rank above 2 (`ValueError`).
+- `pyoti.dense.solve` with `arro` operands raises `LinAlgError` for a matrix that is not 2-D and square
+  and accepts stacks; `omat.reserve(nbases=K)` with K > 65535 raises `MemoryError`.
+- Semi-sparse truncation orders and direction orders are limited to 150 in Python, the C limit
+  (`ValueError`), as dense.
+- `pyoti.sparse` `get_all_ims` / `get_all_derivs` skip directions beyond `nbasis`.
+- `pyoti.sparse.det` in the default mode raises `LinAlgError` for an exactly singular real part at
+  n <= 3 too (it returned the closed-form value); a failing `det(..., out=)` leaves `out` unchanged.
+- `pyoti.sparse` truncation orders and direction orders are limited to 150 in Python, the C limit
+  (`ValueError`); the `'OTS'` and `'OTI'` readers refuse files with a larger order.
+- A failing Fortran ndarray call leaves a result that is also an operand as it was (any other result is
+  deallocated, as before).
+- `'OTI'` v2 files with a nonzero reserved byte at offsets 32-39 are rejected.
+- ndarray elementwise `_to` functions reject a contiguous `out` larger than the inputs' broadcast shape
+  (`(1,) + scalar` into `(5,)`) with `OTI_ERR_SHAPE`, as the strided path already did.
+- Products of dense arrays skip a coefficient block of the left operand that is zero over a chunk of
+  elements (up to 4096 at a time), as in 1.x: `0 * inf` and `0 * nan` in such a block give `0`, a
+  product involving `inf` or `nan` can differ between `A * B` and `B * A`, and a neighbouring element
+  of the same chunk can change which of the two a non-finite product gives. Results with finite values
+  are not affected. This is now documented.
+
+### Removed
+
+- `src/c/real/array/blas_level1.c`, which nothing used.
+- The Fortran LAPACK wrappers `src/fortran/core/oti_lapack.f90` and the `otilapack` library: the
+  five wrappers (`oti_dgetrf`, `oti_dgetrs`, `oti_dtrsm`, `oti_dtrmm`, `oti_dgemm`) keep their names
+  and signatures, now in C.
+- The unused OpenMP helpers `setup_global_omp_dist` / `setup_omp_parallel_elementwise`: no library
+  code changes the process-wide OpenMP thread count.
+
+### Fixed
+
+- `pyoti.real.solve` returned the unsolved right-hand side for a dense `K` and more than one
+  right-hand-side column.
+- Empty extended slices (`A[:-6:2]` of a 5-row array) of the 2-D slicers returned one row
+  (`slice_size()`, `get_slice_size()` of the real and complex arrays).
+- A `pyoti.real.dmat` view that outlived its parent read freed memory.
+- `pyoti.real.inv` / `det` / `solve` of a non-square `dmat` terminated the interpreter; they raise
+  `LinAlgError`.
+- `darr_abs` (`abs()` of real arrays in C) truncated to integers: `-1.5` became 1.
+- `erf` of a `dmat` computed `cos`.
+- `pyoti.real.det` returned a wrong value for n >= 4 and 0 for a 0 x 0 matrix; `pyoti.real.inv` and
+  `solve` of a singular matrix returned NaNs (now `LinAlgError`); `pyoti.real.dot_product` of operands of
+  different sizes ended the process (now `ValueError`).
+- `zeros((-1,))` is a `ValueError` and `zeros((2.5,))` a `TypeError` in `pyoti.sparse` and `pyoti.real`;
+  `csr @ numpy_array` (1-D) in `pyoti.sparse`; an empty sparse or semi-sparse array printed a `Column 0`
+  header.
+- Fixes from the independent review of 2026-11-14:
+  - Fortran ndarray: a result argument that is also an operand (`call nd_neg(x, x)`) was freed before
+    the kernel read it.
+  - Crashes reachable from Python: `pyoti.real.abs(A, out=<not a dmat>)` (now `TypeError`); `.indptr`
+    of an empty `csr_matrix` (now zeros); `get_ip(nip)` of a sparse Gauss array (now `IndexError`);
+    semi-sparse orders above the C limit of 150 (now `ValueError`).
+  - `pyoti.real.mul` / `div` of two numbers returned the sum / the difference; `pyoti.real.logb` and
+    `pyoti.sparse.logb` of two numbers raised `AttributeError`.
+  - `pyoti.real` `out=` that overlaps an operand (`sum`, `dot`, `transpose`) gave wrong values; it is
+    staged through a temporary.
+  - Dense C functions wrote into read-only arrays (`oarr_index_set_o`, `csro_solve_rhs`,
+    `arro_set_item`); they return `OTI_ERR_READONLY` and change nothing. `arro_reshape` of a shared
+    array is `OTI_ERR_BUSY`.
+  - `dn.sin(G, out=G)` detached a live `G.real` view; `dmatfe[...] = A.T` read stale data.
+  - `oarr_sum_OO_to` / `oarr_sub_OO_to` dereferenced a NULL operand (now `DN_ERR_ARGUMENT`); reshapes
+    whose extents overflow `int64` aborted (now a status); `nd_internal_overlap` negated `INT64_MIN`.
+  - `pyoti.sparse`: `trunc_sub` without `out` returned `None`; `get_deriv` of a `csr_matrix` failed;
+    `transpose(out=)` ignored a wrong shape. `pyoti.real.solve` broadcast into a wrong-shape `out`.
+    `set(scalar)` of a 1-D semi-sparse array raised `IndexError`.
+  - Semi-sparse `'OTS'` files with a truncation order above 150 were read and then overflowed a stack
+    buffer in the first function call; `pyoti.sparse` creators with an order above 150 ended the
+    process.
+  - `pyoti.sparse` `out=` that is an operand (`dot`, `transpose`, `sum`, `neg`, and
+    `solve(K, b, out=b)` with a CSR `K`, which zeroed the derivatives of the solution) gave wrong
+    values; it is staged through a temporary.
+  - `real.array(dmatfe)` and `sparse.array(matsofe)` raised `IndexError`; `sparse.array(matso,
+    order=P)` now applies `order=`.
+  - C Gauss functions replaced a read-only or exported result (`fearr_det_to`, `fearr_matmul_FF_to`,
+    `fearr_transpose_to`, `fearr_zeros_to` and the others): read-only is `OTI_ERR_READONLY`, a shared
+    result is written in place or `OTI_ERR_BUSY`. `fearr_grow` / `oarr_grow_layout` grew a read-only
+    array. Six more scalar-array functions (`oarr_sum_oO_to`, ...) dereferenced a NULL operand.
+  - `oti_exec_plan` returned 0 workers when the estimated serial time overflowed; a negative rank
+    passed the Fortran descriptor checks; `dmat.__dlpack__(copy=<not None/True/False>)` was accepted.
+
 ## [1.4.0] - 2026-12-09
 
 ### Added

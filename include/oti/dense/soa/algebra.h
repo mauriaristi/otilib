@@ -333,7 +333,8 @@ int oarr_neg_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl);
  * Truncated Taylor series of every element about its real part, as oti_feval(). The
  * powers of the imaginary part are computed with oarr_kernel_mul_acc() over all elements.
  *
- * @param[in]     derivs Derivatives per element: derivs[i*size + e] = f^(i)(re_e), i = 0..trc.
+ * @param[in]     derivs Derivatives per element: derivs[i*size + e] = f^(i)(re_e), i = 0..trc, in
+ *                       arr1's compact element order (C for C-compact, F for F-compact or views).
  * @param[in]     arr1 First operand.
  * @param[in,out] res  Result; may alias an array operand.
  * @param[in]     dhl  Direction helper list.
@@ -597,17 +598,21 @@ int oarr_pow_to(const oarr_t* arr1, coeff_t e, oarr_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 /**
- * @brief Matrix product arr1 x arr2.
+ * @brief Matrix product arr1 x arr2 with numpy.matmul's shapes (7c).
  *
- * @p arr1 is n x m and @p arr2 is m x p. Uses oarr_kernel_matmul_acc() (BLAS dgemm).
+ * Two matrices: @p arr1 is n x m and @p arr2 is m x p; the product uses oarr_kernel_matmul_acc()
+ * (BLAS dgemm per order). Other ranks >= 1: a 1-D @p arr1 is a row and a 1-D @p arr2 a column, the
+ * promoted axis removed from the result (1-D x 1-D gives a 0-D array); the leading (batch) axes
+ * broadcast (NumPy rules) and every matrix of the batch is the 2-D product, run over whole matrices in
+ * parallel (oti_parallel_for_blas()) with the same values at any thread count.
  *
  * @param[in]     arr1 First operand.
  * @param[in]     arr2 Second operand.
- * @param[in,out] res  Result, n x p; may alias an operand.
+ * @param[in,out] res  Result (batch..., n, p) less the promoted axes; may alias an operand.
  * @param[in]     dhl  Direction helper list.
  *
- * @return DN_OK, DN_ERR_SIZE (dimensions do not match or do not fit the LAPACK integers), or
- *         DN_ERR_MEMORY.
+ * @return DN_OK, DN_ERR_SIZE (dimensions or batch shapes do not match, a 0-D operand, or a size above
+ *         the LAPACK integers), or DN_ERR_MEMORY.
  */
 int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
@@ -623,6 +628,21 @@ int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelp
  * @return DN_OK, or a DN_ERR_* status (the result is then unspecified but freeable).
  */
 int oarr_transpose_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Generalized tensor contraction (numpy.tensordot) over SoA direction blocks.
+ */
+int oarr_tensordot_to(const oarr_t* A, const oarr_t* B, int32_t naxes, const int32_t* axes_a,
+                      const int32_t* axes_b, oarr_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Kronecker product (numpy.kron) over SoA direction blocks.
+ */
+int oarr_kron_to(const oarr_t* A, const oarr_t* B, oarr_t* res, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 

@@ -4,6 +4,7 @@
 # ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 # ::::::::::::::::::::::::::::::::::     CLASS  dnumfe    ::::::::::::::::::::::::::::::::::::::::::::::
 # ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+@cython.freelist(32)
 cdef class dnumfe:
   #---------------------------------------------------------------------------------------------------
   #------------------------------------   DEFINITION OF ATTRIBUTES   ---------------------------------
@@ -13,6 +14,17 @@ cdef class dnumfe:
 
   #---------------------------------------------------------------------------------------------------  
 
+
+  #***************************************************************************************************
+  def __cinit__(self, *args, **kwargs):
+    """
+    PURPOSE:      Allocation hook: the descriptor starts empty.
+    """
+    #*************************************************************************************************
+
+    fednum_init_empty(&self.num)
+
+  #---------------------------------------------------------------------------------------------------
 
   #***************************************************************************************************
   
@@ -28,6 +40,8 @@ cdef class dnumfe:
     
     cdef uint64_t i,j
     cdef ord_t ordi
+
+    fednum_free(&self.num)
 
     #
     self.num = fednum_zeros(nip)
@@ -62,7 +76,7 @@ cdef class dnumfe:
     """
     #*************************************************************************************************
 
-    return self.num.nip
+    return fednum_nip(&self.num)
 
   #---------------------------------------------------------------------------------------------------
 
@@ -76,15 +90,20 @@ cdef class dnumfe:
     #*************************************************************************************************
 
     cdef np.ndarray[coeff_t, ndim=1] tmp
-    cdef uint64_t i
+    cdef uint64_t i, n = fednum_nip(&self.num)
+    cdef coeff_t* p = fednum_data(&self.num)
 
-    tmp = np.empty( self.nip , dtype = np.float64)
+    tmp = np.empty( n , dtype = np.float64)
 
-    for i in range(self.num.nip):
+    if p != NULL:
 
-      tmp[i] = self.num.p_data[i]
+      for i in range(n):
 
-    # end for 
+        tmp[i] = p[<int64_t>i * self.num.nd.strides[0]]
+
+      # end for
+
+    # end if
 
     return tmp
 
@@ -103,8 +122,22 @@ cdef class dnumfe:
     # create new empty object:
     cdef dnumfe res = <dnumfe> dnumfe.__new__(dnumfe)
 
-    res.num = num[0]
-    res.FLAGS = FLAGS
+    if FLAGS & 1:
+
+      nd_move(&num.nd, &res.num.nd)
+      res.FLAGS = 1
+
+    elif num.nd.buf != NULL:
+
+      _nd_status("dnumfe", nd_view_retain(&num.nd, &res.num.nd), &num.nd)
+      res.FLAGS = 1
+
+    else:
+
+      fednum_init_empty(&res.num)
+      res.FLAGS = 0
+
+    # end if
 
     return res
 

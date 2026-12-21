@@ -6,6 +6,13 @@ include "common/directives.pxi"
 # Append included libraries
 include "sparse/include.pxi"
 
+# One table of messages for the four algebras (real/ndarray/messages.pxi).
+include "real/ndarray/messages.pxi"
+
+# Real ndarray Python boundary (nd_from_object, nd_to_numpy, _nd_status, ...).
+from libc.stdint cimport int32_t, int64_t, INT64_MAX
+include "real/ndarray/base.pxi"
+
 
 
 
@@ -40,6 +47,7 @@ include "sparse/array/math_to.pxi"
 
 # Utilities.
 include "sparse/array/utils.pxi"
+include "sparse/array/io_v2.pxi"
 
 # Gauss capabilities.
 include "sparse/array/gauss.pxi"

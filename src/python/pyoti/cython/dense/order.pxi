@@ -39,19 +39,8 @@ cdef omat _order_to_soa(object value, str op):
 
         real = np.asarray(value, dtype=np.float64)
 
-        if real.ndim == 1:
-
-            real = real.reshape((-1, 1))
-
-        # end if
-
-        if real.ndim != 2:
-
-            raise ValueError("{0}: real operands must be one- or two-dimensional".format(op))
-
-        # end if
-
-        return _soa_from_real(real, 0)
+        # NumPy shapes (contracts 11.2): a 1-D input stays 1-D.
+        return _soa_from_numpy(real, 0)
 
     # end if
 
@@ -142,11 +131,11 @@ cdef bases_t _order_aos_nact(arro value):
     cdef bases_t top = 0
     cdef uint64_t e
 
-    for e in range(value.arr.size):
+    for e in range(arro_size(&value.arr)):
 
-        if value.arr.p_data[e].nact > top:
+        if arro_data(&value.arr)[e].nact > top:
 
-            top = value.arr.p_data[e].nact
+            top = arro_data(&value.arr)[e].nact
 
         # end if
 
@@ -179,8 +168,15 @@ cdef arro _order_aos_zeros(uint64_t nrows, uint64_t ncols, str op):
     """
 
     cdef arro_t native = arro_init()
+    cdef int status
 
-    _aos_ok(op, arro_zeros_to(nrows, ncols, 0, &native), &native)
+    with nogil:
+
+        status = arro_zeros_to(nrows, ncols, 0, &native)
+
+    # end with
+
+    _aos_ok(op, status, &native)
     return arro.wrap(native)
 
 # end function
@@ -206,7 +202,7 @@ def get_order_im(order, val, out=None):
     Returns
     -------
     otinum or omat or arro
-        The order-``order`` part, or None when ``out`` is given.
+        The order-``order`` part (``out`` itself when it is given).
 
     Examples
     --------
@@ -216,26 +212,72 @@ def get_order_im(order, val, out=None):
     """
 
     cdef otinum sres
-    cdef oarr_t ores = oarr_init()
+    cdef omat ores
     cdef arro_t ares = arro_init()
+    cdef otinum s_val
+    cdef omat o_val
+    cdef arro a_val
+    cdef ord_t p
+    cdef int status
 
     _check_order(order)
+    p = order
 
     if isinstance(val, otinum):
 
+        s_val = val
         sres = otinum.__new__(otinum)
-        _status("get_order_im", oti_get_order_im_to(order, &(<otinum>val).num, &sres.num))
+
+        with nogil:
+
+            status = oti_get_order_im_to(p, &s_val.num, &sres.num)
+
+        # end with
+
+        _status("get_order_im", status)
         return _finish(sres, out)
 
     elif isinstance(val, omat):
 
-        _soa_ok("get_order_im", oarr_get_order_im_to(order, &(<omat>val).arr, &ores), &ores)
-        return _finish(omat.wrap(ores), out)
+        o_val = val
+
+        if out is not None and isinstance(out, omat):
+
+            ores = _soa_out_target(<omat>out, o_val.shape)
+
+            with nogil:
+
+                status = oarr_get_order_im_to(p, &o_val.arr, &ores.arr)
+
+            # end with
+
+            _status("get_order_im", status)
+            return out
+
+        # end if
+
+        ores = omat.__new__(omat)
+
+        with nogil:
+
+            status = oarr_get_order_im_to(p, &o_val.arr, &ores.arr)
+
+        # end with
+
+        _soa_ok("get_order_im", status, &ores.arr)
+        return _finish(ores, out)
 
     elif isinstance(val, arro):
 
-        _aos_ok("get_order_im", arro_get_order_im_to(order, &(<arro>val).arr, &ares, _dhl),
-                &ares)
+        a_val = val
+
+        with nogil:
+
+            status = arro_get_order_im_to(p, &a_val.arr, &ares, _dhl)
+
+        # end with
+
+        _aos_ok("get_order_im", status, &ares)
         return _finish(arro.wrap(ares), out)
 
     # end if
@@ -265,17 +307,17 @@ cdef object _order_extract(object humdir, object val, object out, bint deriv):
     Returns
     -------
     object
-        Result, or None when ``out`` is given.
+        Result (``out`` itself when it is given).
     """
 
     cdef str op = "extract_deriv" if deriv else "extract_im"
     cdef tuple pair
     cdef imdir_t idx
     cdef ord_t order
-    cdef oarr_t ores = oarr_init()
+    cdef omat ores, o_val
     cdef arro A, R
-    cdef uint64_t e
-    cdef int status
+    cdef uint64_t e, n_elem
+    cdef int status = DN_OK
 
     if not isinstance(val, (otinum, omat, arro)):
 
@@ -293,40 +335,83 @@ cdef object _order_extract(object humdir, object val, object out, bint deriv):
 
     elif isinstance(val, omat):
 
-        if deriv:
+        o_val = val
 
-            status = oarr_extract_deriv_to(idx, order, &(<omat>val).arr, &ores)
+        if out is not None and isinstance(out, omat):
 
-        else:
+            ores = _soa_out_target(<omat>out, o_val.shape)
 
-            status = oarr_extract_im_to(idx, order, &(<omat>val).arr, &ores)
+            with nogil:
+
+                if deriv:
+
+                    status = oarr_extract_deriv_to(idx, order, &o_val.arr, &ores.arr)
+
+                else:
+
+                    status = oarr_extract_im_to(idx, order, &o_val.arr, &ores.arr)
+
+                # end if
+
+            # end with
+
+            _status(op, status)
+            return out
 
         # end if
 
-        _soa_ok(op, status, &ores)
-        return _finish(omat.wrap(ores), out)
+        ores = omat.__new__(omat)
+
+        with nogil:
+
+            if deriv:
+
+                status = oarr_extract_deriv_to(idx, order, &o_val.arr, &ores.arr)
+
+            else:
+
+                status = oarr_extract_im_to(idx, order, &o_val.arr, &ores.arr)
+
+            # end if
+
+        # end with
+
+        _soa_ok(op, status, &ores.arr)
+        return _finish(ores, out)
 
     # end if
 
     A = val
-    R = _order_aos_zeros(A.arr.nrows, A.arr.ncols, op)
+    R = _order_aos_zeros(arro_nrows(&A.arr), arro_ncols(&A.arr), op)
+    n_elem = arro_size(&A.arr)
 
-    for e in range(A.arr.size):
+    with nogil:
 
-        if deriv:
+        for e in range(n_elem):
 
-            status = oti_extract_deriv_to(idx, order, &A.arr.p_data[e], &R.arr.p_data[e])
+            if deriv:
 
-        else:
+                status = oti_extract_deriv_to(idx, order, &arro_data(&A.arr)[e],
+                                              &arro_data(&R.arr)[e])
 
-            status = oti_extract_im_to(idx, order, &A.arr.p_data[e], &R.arr.p_data[e])
+            else:
 
-        # end if
+                status = oti_extract_im_to(idx, order, &arro_data(&A.arr)[e],
+                                           &arro_data(&R.arr)[e])
 
-        _status(op, status)
+            # end if
 
-    # end for
+            if status != DN_OK:
 
+                break
+
+            # end if
+
+        # end for
+
+    # end with
+
+    _status(op, status)
     return _finish(R, out)
 
 # end function
@@ -354,7 +439,7 @@ def extract_im(humdir, val, out=None):
     Returns
     -------
     otinum or omat or arro
-        Extracted value, or None when ``out`` is given.
+        Extracted value (``out`` itself when it is given).
 
     Examples
     --------
@@ -390,7 +475,7 @@ def extract_deriv(humdir, val, out=None):
     Returns
     -------
     otinum or omat or arro
-        Extracted value, or None when ``out`` is given.
+        Extracted value (``out`` itself when it is given).
 
     Examples
     --------
@@ -413,7 +498,8 @@ def get_order_im_array(ordi, tmp):
     Same call and layout as ``pyoti.sparse.get_order_im_array``: element (i, j) along the
     order-``ordi`` direction with global index g is at ``res[i, j + ncols * g]``, and the width
     covers the global directions over bases 1..b, b the largest base with a nonzero coefficient
-    of that order (one direction when there is none). Order 0 exports the real part.
+    of that order (one direction when there is none). Order 0 exports the real part. The layout is
+    2-D: an array of rank above 2 raises ``ValueError``.
 
     Parameters
     ----------
@@ -437,7 +523,11 @@ def get_order_im_array(ordi, tmp):
     cdef omat S
     cdef arro A
     cdef bases_t mb = 0, mbe
-    cdef uint64_t i, j, nr, nc
+    cdef uint64_t i, j, nr, nc, n_elem
+    cdef ord_t p
+    cdef ndir_t w_c
+    cdef coeff_t *p_res
+    cdef int status
     cdef object width
     cdef np.ndarray[np.float64_t, ndim=2] res
 
@@ -448,25 +538,46 @@ def get_order_im_array(ordi, tmp):
     # end if
 
     _check_order(ordi)
+    p = ordi
 
     if isinstance(tmp, omat):
 
         S = tmp
 
-        if ordi > 0:
+        # The side-by-side layout is 2-D (ranks 0 and 1: their n x 1 matricization); a rank above 2 is
+        # refused, as by the C layer.
+        if oarr_ndim(&S.arr) > 2:
 
-            mb = oarr_order_max_base(ordi, &S.arr)
+            _status("get_order_im_array", OTI_ERR_SHAPE)
 
         # end if
 
-        width = _order_width(ordi, mb)
-        _order_check_bytes(S.arr.nrows * S.arr.ncols * width, "get_order_im_array")
-        res = np.empty((S.arr.nrows, S.arr.ncols * width), dtype=np.float64)
+        if p > 0:
+
+            with nogil:
+
+                mb = oarr_order_max_base(p, &S.arr)
+
+            # end with
+
+        # end if
+
+        width = _order_width(p, mb)
+        _order_check_bytes(oarr_nrows(&S.arr) * oarr_ncols(&S.arr) * width, "get_order_im_array")
+        res = np.empty((oarr_nrows(&S.arr), oarr_ncols(&S.arr) * width), dtype=np.float64)
 
         if res.size > 0:
 
-            _status("get_order_im_array",
-                    oarr_get_order_im_array_to(ordi, &S.arr, width, <coeff_t *>res.data))
+            w_c = width
+            p_res = <coeff_t *>res.data
+
+            with nogil:
+
+                status = oarr_get_order_im_array_to(p, &S.arr, w_c, p_res)
+
+            # end with
+
+            _status("get_order_im_array", status)
 
         # end if
 
@@ -475,33 +586,52 @@ def get_order_im_array(ordi, tmp):
     # end if
 
     A = tmp
-    nr = A.arr.nrows
-    nc = A.arr.ncols
 
-    if ordi > 0:
+    if arro_ndim(&A.arr) > 2:
 
-        for i in range(A.arr.size):
-
-            mbe = oti_order_max_base(ordi, &A.arr.p_data[i])
-            mb = mbe if mbe > mb else mb
-
-        # end for
+        _status("get_order_im_array", OTI_ERR_SHAPE)
 
     # end if
 
-    width = _order_width(ordi, mb)
+    nr = arro_nrows(&A.arr)
+    nc = arro_ncols(&A.arr)
+    n_elem = arro_size(&A.arr)
+
+    if p > 0:
+
+        with nogil:
+
+            for i in range(n_elem):
+
+                mbe = oti_order_max_base(p, &arro_data(&A.arr)[i])
+                mb = mbe if mbe > mb else mb
+
+            # end for
+
+        # end with
+
+    # end if
+
+    width = _order_width(p, mb)
     _order_check_bytes(nr * nc * width, "get_order_im_array")
     res = np.zeros((nr, nc * width), dtype=np.float64)
+    w_c = width
+    p_res = <coeff_t *>res.data
 
-    for i in range(nr):
+    with nogil:
 
-        for j in range(nc):
+        for i in range(nr):
 
-            oti_scatter_order_im(ordi, &A.arr.p_data[j + i * nc], width, &res[i, j], nc)
+            for j in range(nc):
+
+                oti_scatter_order_im(p, &arro_data(&A.arr)[j + i * nc], w_c,
+                                     p_res + i * (nc * w_c) + j, nc)
+
+            # end for
 
         # end for
 
-    # end for
+    # end with
 
     return res
 
@@ -518,7 +648,8 @@ def set_order_im_from_array(ordi, arr, tmp):
     ``get_order_im_array``: ``arr[i, j + ncols * g]`` is added to element (i, j) along the
     order-``ordi`` direction with global index g. ``tmp`` is modified in place; its nact grows to
     the largest base of every nonzero direction and its truncation order is raised to ``ordi``
-    when lower. Order 0 adds to the real part.
+    when lower. Order 0 adds to the real part. ``tmp`` keeps its shape; an array of rank above 2
+    raises ``ValueError``.
 
     Parameters
     ----------
@@ -542,11 +673,14 @@ def set_order_im_from_array(ordi, arr, tmp):
     cdef arro A
     cdef uint64_t nr, nc, i, j
     cdef ndir_t width
+    cdef ord_t p
+    cdef coeff_t *p_vals
+    cdef int status = DN_OK
 
     if isinstance(tmp, omat):
 
-        nr = (<omat>tmp).arr.nrows
-        nc = (<omat>tmp).arr.ncols
+        nr = oarr_nrows(&(<omat>tmp).arr)
+        nc = oarr_ncols(&(<omat>tmp).arr)
 
         if not (<omat>tmp).FLAGS & 1:
 
@@ -554,14 +688,27 @@ def set_order_im_from_array(ordi, arr, tmp):
 
         # end if
 
+        # The layout of get_order_im_array: a rank above 2 is refused, the array unchanged.
+        if oarr_ndim(&(<omat>tmp).arr) > 2:
+
+            _status("set_order_im_from_array", OTI_ERR_SHAPE)
+
+        # end if
+
     elif isinstance(tmp, arro):
 
-        nr = (<arro>tmp).arr.nrows
-        nc = (<arro>tmp).arr.ncols
+        nr = arro_nrows(&(<arro>tmp).arr)
+        nc = arro_ncols(&(<arro>tmp).arr)
 
         if not (<arro>tmp).FLAGS & 1:
 
             raise ValueError("set_order_im_from_array: cannot modify a view")
+
+        # end if
+
+        if arro_ndim(&(<arro>tmp).arr) > 2:
+
+            _status("set_order_im_from_array", OTI_ERR_SHAPE)
 
         # end if
 
@@ -590,6 +737,9 @@ def set_order_im_from_array(ordi, arr, tmp):
 
     # end if
 
+    p = ordi
+    p_vals = <coeff_t *>vals.data
+
     if isinstance(tmp, omat):
 
         S = tmp
@@ -598,31 +748,53 @@ def set_order_im_from_array(ordi, arr, tmp):
         # at a global index beyond the directions of order ordi over bases 1..nact.
         nonzero = np.flatnonzero(np.any(vals.reshape((nr, width, nc)) != 0.0, axis=(0, 2)))
 
-        if ordi > S.arr.trc_order or (ordi > 0 and nonzero.size > 0
-                                      and nonzero[-1] >= sshelp_ndir_order(S.arr.nact, ordi)):
+        if p > oarr_trc_order(&S.arr) or (p > 0 and nonzero.size > 0
+                                      and nonzero[-1] >= sshelp_ndir_order(oarr_nact(&S.arr), p)):
 
             _check_no_block_views(S)
 
         # end if
 
-        _status("set_order_im_from_array",
-                oarr_add_order_im_array(ordi, <coeff_t *>vals.data, width, &S.arr))
+        with nogil:
+
+            status = oarr_add_order_im_array(p, p_vals, width, &S.arr)
+
+        # end with
+
+        _status("set_order_im_from_array", status)
 
     else:
 
         A = tmp
 
-        for i in range(nr):
+        with nogil:
 
-            for j in range(nc):
+            for i in range(nr):
 
-                _status("set_order_im_from_array",
-                        oti_add_order_im_global(ordi, &vals[i, j], width, nc,
-                                                &A.arr.p_data[j + i * nc]))
+                for j in range(nc):
+
+                    status = oti_add_order_im_global(p, p_vals + i * (nc * width) + j, width, nc,
+                                                     &arro_data(&A.arr)[j + i * nc])
+
+                    if status != DN_OK:
+
+                        break
+
+                    # end if
+
+                # end for
+
+                if status != DN_OK:
+
+                    break
+
+                # end if
 
             # end for
 
-        # end for
+        # end with
+
+        _status("set_order_im_from_array", status)
 
     # end if
 
@@ -662,7 +834,7 @@ def trunc_dot(ordlhs, lhs, ordrhs, rhs, out=None):
     Returns
     -------
     omat or arro
-        The product (AoS only when both operands are AoS), or None when ``out`` is given.
+        The product (AoS only when both operands are AoS) (``out`` itself when it is given).
 
     Examples
     --------
@@ -672,9 +844,12 @@ def trunc_dot(ordlhs, lhs, ordrhs, rhs, out=None):
     2.0
     """
 
-    cdef omat L, R
-    cdef oarr_t res = oarr_init()
+    cdef omat L, R, result
+    cdef omat res
     cdef bint aos = isinstance(lhs, arro) and isinstance(rhs, arro)
+    cdef int32_t nl, nr
+    cdef ord_t pl, pr
+    cdef int status
 
     if not isinstance(lhs, (omat, arro)) or not isinstance(rhs, (omat, arro, np.ndarray)):
 
@@ -687,24 +862,84 @@ def trunc_dot(ordlhs, lhs, ordrhs, rhs, out=None):
     _check_order(ordrhs)
     L = _order_to_soa(lhs, "trunc_dot")
     R = _order_to_soa(rhs, "trunc_dot")
+    nl = L.ndim
+    nr = R.ndim
 
-    if L.arr.ncols != R.arr.nrows:
+    # numpy.dot's shape rules (contracts 11.3, k6): a 1-D left operand is a row, a 1-D right operand a
+    # column; the promoted axis is removed.
+    if nl == 0 or nr == 0 or nl > 2 or nr > 2:
 
-        raise ValueError("trunc_dot: shapes {0} and {1} not aligned".format(
-            (L.arr.nrows, L.arr.ncols), (R.arr.nrows, R.arr.ncols)))
+        raise ValueError("trunc_dot: operands must be 1-D or 2-D, got shapes {} and {}".format(
+            L.shape, R.shape))
 
     # end if
 
-    _soa_ok("trunc_dot", oarr_trunc_matmul_OO_to(ordlhs, &L.arr, ordrhs, &R.arr, &res, _dhl),
-            &res)
+    if nl == 1:
+
+        L = L[None, :]
+
+    # end if
+
+    if nr == 1:
+
+        R = R[:, None]
+
+    # end if
+
+    if L.shape[1] != R.shape[0]:
+
+        raise ValueError("trunc_dot: shapes {0} and {1} not aligned".format(L.shape, R.shape))
+
+    # end if
+
+    pl = ordlhs
+    pr = ordrhs
+
+    if not aos and nl == 2 and nr == 2 and out is not None and isinstance(out, omat):
+
+        res = _soa_out_target(<omat>out, (L.shape[0], R.shape[1]))
+
+        with nogil:
+
+            status = oarr_trunc_matmul_OO_to(pl, &L.arr, pr, &R.arr, &res.arr, _dhl)
+
+        # end with
+
+        _status("trunc_dot", status)
+        return out
+
+    # end if
+
+    res = omat.__new__(omat)
+
+    with nogil:
+
+        status = oarr_trunc_matmul_OO_to(pl, &L.arr, pr, &R.arr, &res.arr, _dhl)
+
+    # end with
+
+    _soa_ok("trunc_dot", status, &res.arr)
+    result = res
+
+    if nl == 1 and nr == 1:
+
+        return _finish(result[0, 0], out)
+
+    # end if
+
+    if nl == 1 or nr == 1:
+
+        _soa_relabel(result, (result.shape[1],) if nl == 1 else (result.shape[0],))
+
+    # end if
 
     if aos:
 
-        return _finish(_to_aos(omat.wrap(res)), out)
+        return _finish(_to_aos(result), out)
 
     # end if
 
-    return _finish(omat.wrap(res), out)
+    return _finish(result, out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -733,7 +968,7 @@ def trunc_sub(order, Olhs, Orhs, out=None):
     Returns
     -------
     otinum or omat or arro
-        The order-``order`` part of the difference, or None when ``out`` is given.
+        The order-``order`` part of the difference (``out`` itself when it is given).
 
     Examples
     --------
@@ -742,48 +977,98 @@ def trunc_sub(order, Olhs, Orhs, out=None):
     0.5
     """
 
-    cdef otinum sres
-    cdef oarr_t ores = oarr_init()
+    cdef otinum sres, s_l, s_r
+    cdef omat ores, o_l, o_r
     cdef arro A, B, C
-    cdef uint64_t e
+    cdef uint64_t e, n_elem
+    cdef ord_t p
+    cdef int status = DN_OK
 
     if isinstance(Olhs, otinum) and isinstance(Orhs, otinum):
 
         _check_order(order)
+        p = order
+        s_l = Olhs
+        s_r = Orhs
         sres = otinum.__new__(otinum)
-        _status("trunc_sub", oti_trunc_sub_to(order, &(<otinum>Olhs).num, &(<otinum>Orhs).num,
-                                              &sres.num))
+
+        with nogil:
+
+            status = oti_trunc_sub_to(p, &s_l.num, &s_r.num, &sres.num)
+
+        # end with
+
+        _status("trunc_sub", status)
         return _finish(sres, out)
 
     elif isinstance(Olhs, omat) and isinstance(Orhs, omat):
 
         _check_order(order)
-        _soa_ok("trunc_sub", oarr_trunc_sub_OO_to(order, &(<omat>Olhs).arr, &(<omat>Orhs).arr,
-                                                  &ores), &ores)
-        return _finish(omat.wrap(ores), out)
+        p = order
+        o_l = Olhs
+        o_r = Orhs
+
+        if out is not None and isinstance(out, omat):
+
+            ores = _soa_out_target(<omat>out, o_l.shape)
+
+            with nogil:
+
+                status = oarr_trunc_sub_OO_to(p, &o_l.arr, &o_r.arr, &ores.arr)
+
+            # end with
+
+            _status("trunc_sub", status)
+            return out
+
+        # end if
+
+        ores = omat.__new__(omat)
+
+        with nogil:
+
+            status = oarr_trunc_sub_OO_to(p, &o_l.arr, &o_r.arr, &ores.arr)
+
+        # end with
+
+        _soa_ok("trunc_sub", status, &ores.arr)
+        return _finish(ores, out)
 
     elif isinstance(Olhs, arro) and isinstance(Orhs, arro):
 
         _check_order(order)
+        p = order
         A = Olhs
         B = Orhs
 
-        if A.arr.nrows != B.arr.nrows or A.arr.ncols != B.arr.ncols:
+        if arro_nrows(&A.arr) != arro_nrows(&B.arr) or arro_ncols(&A.arr) != arro_ncols(&B.arr):
 
             raise ValueError("trunc_sub: shapes {0} and {1} differ".format(
-                (A.arr.nrows, A.arr.ncols), (B.arr.nrows, B.arr.ncols)))
+                (arro_nrows(&A.arr), arro_ncols(&A.arr)), (arro_nrows(&B.arr), arro_ncols(&B.arr))))
 
         # end if
 
-        C = _order_aos_zeros(A.arr.nrows, A.arr.ncols, "trunc_sub")
+        C = _order_aos_zeros(arro_nrows(&A.arr), arro_ncols(&A.arr), "trunc_sub")
+        n_elem = arro_size(&A.arr)
 
-        for e in range(A.arr.size):
+        with nogil:
 
-            _status("trunc_sub", oti_trunc_sub_to(order, &A.arr.p_data[e], &B.arr.p_data[e],
-                                                  &C.arr.p_data[e]))
+            for e in range(n_elem):
 
-        # end for
+                status = oti_trunc_sub_to(p, &arro_data(&A.arr)[e], &arro_data(&B.arr)[e],
+                                          &arro_data(&C.arr)[e])
 
+                if status != DN_OK:
+
+                    break
+
+                # end if
+
+            # end for
+
+        # end with
+
+        _status("trunc_sub", status)
         return _finish(C, out)
 
     # end if
@@ -819,7 +1104,7 @@ def dot_product(lhs, rhs, out=None):
     Returns
     -------
     otinum
-        The dot product, or None when ``out`` is given.
+        The dot product (``out`` itself when it is given).
 
     Examples
     --------
@@ -829,7 +1114,9 @@ def dot_product(lhs, rhs, out=None):
     """
 
     cdef omat L, R
-    cdef oarr_t Lt = oarr_init(), Rt = oarr_init()
+    cdef oarr_t Lt, Rt
+    oarr_init_empty(&Lt)
+    oarr_init_empty(&Rt)
     cdef otinum res
     cdef bint same, vectors
     cdef int status
@@ -851,40 +1138,49 @@ def dot_product(lhs, rhs, out=None):
     L = _order_to_soa(lhs, "dot_product")
     R = _order_to_soa(rhs, "dot_product")
 
-    if L.arr.size != R.arr.size:
+    if oarr_size(&L.arr) != oarr_size(&R.arr):
 
         raise ValueError("dot_product: operands have different sizes, shapes {0} and {1}.".format(
-            (L.arr.nrows, L.arr.ncols), (R.arr.nrows, R.arr.ncols)))
+            (oarr_nrows(&L.arr), oarr_ncols(&L.arr)), (oarr_nrows(&R.arr), oarr_ncols(&R.arr))))
 
     # end if
 
-    same = L.arr.nrows == R.arr.nrows and L.arr.ncols == R.arr.ncols
-    vectors = (L.arr.nrows == 1 or L.arr.ncols == 1) and (R.arr.nrows == 1 or R.arr.ncols == 1)
+    same = oarr_nrows(&L.arr) == oarr_nrows(&R.arr) and oarr_ncols(&L.arr) == oarr_ncols(&R.arr)
+    vectors = (oarr_nrows(&L.arr) == 1 or oarr_ncols(&L.arr) == 1) and (oarr_nrows(&R.arr) == 1
+                                                                        or oarr_ncols(&R.arr) == 1)
     res = otinum.__new__(otinum)
 
     if same or vectors:
 
-        status = oarr_dot_product_OO_to(&L.arr, &R.arr, &res.num, _dhl)
+        with nogil:
+
+            status = oarr_dot_product_OO_to(&L.arr, &R.arr, &res.num, _dhl)
+
+        # end with
 
     else:
 
         # Column-major storage of the transposes is the row-major order of the operands.
-        status = oarr_transpose_to(&L.arr, &Lt, _dhl)
+        with nogil:
 
-        if status == DN_OK:
+            status = oarr_transpose_to(&L.arr, &Lt, _dhl)
 
-            status = oarr_transpose_to(&R.arr, &Rt, _dhl)
+            if status == DN_OK:
 
-        # end if
+                status = oarr_transpose_to(&R.arr, &Rt, _dhl)
 
-        if status == DN_OK:
+            # end if
 
-            status = oarr_dot_product_OO_to(&Lt, &Rt, &res.num, _dhl)
+            if status == DN_OK:
 
-        # end if
+                status = oarr_dot_product_OO_to(&Lt, &Rt, &res.num, _dhl)
 
-        oarr_free(&Lt)
-        oarr_free(&Rt)
+            # end if
+
+            oarr_free(&Lt)
+            oarr_free(&Rt)
+
+        # end with
 
     # end if
 
@@ -918,7 +1214,7 @@ def interp1d(x, xvals, yvals, out=None):
     Returns
     -------
     otinum or omat or arro
-        Interpolated value(s), or None when ``out`` is given.
+        Interpolated value(s) (``out`` itself when it is given).
 
     Examples
     --------
@@ -932,7 +1228,8 @@ def interp1d(x, xvals, yvals, out=None):
     cdef omat Y = _order_to_soa(yvals, "interp1d")
     cdef omat P
     cdef otinum px, sres
-    cdef oarr_t ores = oarr_init()
+    cdef omat ores
+    cdef int status
 
     if isinstance(x, Real):
 
@@ -944,21 +1241,52 @@ def interp1d(x, xvals, yvals, out=None):
 
         px = x
         sres = otinum.__new__(otinum)
-        _status("interp1d", oarr_interp1d_o_to(&X.arr, &Y.arr, &px.num, &sres.num, _dhl))
+
+        with nogil:
+
+            status = oarr_interp1d_o_to(&X.arr, &Y.arr, &px.num, &sres.num, _dhl)
+
+        # end with
+
+        _status("interp1d", status)
         return _finish(sres, out)
 
     elif isinstance(x, (omat, arro)):
 
         P = _order_to_soa(x, "interp1d")
-        _soa_ok("interp1d", oarr_interp1d_O_to(&X.arr, &Y.arr, &P.arr, &ores, _dhl), &ores)
 
-        if isinstance(x, arro):
+        if isinstance(x, omat) and out is not None and isinstance(out, omat):
 
-            return _finish(_to_aos(omat.wrap(ores)), out)
+            ores = _soa_out_target(<omat>out, P.shape)
+
+            with nogil:
+
+                status = oarr_interp1d_O_to(&X.arr, &Y.arr, &P.arr, &ores.arr, _dhl)
+
+            # end with
+
+            _status("interp1d", status)
+            return out
 
         # end if
 
-        return _finish(omat.wrap(ores), out)
+        ores = omat.__new__(omat)
+
+        with nogil:
+
+            status = oarr_interp1d_O_to(&X.arr, &Y.arr, &P.arr, &ores.arr, _dhl)
+
+        # end with
+
+        _soa_ok("interp1d", status, &ores.arr)
+
+        if isinstance(x, arro):
+
+            return _finish(_to_aos(ores), out)
+
+        # end if
+
+        return _finish(ores, out)
 
     # end if
 
@@ -997,7 +1325,9 @@ def moving_average(data, size):
     """
 
     cdef omat D
-    cdef oarr_t res = oarr_init()
+    cdef omat res
+    cdef uint64_t win
+    cdef int status
 
     if not isinstance(data, (omat, arro)):
 
@@ -1012,15 +1342,24 @@ def moving_average(data, size):
     # end if
 
     D = _order_to_soa(data, "moving_average")
-    _soa_ok("moving_average", oarr_moving_average_to(&D.arr, size, &res), &res)
+    win = size
+    res = omat.__new__(omat)
+
+    with nogil:
+
+        status = oarr_moving_average_to(&D.arr, win, &res.arr)
+
+    # end with
+
+    _soa_ok("moving_average", status, &res.arr)
 
     if isinstance(data, arro):
 
-        return _to_aos(omat.wrap(res))
+        return _to_aos(res)
 
     # end if
 
-    return omat.wrap(res)
+    return res
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -1045,7 +1384,7 @@ def inv_block(arr, out=None):
     Returns
     -------
     omat or arro
-        The inverse, or None when ``out`` is given.
+        The inverse (``out`` itself when it is given).
 
     Raises
     ------
@@ -1059,29 +1398,64 @@ def inv_block(arr, out=None):
     -0.25
     """
 
-    cdef oarr_t ores = oarr_init()
+    cdef omat ores, o_arr
+    cdef arro a_arr
     cdef arro_t ares = arro_init()
+    cdef int status
 
     if isinstance(arr, omat):
 
-        if (<omat>arr).arr.nrows != (<omat>arr).arr.ncols:
+        o_arr = arr
+
+        if oarr_nrows(&o_arr.arr) != oarr_ncols(&o_arr.arr):
 
             raise ValueError("inv_block: matrix must be square")
 
         # end if
 
-        _soa_ok("inv_block", oarr_inv_to(&(<omat>arr).arr, &ores, _dhl), &ores)
-        return _finish(omat.wrap(ores), out)
+        if out is not None and isinstance(out, omat):
+
+            ores = _soa_out_target(<omat>out, o_arr.shape)
+
+            with nogil:
+
+                status = oarr_inv_to(&o_arr.arr, &ores.arr, _dhl)
+
+            # end with
+
+            _status("inv_block", status)
+            return out
+
+        # end if
+
+        ores = omat.__new__(omat)
+
+        with nogil:
+
+            status = oarr_inv_to(&o_arr.arr, &ores.arr, _dhl)
+
+        # end with
+
+        _soa_ok("inv_block", status, &ores.arr)
+        return _finish(ores, out)
 
     elif isinstance(arr, arro):
 
-        if (<arro>arr).arr.nrows != (<arro>arr).arr.ncols:
+        a_arr = arr
+
+        if arro_nrows(&a_arr.arr) != arro_ncols(&a_arr.arr):
 
             raise ValueError("inv_block: matrix must be square")
 
         # end if
 
-        _aos_ok("inv_block", arro_inv_to(&(<arro>arr).arr, &ares, _dhl), &ares)
+        with nogil:
+
+            status = arro_inv_to(&a_arr.arr, &ares, _dhl)
+
+        # end with
+
+        _aos_ok("inv_block", status, &ares)
         return _finish(arro.wrap(ares), out)
 
     # end if
@@ -1166,22 +1540,33 @@ def _order_rom_eval(value, bases, deltas):
     """
 
     cdef np.ndarray loc
+    cdef otinum s_val
     cdef omat S
     cdef arro A, R
-    cdef oarr_t ores = oarr_init()
+    cdef omat ores
     cdef bases_t nact
-    cdef uint64_t e
+    cdef uint64_t e, n_elem, nc
     cdef coeff_t val
+    cdef coeff_t *p_loc
+    cdef int status = DN_OK
 
     if isinstance(value, otinum):
 
-        loc = _order_deltas(bases, deltas, (<otinum>value).num.nact)
-        val = oti_rom_eval(&(<otinum>value).num, <coeff_t *>loc.data)
+        s_val = value
+        loc = _order_deltas(bases, deltas, s_val.num.nact)
+        p_loc = <coeff_t *>loc.data
+
+        with nogil:
+
+            val = oti_rom_eval(&s_val.num, p_loc)
+
+        # end with
+
         return otinum(val)
 
     elif isinstance(value, (omat, arro)):
 
-        nact = (<omat>value).arr.nact if isinstance(value, omat) else _order_aos_nact(value)
+        nact = oarr_nact(&(<omat>value).arr) if isinstance(value, omat) else _order_aos_nact(value)
 
         if bases is None or isinstance(deltas, Real):
 
@@ -1191,26 +1576,48 @@ def _order_rom_eval(value, bases, deltas):
         # end if
 
         loc = _order_deltas(bases, deltas, nact)
+        p_loc = <coeff_t *>loc.data
 
         if isinstance(value, omat):
 
             S = value
-            _soa_ok("rom_eval", oarr_rom_eval_to(&S.arr, <coeff_t *>loc.data, &ores), &ores)
-            return omat.wrap(ores)
+            ores = omat.__new__(omat)
+
+            with nogil:
+
+                status = oarr_rom_eval_to(&S.arr, p_loc, &ores.arr)
+
+            # end with
+
+            _soa_ok("rom_eval", status, &ores.arr)
+            return ores
 
         # end if
 
         # Every element is a prefix of bases 1..nact, so the same deltas serve all of them.
         A = value
-        R = _order_aos_zeros(A.arr.nrows, A.arr.ncols, "rom_eval")
+        R = _order_aos_zeros(arro_nrows(&A.arr), arro_ncols(&A.arr), "rom_eval")
+        n_elem = arro_size(&A.arr)
+        nc = arro_ncols(&A.arr)
 
-        for e in range(A.arr.size):
+        with nogil:
 
-            val = oti_rom_eval(&A.arr.p_data[e], <coeff_t *>loc.data)
-            _status("rom_eval", arro_set_item_r(val, e // A.arr.ncols, e % A.arr.ncols, &R.arr))
+            for e in range(n_elem):
 
-        # end for
+                val = oti_rom_eval(&arro_data(&A.arr)[e], p_loc)
+                status = arro_set_item_r(val, e // nc, e % nc, &R.arr)
 
+                if status != DN_OK:
+
+                    break
+
+                # end if
+
+            # end for
+
+        # end with
+
+        _status("rom_eval", status)
         return R
 
     # end if
@@ -1246,6 +1653,9 @@ def _order_rom_eval_array(otinum value, bases, deltas):
     cdef np.ndarray[np.float64_t, ndim=2] D
     cdef np.ndarray[np.float64_t, ndim=1] res
     cdef uint64_t npts
+    cdef coeff_t *p_D
+    cdef coeff_t *p_res
+    cdef int status
 
     if len(bases) != len(deltas):
 
@@ -1290,8 +1700,16 @@ def _order_rom_eval_array(otinum value, bases, deltas):
 
     if npts > 0:
 
-        _status("rom_eval_array",
-                oti_rom_eval_points(&value.num, <coeff_t *>D.data, npts, <coeff_t *>res.data))
+        p_D = <coeff_t *>D.data
+        p_res = <coeff_t *>res.data
+
+        with nogil:
+
+            status = oti_rom_eval_points(&value.num, p_D, npts, p_res)
+
+        # end with
+
+        _status("rom_eval_array", status)
 
     # end if
 
@@ -1396,8 +1814,9 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
     -------
     numpy.ndarray
         For arrays, shape (C(nbasis + order, order), nrows, ncols); entry [d, i, j] is global
-        position d (0 = real part, then orders by global index) of element (i, j). For a scalar,
-        shape (C(nbasis + order, order),). Directions using a base above ``nbasis`` are left out.
+        position d (0 = real part, then orders by global index) of element (i, j). For an array of
+        rank above 2, shape (C(nbasis + order, order), *shape). For a scalar, shape
+        (C(nbasis + order, order),). Directions using a base above ``nbasis`` are left out.
 
     Raises
     ------
@@ -1408,9 +1827,14 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
     cdef object ndir
     cdef np.ndarray[np.float64_t, ndim=3] res
     cdef np.ndarray[np.float64_t, ndim=1] vec
+    cdef otinum s_val
     cdef omat S
     cdef arro A
-    cdef uint64_t i, j, nr, nc
+    cdef uint64_t i, j, nr, nc, stride_a
+    cdef bases_t nb_c
+    cdef ord_t ord_c
+    cdef coeff_t *p_out
+    cdef int status
 
     if nbasis < 0 or nbasis > 65535:
 
@@ -1419,50 +1843,75 @@ def _order_get_all_ims(value, nbasis, order, bint derivs):
     # end if
 
     _check_order(order)
+    nb_c = nbasis
+    ord_c = order
     ndir = comb(nbasis + order, order)
 
     if isinstance(value, otinum):
 
+        s_val = value
         _order_check_bytes(ndir, "get_all_ims")
         vec = np.zeros(ndir, dtype=np.float64)
-        oti_get_all_ims_to(&(<otinum>value).num, nbasis, order, derivs, &vec[0], 1)
+        p_out = <coeff_t *>vec.data
+
+        with nogil:
+
+            oti_get_all_ims_to(&s_val.num, nb_c, ord_c, derivs, p_out, 1)
+
+        # end with
+
         return vec
 
     elif isinstance(value, omat):
 
         S = value
-        _order_check_bytes(ndir * S.arr.nrows * S.arr.ncols, "get_all_ims")
-        res = np.empty((ndir, S.arr.nrows, S.arr.ncols), dtype=np.float64)
+        _order_check_bytes(ndir * oarr_nrows(&S.arr) * oarr_ncols(&S.arr), "get_all_ims")
+        res = np.empty((ndir, oarr_nrows(&S.arr), oarr_ncols(&S.arr)), dtype=np.float64)
 
         if res.size > 0:
 
-            _status("get_all_ims",
-                    oarr_get_all_ims_to(&S.arr, nbasis, order, derivs, <coeff_t *>res.data))
+            p_out = <coeff_t *>res.data
+
+            with nogil:
+
+                status = oarr_get_all_ims_to(&S.arr, nb_c, ord_c, derivs, p_out)
+
+            # end with
+
+            _status("get_all_ims", status)
 
         # end if
 
-        return res
+        # A rank above 2: (ndir, *shape), the same C-order memory (elements in C order).
+        return res if oarr_ndim(&S.arr) <= 2 else res.reshape((ndir,) + tuple(value.shape))
 
     elif isinstance(value, arro):
 
         A = value
-        nr = A.arr.nrows
-        nc = A.arr.ncols
+        nr = arro_nrows(&A.arr)
+        nc = arro_ncols(&A.arr)
+        stride_a = nr * nc
         _order_check_bytes(ndir * nr * nc, "get_all_ims")
         res = np.zeros((ndir, nr, nc), dtype=np.float64)
+        p_out = <coeff_t *>res.data
 
-        for i in range(nr):
+        with nogil:
 
-            for j in range(nc):
+            for i in range(nr):
 
-                oti_get_all_ims_to(&A.arr.p_data[j + i * nc], nbasis, order, derivs, &res[0, i, j],
-                                   nr * nc)
+                for j in range(nc):
+
+                    oti_get_all_ims_to(&arro_data(&A.arr)[j + i * nc], nb_c, ord_c, derivs,
+                                       p_out + i * nc + j, stride_a)
+
+                # end for
 
             # end for
 
-        # end for
+        # end with
 
-        return res
+        # Row-major elements: a rank above 2 is (ndir, *shape) over the same memory.
+        return res if arro_ndim(&A.arr) <= 2 else res.reshape((ndir,) + tuple(value.shape))
 
     # end if
 

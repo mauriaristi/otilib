@@ -1,13 +1,22 @@
 # Dense structure-of-arrays matrix class (omat).
 
+cimport cython
+
 
 # ********************************************************************************************************
+# Freelist (critic W3 finding 1): the object embeds a 560-byte struct, above CPython's 512-byte small-
+# object limit, so freed objects are recycled instead of going back to malloc (exact type only).
+@cython.freelist(32)
 cdef class omat:
     """
-    Column-major structure-of-arrays dense OTI matrix.
+    Dense OTI array of any shape, structure of arrays (one block per direction, column-major inside a
+    block by default).
 
-    Create with ``zeros``, ``from_sparse`` or ``from_real``. Views returned by ``get_block``
-    retain this array, but must not be used after an operation that grows its active set.
+    Indexing follows NumPy (PLAN-ndarray-contracts.md 11.3): one integer per axis gives an OTI scalar,
+    basic keys and ``.T`` / ``reshape`` give views that share this array's memory and layout, advanced
+    keys give copies. ``.real`` and ``get_block`` are read-only NumPy views. While a view or an export
+    lives, the layout (truncation order, active bases) of the array is fixed: an assignment that would
+    grow it raises BufferError (size it first with ``reserve`` or ``nbases=`` / ``order=``).
     """
 
     # ****************************************************************************************************
@@ -16,7 +25,9 @@ cdef class omat:
         Initialize an empty owned C array.
         """
 
-        self.arr   = oarr_init()
+        # The object was just zeroed by tp_new: write only the fields of an empty array (oarr_init()
+        # would build and copy a 560-byte struct).
+        oarr_init_empty(&self.arr)
         self.FLAGS = 1
 
     # end function
@@ -66,12 +77,12 @@ cdef class omat:
     @classmethod
     def zeros(cls, shape, bases=(), order=0):
         """
-        Allocate a zero SoA matrix over the bases 1..max(bases).
+        Allocate a zero SoA array over the bases 1..max(bases).
 
         Parameters
         ----------
-        shape : tuple of int
-            Matrix rows and columns.
+        shape : int or tuple of int
+            Shape (NumPy rules: an int is a 1-D shape).
         bases : iterable of int
             Basis labels; the array is dense over 1..max(bases) (nact 0 when empty).
         order : int
@@ -80,7 +91,7 @@ cdef class omat:
         Returns
         -------
         omat
-            Zero matrix.
+            Zero array.
 
         Raises
         ------
@@ -90,14 +101,8 @@ cdef class omat:
             If the array is too large.
         """
 
-        if len(shape) != 2 or any(not isinstance(x, int) or x < 0 for x in shape):
-
-            raise ValueError("shape must be (nonnegative rows, nonnegative columns)")
-
-        # end if
-
         _check_order(order)
-        return _soa_zeros((shape[0], shape[1]), _nact_of(bases), order)
+        return _soa_zeros_nd(_shape_of(shape), _nact_of(bases), order)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -173,7 +178,14 @@ cdef class omat:
             Newly allocated sparse matrix.
         """
 
-        cdef arrso_t result = oarr_to_arrso(&self.arr, _dhl)
+        cdef arrso_t result
+
+        with nogil:
+
+            result = oarr_to_arrso(&self.arr, _dhl)
+
+        # end with
+
         return matso.create(&result)
 
     # end function
@@ -199,15 +211,167 @@ cdef class omat:
     @property
     def shape(self):
         """
-        Return the matrix dimensions.
+        Return the shape.
 
         Returns
         -------
-        tuple
-            Number of rows and columns.
+        tuple of int
+            Extents of the axes.
         """
 
-        return self.arr.nrows, self.arr.ncols
+        return tuple([oarr_shape(&self.arr, d) for d in range(oarr_ndim(&self.arr))])
+
+    # end function
+    # ----------------------------------------------------------------------------------------------------
+
+    # ****************************************************************************************************
+    @property
+    def ndim(self):
+        """
+        Return the number of axes.
+
+        Returns
+        -------
+        int
+            ``len(self.shape)``.
+        """
+
+        return oarr_ndim(&self.arr)
+
+    # end function
+    # ----------------------------------------------------------------------------------------------------
+
+    # ****************************************************************************************************
+    def __len__(self):
+        """
+        Return the extent of the first axis (contracts 11.3 I2).
+
+        Returns
+        -------
+        int
+            ``self.shape[0]``.
+
+        Raises
+        ------
+        TypeError
+            For a 0-D array.
+        """
+
+        if oarr_ndim(&self.arr) == 0:
+
+            raise TypeError("len() of unsized object")
+
+        # end if
+
+        return oarr_shape(&self.arr, 0)
+
+    # end function
+    # ----------------------------------------------------------------------------------------------------
+
+    # ****************************************************************************************************
+    def __iter__(self):
+        """
+        Iterate over the first axis: views with one axis fewer, OTI scalars for a 1-D array.
+
+        Returns
+        -------
+        iterator
+            ``self[0], self[1], ...``.
+
+        Raises
+        ------
+        TypeError
+            For a 0-D array.
+        """
+
+        if oarr_ndim(&self.arr) == 0:
+
+            raise TypeError("iteration over a 0-d array")
+
+        # end if
+
+        return _soa_iter(self)
+
+    # end function
+    # ----------------------------------------------------------------------------------------------------
+
+    # ****************************************************************************************************
+    def reshape(self, *shape, order="C"):
+        """
+        Give a new shape: a view sharing this array's memory when the strides allow it, else a copy.
+
+        Parameters
+        ----------
+        *shape : int or tuple of int
+            New shape (one -1 allowed), as one tuple or as separate integers.
+        order : str
+            Index order, ``'C'`` (default, NumPy's) or ``'F'``.
+
+        Returns
+        -------
+        omat
+            View or copy.
+        """
+
+        return _soa_reshape(self, shape[0] if len(shape) == 1 else shape, order)
+
+    # end function
+    # ----------------------------------------------------------------------------------------------------
+
+    # ****************************************************************************************************
+    def reserve(self, nbases=None, order=None):
+        """
+        Grow the layout now, so that later assignments of values over nbases bases up to this order
+        never grow it (contracts 11.6 G4); the elements are zero-extended.
+
+        Parameters
+        ----------
+        nbases : int, optional
+            Number of active bases to hold (the array becomes dense over 1..nbases at least).
+        order : int, optional
+            Truncation order to hold.
+
+        Raises
+        ------
+        BufferError
+            When the layout must grow while views or exports of the array are alive.
+        MemoryError
+            When ``nbases`` is above the largest number of bases (65535), as the creators
+            (contracts 11.7).
+        """
+
+        cdef bases_t k = oarr_nact(&self.arr)
+        cdef ord_t trc = oarr_trc_order(&self.arr)
+
+        if nbases is not None:
+
+            if nbases < 0:
+
+                raise ValueError("nbases must be nonnegative")
+
+            # end if
+
+            # The creators' rule (and text): above 65535 bases is MemoryError, before bases_t.
+            k = max(k, _reserved_nact(nbases, ()))
+
+        # end if
+
+        if order is not None:
+
+            _check_order(order)
+            trc = max(trc, order)
+
+        # end if
+
+        cdef int status
+
+        with nogil:
+
+            status = oarr_grow_layout(&self.arr, k, trc)
+
+        # end with
+
+        _status("reserve", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -224,7 +388,7 @@ cdef class omat:
             Highest allocated order.
         """
 
-        return self.arr.trc_order
+        return oarr_trc_order(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -241,7 +405,7 @@ cdef class omat:
             Basis labels.
         """
 
-        return tuple(range(1, self.arr.nact + 1))
+        return tuple(range(1, oarr_nact(&self.arr) + 1))
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -258,7 +422,7 @@ cdef class omat:
             Number of active bases.
         """
 
-        return self.arr.nact
+        return oarr_nact(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -275,7 +439,15 @@ cdef class omat:
             Matrix density.
         """
 
-        return oarr_density(&self.arr)
+        cdef double val
+
+        with nogil:
+
+            val = oarr_density(&self.arr)
+
+        # end with
+
+        return val
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -301,42 +473,43 @@ cdef class omat:
     @property
     def T(self):
         """
-        Return a transposed copy of every coefficient block.
+        Return the transpose as a view (the axes reversed; a 1-D array is unchanged), as NumPy does.
 
         Returns
         -------
         omat
-            Transposed matrix.
+            View sharing this array's memory.
         """
 
-        cdef oarr_t result = oarr_init()
+        cdef omat result = omat.__new__(omat)
 
-        _soa_ok("transpose", oarr_transpose_to(&self.arr, &result, _dhl), &result)
-        return omat.wrap(result)
+        _soa_ok("transpose", oarr_view_transpose(&self.arr, 0, NULL, &result.arr), &result.arr)
+        return result
 
     # end function
     # ----------------------------------------------------------------------------------------------------
 
     # ****************************************************************************************************
-    def get_block(self, humdir):
+    def get_block(self, humdir, writeable=False):
         """
-        Return a writable Fortran-ordered NumPy view of one direction block.
+        Return one direction block as a NumPy view of the array's memory (contracts 11.11).
 
-        The view keeps the array alive and is tracked: while it exists, an operation that would
-        replace the native buffer (growing nact or the truncation order by assignment or ``set_im``,
-        or ``out=`` into this array) raises BufferError instead of leaving the view dangling. Writes
-        through the view and same-layout assignments are allowed.
+        The view is read-only by default. It pins the array's layout while it lives: an operation that
+        would grow the array (truncation order, active bases) raises BufferError. With
+        ``writeable=True`` the view is writable and its writes reach the array; for an imaginary
+        direction the array's active order first rises to its truncation order (contracts 7.4).
 
         Parameters
         ----------
         humdir : int or list or tuple
             Direction in any pyoti.sparse format, or a rawdir; 0 or [] selects the real block.
+        writeable : bool
+            Return a writable view.
 
         Returns
         -------
         numpy.ndarray
-            Shape (nrows, ncols), sharing native memory; an empty array (not shared) for a zero-size
-            matrix.
+            The block, of the array's shape and strides.
 
         Raises
         ------
@@ -346,30 +519,24 @@ cdef class omat:
         """
 
         cdef tuple pair = _direction(humdir)
-        cdef _BlockExport export = _BlockExport(self)
-        cdef object view = _soa_block_view(self, pair[0], pair[1], export)
+        cdef uint64_t index = pair[0]
+        cdef ord_t order = pair[1]
 
-        if view is None and self.arr.size == 0:
-
-            # A zero-size array has no native buffer: the block of a direction inside the layout
-            # (order 0, or an index below N_order(nact) at an order up to the truncation order) is empty.
-            if pair[1] == 0 or (pair[1] <= self.arr.trc_order and
-                                pair[0] < comb(self.arr.nact + pair[1] - 1, pair[1])):
-
-                return np.empty(self.shape, dtype=np.float64)
-
-            # end if
-
-        # end if
-
-        if view is None:
+        if order > oarr_trc_order(&self.arr) or (
+            order > 0 and index >= <uint64_t>comb(oarr_nact(&self.arr) + order - 1, order)
+        ):
 
             raise KeyError("direction is not in the array's active set")
 
         # end if
 
-        _register_block_export(self, export)
-        return view
+        if writeable and order > 0:
+
+            oarr_raise_act(&self.arr, oarr_trc_order(&self.arr))
+
+        # end if
+
+        return _soa_export(self, oarr_block_index(oarr_nact(&self.arr), order, index), writeable)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -381,15 +548,20 @@ cdef class omat:
     @property
     def nrows(self):
         """
-        Return the number of rows.
+        Return the number of rows (deprecated in 2.0.0: use ``shape``).
 
         Returns
         -------
         int
-            Row count.
+            ``shape[0]`` for a 2-D array, ``n`` for a 1-D array, 1 for a 0-D array.
+
+        Raises
+        ------
+        AttributeError
+            For an array of more than two dimensions.
         """
 
-        return self.arr.nrows
+        return _deprecated_dim(self.shape, 0)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -398,15 +570,20 @@ cdef class omat:
     @property
     def ncols(self):
         """
-        Return the number of columns.
+        Return the number of columns (deprecated in 2.0.0: use ``shape``).
 
         Returns
         -------
         int
-            Column count.
+            ``shape[1]`` for a 2-D array, 1 for a 1-D or 0-D array.
+
+        Raises
+        ------
+        AttributeError
+            For an array of more than two dimensions.
         """
 
-        return self.arr.ncols
+        return _deprecated_dim(self.shape, 1)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -420,10 +597,10 @@ cdef class omat:
         Returns
         -------
         int
-            Rows times columns.
+            Product of the extents.
         """
 
-        return self.arr.size
+        return oarr_size(&self.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -432,12 +609,12 @@ cdef class omat:
     @property
     def real(self):
         """
-        Copy the real parts into a NumPy matrix.
+        Return the real parts as a read-only NumPy view of the array's memory (contracts 11.11).
 
         Returns
         -------
         numpy.ndarray
-            Real coefficients, shape (nrows, ncols).
+            Real coefficients, of the array's shape; ``.copy()`` gives a writable copy.
         """
 
         return _array_real(self)
@@ -456,10 +633,17 @@ cdef class omat:
             Independent copy.
         """
 
-        cdef oarr_t result = oarr_init()
+        cdef omat result = omat.__new__(omat)
+        cdef int status
 
-        _soa_ok("copy", oarr_copy_to(&self.arr, &result), &result)
-        return omat.wrap(result)
+        with nogil:
+
+            status = oarr_copy_to(&self.arr, &result.arr)
+
+        # end with
+
+        _soa_ok("copy", status, &result.arr)
+        return result
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -550,10 +734,11 @@ cdef class omat:
         Parameters
         ----------
         rhs : float or otinum or sotinum or array
-            New value; the truncation order rises to the value's when it is larger.
+            New value; the truncation order rises to the value's when it is larger (contracts 11.6 G1:
+            BufferError while views or exports of the array are alive).
         """
 
-        self[:, :] = rhs
+        self[...] = rhs
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -589,7 +774,7 @@ cdef class omat:
         Returns
         -------
         omat
-            Product, or None when ``out`` is given.
+            Product (``out`` itself when it is given).
         """
 
         return dot(lhs, rhs, out)
@@ -610,7 +795,7 @@ cdef class omat:
         Returns
         -------
         omat
-            Inverse, or None when ``out`` is given.
+            Inverse (``out`` itself when it is given).
         """
 
         return inv(arr, out)
@@ -631,7 +816,7 @@ cdef class omat:
         Returns
         -------
         omat
-            Transposed copy, or None when ``out`` is given.
+            Transposed copy (``out`` itself when it is given).
         """
 
         return transpose(arr, out)
@@ -662,6 +847,10 @@ cdef class omat:
         elif isinstance(other, (omat, arro)) and not isinstance(other, omat):
 
             other = other.to_soa()
+
+        elif _is_real_ndarray(other):
+
+            other = _soa_from_numpy(other, 0)
 
         else:
 
@@ -782,7 +971,7 @@ cdef class omat:
         cdef omat result = self.copy()
         cdef np.ndarray blocks
 
-        if self.arr.size > 0:
+        if oarr_size(&self.arr) > 0:
 
             blocks = _soa_blocks(result)
             blocks *= np.where(blocks[0] < 0, -1.0, 1.0)
@@ -912,9 +1101,19 @@ cdef class omat:
         """
 
         cdef tuple pair = _direction(humdir)
-        cdef oarr_t result = oarr_init()
-        _soa_ok("truncate", oarr_truncate_im_to(pair[0], pair[1], &self.arr, &result), &result)
-        return omat.wrap(result)
+        cdef imdir_t idx = pair[0]
+        cdef ord_t d_ord = pair[1]
+        cdef omat result = omat.__new__(omat)
+        cdef int status
+
+        with nogil:
+
+            status = oarr_truncate_im_to(idx, d_ord, &self.arr, &result.arr)
+
+        # end with
+
+        _soa_ok("truncate", status, &result.arr)
+        return result
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -935,9 +1134,18 @@ cdef class omat:
             Truncated copy.
         """
 
-        cdef oarr_t result = oarr_init()
-        _soa_ok("truncate_order", oarr_truncate_order_to(order, &self.arr, &result), &result)
-        return omat.wrap(result)
+        cdef omat result = omat.__new__(omat)
+        cdef ord_t p = order
+        cdef int status
+
+        with nogil:
+
+            status = oarr_truncate_order_to(p, &self.arr, &result.arr)
+
+        # end with
+
+        _soa_ok("truncate_order", status, &result.arr)
+        return result
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -958,9 +1166,18 @@ cdef class omat:
             Extracted copy.
         """
 
-        cdef oarr_t result = oarr_init()
-        _soa_ok("get_order_im", oarr_get_order_im_to(order, &self.arr, &result), &result)
-        return omat.wrap(result)
+        cdef omat result = omat.__new__(omat)
+        cdef ord_t p = order
+        cdef int status
+
+        with nogil:
+
+            status = oarr_get_order_im_to(p, &self.arr, &result.arr)
+
+        # end with
+
+        _soa_ok("get_order_im", status, &result.arr)
+        return result
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -976,9 +1193,17 @@ cdef class omat:
             Compact copy.
         """
 
-        cdef oarr_t result = oarr_init()
-        _soa_ok("compact", oarr_compact_to(&self.arr, &result), &result)
-        return omat.wrap(result)
+        cdef omat result = omat.__new__(omat)
+        cdef int status
+
+        with nogil:
+
+            status = oarr_compact_to(&self.arr, &result.arr)
+
+        # end with
+
+        _soa_ok("compact", status, &result.arr)
+        return result
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1162,9 +1387,17 @@ cdef class omat:
             Negated array.
         """
 
-        cdef oarr_t result = oarr_init()
-        _soa_ok("neg", oarr_neg_to(&self.arr, &result, _dhl), &result)
-        return omat.wrap(result)
+        cdef omat result = omat.__new__(omat)
+        cdef int status
+
+        with nogil:
+
+            status = oarr_neg_to(&self.arr, &result.arr, _dhl)
+
+        # end with
+
+        _soa_ok("neg", status, &result.arr)
+        return result
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1187,7 +1420,9 @@ cdef class omat:
             Elementwise power.
         """
 
-        cdef oarr_t result = oarr_init()
+        cdef omat result
+        cdef coeff_t exp_val
+        cdef int status
 
         if modulus is not None or not isinstance(exponent, Real):
 
@@ -1195,8 +1430,17 @@ cdef class omat:
 
         # end if
 
-        _soa_ok("pow", oarr_pow_to(&(<omat>self).arr, exponent, &result, _dhl), &result)
-        return omat.wrap(result)
+        exp_val = exponent
+        result = omat.__new__(omat)
+
+        with nogil:
+
+            status = oarr_pow_to(&self.arr, exp_val, &result.arr, _dhl)
+
+        # end with
+
+        _soa_ok("pow", status, &result.arr)
+        return result
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1204,36 +1448,31 @@ cdef class omat:
     # ****************************************************************************************************
     def __matmul__(self, other):
         """
-        Perform coefficient-aware matrix multiplication.
+        Matrix product with numpy.matmul's rules (contracts 11.3 I3): 1-D operands are promoted and
+        the promoted axis is removed; batch axes broadcast.
 
         Parameters
         ----------
         other : omat
-            Right matrix.
+            Right operand.
 
         Returns
         -------
-        omat or NotImplemented
-            Matrix product.
+        omat or otinum or NotImplemented
+            The product (an OTI scalar for two 1-D operands).
         """
 
-        cdef oarr_t result = oarr_init()
+        if _is_real_ndarray(other):
 
-        if not isinstance(other, omat):
+            other = _soa_from_numpy(other, 0)
+
+        elif not isinstance(other, omat):
 
             return NotImplemented
 
         # end if
 
-        if self.arr.ncols != (<omat>other).arr.nrows:
-
-            raise ValueError("matmul: incompatible matrix dimensions")
-
-        # end if
-
-        _soa_ok("matmul", oarr_matmul_OO_to(&(<omat>self).arr, &(<omat>other).arr, &result, _dhl),
-                &result)
-        return omat.wrap(result)
+        return _soa_matmul(self, <omat>other, False)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1387,10 +1626,10 @@ cdef class omat:
         Returns
         -------
         omat
-            Sum, or None when ``out`` is given.
+            Sum (``out`` itself when it is given).
         """
 
-        return _finish(lhs + rhs, out)
+        return sum(lhs, rhs, out)
 
     # end function
     # ----------------------------------------------------------------------------------------------------

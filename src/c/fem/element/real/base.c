@@ -1,3 +1,5 @@
+// Statuses: OTI_OK / OTI_ERR_* (contracts 4.1); the legacy enum oti_errors is retired here (Phase 6a).
+#include "oti/core/status.h"
 
 // Memory management.
 // ****************************************************************************************************
@@ -32,7 +34,7 @@ int64_t elemd_free( elemd_t* elemd ) {
 
     }
     
-    return OTI_success;
+    return OTI_OK;
 
 } 
 // ----------------------------------------------------------------------------------------------------
@@ -95,8 +97,7 @@ int64_t elemd_start(elemd_t* elemd, uint64_t nbasis, int64_t geomBase,
         elemd->p_evalBasis = (fedarr_t* ) malloc( elemd->nder * sizeof(fedarr_t  ) ) ;
 
         if( elemd->p_evalBasis == NULL ){
-            printf("--- MemoryError ---\n");
-            exit(1);
+            return OTI_ERR_MEMORY;    // was printf + exit(1)
         }
 
         // Evaluate all basis functions at integration points.
@@ -112,7 +113,7 @@ int64_t elemd_start(elemd_t* elemd, uint64_t nbasis, int64_t geomBase,
 
     }
 
-    return OTI_success;
+    return OTI_OK;
 
 } 
 // ----------------------------------------------------------------------------------------------------
@@ -146,7 +147,7 @@ int64_t elemd_end(elemd_t* elemd) {
 
     }
 
-    return OTI_success;
+    return OTI_OK;
 
 } 
 // ----------------------------------------------------------------------------------------------------
@@ -163,7 +164,11 @@ int64_t elemd_allocate(elemd_t* elemd, uint64_t intorder){
 
     // Check first if the elemdent is already Initialized.
     if( elemd_is_started(elemd) ) {
-   
+
+        if ( elemd_is_allocated(elemd) ){
+            elemd_end(elemd);
+        }
+
         elemd->order    = intorder;
 
         // Define the Gaussian integration point coordinates and weights.
@@ -171,7 +176,7 @@ int64_t elemd_allocate(elemd_t* elemd, uint64_t intorder){
             &elemd->xi, &elemd->eta, &elemd->zeta, &elemd->w );
         
 
-        elemd->nip = elemd->xi.nip;
+        elemd->nip = fednum_nip(&elemd->xi);
 
         // Evaluate all basis functions at the integration points.
         // Loop through all derivatives
@@ -186,7 +191,7 @@ int64_t elemd_allocate(elemd_t* elemd, uint64_t intorder){
 
     }
 
-    return OTI_success;
+    return OTI_OK;
 
 } 
 // ----------------------------------------------------------------------------------------------------

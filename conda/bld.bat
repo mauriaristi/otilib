@@ -23,13 +23,15 @@ cmake -S . -B build -G "MinGW Makefiles" ^
   -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ ^
   -DOTI_BLA_VENDOR=Generic ^
   -DCMAKE_PREFIX_PATH="%LIBRARY_PREFIX%" ^
+  -DPython3_EXECUTABLE="%PYTHON%" ^
   -DPython_EXECUTABLE="%PYTHON%"
 if errorlevel 1 exit /b 1
 
 cmake --build build -j %CPU_COUNT%
 if errorlevel 1 exit /b 1
 
-:: Native (C / Fortran / C++) test suite.
+:: Native (C / Fortran / C++) test suite (prepend build\pyoti so tests find liboti.dll).
+set "PATH=%CD%\build\pyoti;%PATH%"
 ctest --test-dir build --output-on-failure
 if errorlevel 1 exit /b 1
 

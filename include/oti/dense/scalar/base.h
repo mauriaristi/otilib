@@ -26,8 +26,9 @@
 //     DN_ERR_* code (include/oti/dense/scalar/structures.h). After a failure the result is valid
 //     (safe to free) but its value is unspecified.
 //   - Byte budget: no single coefficient buffer (a number's imaginary part, an array's blocks) may
-//     exceed OTI_DENSE_MAX_MB megabytes (environment variable, read once per process; default the
-//     physical memory, or 64 GiB when it cannot be queried). A larger but representable request
+//     exceed the max_alloc_bytes of the default context (include/oti/core/exec.h): OTI_DENSE_MAX_MB
+//     megabytes (environment variable, read once per process; default the physical memory, or 64 GiB
+//     when it cannot be queried). A larger but representable request
 //     returns DN_ERR_MEMORY before allocating, instead of an overcommitted malloc that is killed
 //     while it is zero-filled.
 //   - `_to` variants write into an existing number @p res, grow its buffers as needed and replace
@@ -40,6 +41,9 @@
 //     scratch arrays or any other global temporary. Scalar operations may keep a bounded
 //     coefficient buffer there (at most 64 KiB per thread; larger needs are malloc'd and freed in
 //     the call); SoA operations keep only index buffers there (include/oti/dense/soa/base.h).
+//   - Pointer arguments must not be NULL unless a function's documentation explicitly states NULL is
+//     allowed; debug builds (`OTI_ND_DEBUG`) assert non-NULL at public entry points, while release
+//     builds do not test it per function.
 //   - Exceptions to "never exit()", all in shared code: conversions to the sparse types
 //     (oti_to_soti(), oarr_to_arrso(), arro_to_arrso()) and the shared product tables
 //     (sshelp_get_pair(), the dhelp multiplication tables) exit on an allocation failure.
@@ -52,8 +56,9 @@
 /**
  * @brief Byte budget of a single dense coefficient buffer (see "Byte budget" above).
  *
- * OTI_DENSE_MAX_MB megabytes when that environment variable holds a positive integer, else the
- * physical memory, else 64 GiB. Read once per process; thread-safe. Callers that allocate buffers
+ * The max_alloc_bytes of the default context (oti_ctx_default()): OTI_DENSE_MAX_MB megabytes when
+ * that environment variable holds a positive integer, else the physical memory, else 64 GiB. Read once
+ * per process; thread-safe. Callers that allocate buffers
  * derived from dense values (for example the Python get_all_ims output) use it to refuse oversized
  * requests before allocating.
  *
@@ -527,7 +532,9 @@ sshelp_ws_t* oti_ws(void);
 
 
 /**
- * @brief Releases the calling thread's scratch workspace.
+ * @brief Releases the calling thread's scratch workspace, and its ndarray scratch arena
+ *        (nd_scratch_release(): the call-local arrays of oarr_inv_to(), oarr_solve_to() and
+ *        oarr_det_to(); kept while one of its blocks is in use).
  */
 void oti_ws_release(void);
 // -------------------------------------------------------------------------------------------------------

@@ -10,6 +10,11 @@ include "c_otilib/version.pxi"
 
 include "c_otilib/core.pxi"
 include "c_otilib/real.pxi"
+# Real ndarray (PLAN-ndarray.md, Phase 4): generated from include/oti/real/ndarray/*.h and
+# include/oti/core/{status,exec}.h by tools/gen_dense_pxi.py.
+# Moved before real_gauss.pxi and sparse.pxi in Phase 9 so both can use ndarr_t.
+include "c_otilib/real_ndarray.pxi"
+include "c_otilib/real_gauss.pxi"
 include "c_otilib/sparse.pxi"
 include "c_otilib/semisparse.pxi"
 include "c_otilib/semisparse_utils.pxi"

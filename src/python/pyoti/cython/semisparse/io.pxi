@@ -129,19 +129,56 @@ def save(arr, filename):
     """
 
     cdef bytes path = _io_path(filename)
+    cdef const char *c_path = path
     cdef int status
+    cdef uint64_t shape_buf[31]
+    cdef uint64_t ndim_val
+    cdef int32_t d
+    cdef tuple logical
 
     if isinstance(arr, ssotinum):
 
-        status = ssoti_save(path, &(<ssotinum> arr).num)
+        with nogil:
 
-    elif isinstance(arr, oarrss):
+            status = ssoti_save(c_path, &(<ssotinum> arr).num)
 
-        status = oarrss_save(path, &(<oarrss> arr).arr)
+        # end with
 
-    elif isinstance(arr, arrss):
+    elif isinstance(arr, (oarrss, arrss)):
 
-        status = arrss_save(path, &(<arrss> arr).arr)
+        # Version 2 records the logical shape (0 to 31 dimensions) and layout.
+        logical = arr.shape
+        ndim_val = <uint64_t>len(logical)
+
+        if ndim_val > SSIO_MAX_NDIM:
+
+            raise ValueError(_ndmsg("rank_limit", "pyoti.semisparse", SSIO_MAX_NDIM))
+
+        # end if
+
+        for d in range(ndim_val):
+
+            shape_buf[d] = logical[d]
+
+        # end for
+
+        if isinstance(arr, oarrss):
+
+            with nogil:
+
+                status = oarrss_save_shape(c_path, &(<oarrss> arr).arr, ndim_val, shape_buf)
+
+            # end with
+
+        else:
+
+            with nogil:
+
+                status = arrss_save_shape(c_path, &(<arrss> arr).arr, ndim_val, shape_buf)
+
+            # end with
+
+        # end if
 
     else:
 
@@ -194,6 +231,7 @@ def read(filename):
     """
 
     cdef bytes path = _io_path(filename)
+    cdef const char *c_path = path
     cdef ssio_info_t info
     cdef ssotinum_t num
     cdef arrss_t aos
@@ -212,7 +250,11 @@ def read(filename):
 
     # end if
 
-    status = ssio_peek(path, &info)
+    with nogil:
+
+        status = ssio_peek(c_path, &info)
+
+    # end with
 
     if status != SSIO_OK:
 
@@ -222,7 +264,11 @@ def read(filename):
 
     if info.type == SSIO_TYPE_SCALAR:
 
-        status = ssoti_read(path, &num)
+        with nogil:
+
+            status = ssoti_read(c_path, &num)
+
+        # end with
 
         if status != SSIO_OK:
 
@@ -236,7 +282,11 @@ def read(filename):
 
     if info.type == SSIO_TYPE_AOS:
 
-        status = arrss_read(path, &aos)
+        with nogil:
+
+            status = arrss_read(c_path, &aos)
+
+        # end with
 
         if status != SSIO_OK:
 
@@ -248,7 +298,11 @@ def read(filename):
 
     # end if
 
-    status = oarrss_read(path, &soa)
+    with nogil:
+
+        status = oarrss_read(c_path, &soa)
+
+    # end with
 
     if status != SSIO_OK:
 

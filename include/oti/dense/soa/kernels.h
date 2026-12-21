@@ -1,0 +1,223 @@
+#ifndef OTI_DENSE_SOA_KERNELS_H
+#define OTI_DENSE_SOA_KERNELS_H
+
+// -------------------------------------------------------------------------------------------------------
+// Unified dense / semi-sparse SoA block kernels (PLAN-ndarray.md Phase U, Milestone 2).
+//
+// Shared across translation units (src/c/dense.c and src/c/semisparse.c). Deliberately kept outside
+// tools/gen_dense_pxi.py's header list so dense*.pxi stays unchanged.
+//
+// Runtime active-set policy: each operand carries an oti_basis_map_t describing its basis layout
+// relative to the union basis set U of size k:
+//   - kind == OTI_META_DENSE, or a leading prefix of U (sshelp_is_leading()): map == NULL, so local
+//     direction index i of order p equals union direction index i (zero indirection).
+//   - kind == OTI_META_BASES with a non-prefix subset of U: map holds packed local-to-union direction
+//     indices across orders 0..top (map[0] = 0; order p >= 1 starts at 1 + sshelp_order_offset(nbases,
+//     p)). Operand coefficient blocks are read in place at their local offsets and never expanded.
+// -------------------------------------------------------------------------------------------------------
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "oti/core/meta.h"
+#include "oti/core/semisparse.h"
+#include "oti/core/status.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// -------------------------------------------------------------------------------------------------------
+// --------------------------------------      STRUCTURES        -----------------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Runtime active-set map of one SoA operand relative to the union basis set U.
+ */
+typedef struct {
+    int32_t       kind; ///< OTI_META_DENSE (0) or OTI_META_BASES (1).
+    bases_t     nbases; ///< Operand's basis count (ka / kb), <= k.
+    ord_t          top; ///< Highest order covered by @p map (<= operand trc_order).
+    const ndir_t*  map; ///< Packed local-to-union direction indices, or NULL for identity prefix.
+} oti_basis_map_t;
+
+// -------------------------------------------------------------------------------------------------------
+// -------------------------------------    END STRUCTURES      ------------------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Computes the length (in ndir_t entries) of a packed basis map covering orders 0..top.
+ *
+ * @param[in]  k_src Source basis count.
+ * @param[in]  top   Highest order to map.
+ * @param[out] len   Number of ndir_t entries required (1 + sshelp_ndir_total(k_src, top)).
+ *
+ * @return OTI_OK, or OTI_ERR_MEMORY on count overflow.
+ */
+int oti_soa_basis_map_size(bases_t k_src, ord_t top, size_t* len);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Fills a packed local-to-union direction index map for orders 0..top.
+ *
+ * When k_src == 0, top == 0, or sshelp_is_leading(pos, k_src) is true, returns OTI_OK without writing
+ * @p dst (the caller passes map == NULL).
+ *
+ * @param[in]  pos     Position of each source base in the union (from sshelp_union_bases()), len k_src.
+ * @param[in]  k_src   Source basis count.
+ * @param[in]  k_union Union basis count.
+ * @param[in]  top     Highest order to map.
+ * @param[out] dst     Destination buffer of length from oti_soa_basis_map_size().
+ *
+ * @return OTI_OK, OTI_ERR_ARGUMENT (NULL when non-leading), or OTI_ERR_MEMORY (rank table alloc).
+ */
+int oti_soa_fill_basis_map(const bases_t* pos, bases_t k_src, bases_t k_union, ord_t top, ndir_t* dst);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Computes whole-block nonzero flags nz[b] = 1 if block b of X holds any nonzero in n elements.
+ *
+ * Entries below b0 are cleared to 0.
+ *
+ * @param[in]  X  Block 0 pointer.
+ * @param[in]  sx Block stride in reals.
+ * @param[in]  n  Elements per block.
+ * @param[in]  b0 First block index to scan.
+ * @param[in]  b1 One past the last block index to scan.
+ * @param[out] nz Output flag array, length at least b1.
+ */
+void oti_soa_block_nz(const coeff_t* X, int64_t sx, uint64_t n, uint64_t b0, uint64_t b1, uint8_t* nz);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Unified elementwise SoA block product, accumulated into R over (k, trc), for a run of n elems.
+ *
+ * Reads A and B in place at their own local block offsets (mapping local directions through ma->map
+ * and mb->map when non-NULL). Whole-block zero-skip is preserved (0 * inf in a skipped block gives 0).
+ *
+ * @param[in]     A       Operand A block 0 pointer (or broadcast scalar coeffs when a_bcast != 0).
+ * @param[in]     sa      Block stride of A in reals (1 when a_bcast != 0).
+ * @param[in]     ma      Active-set map of A relative to U (not NULL).
+ * @param[in]     a_bcast Nonzero when A is a single scalar broadcast over the n elements.
+ * @param[in]     alo     First order of A.
+ * @param[in]     ahi     Last order of A.
+ * @param[in]     B       Operand B block 0 pointer.
+ * @param[in]     sb      Block stride of B in reals.
+ * @param[in]     mb      Active-set map of B relative to U (not NULL).
+ * @param[in]     blo     First order of B.
+ * @param[in]     bhi     Last order of B.
+ * @param[in,out] R       Result block 0 pointer over (k, trc).
+ * @param[in]     sr      Block stride of R in reals.
+ * @param[in]     k       Union basis count.
+ * @param[in]     trc     Result truncation order.
+ * @param[in]     n       Number of contiguous elements in this run.
+ * @param[in]     anz     Optional whole-array nonzero flags of A (local block indices), or NULL.
+ * @param[in]     dhl     Direction helper list.
+ */
+void oti_soa_mul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, int a_bcast,
+                     ord_t alo, ord_t ahi, const coeff_t* B, int64_t sb, const oti_basis_map_t* mb,
+                     ord_t blo, ord_t bhi, coeff_t* R, int64_t sr, bases_t k, ord_t trc, int64_t n,
+                     const uint8_t* anz, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Checks whether matrix block-product dimensions fit LAPACK int arguments.
+ *
+ * @param[in] kb     Basis count of operand B.
+ * @param[in] blo    First order of B.
+ * @param[in] bhi    Last order of B.
+ * @param[in] nrows  Rows of A and R.
+ * @param[in] ninner Columns of A / rows of B.
+ * @param[in] ncols  Columns of B and R.
+ *
+ * @return OTI_OK or OTI_ERR_SIZE.
+ */
+int oti_soa_matmul_fits(bases_t kb, ord_t blo, ord_t bhi, uint64_t nrows, uint64_t ninner,
+                        uint64_t ncols);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Unified matrix SoA block product, accumulated into R over (k, trc) via BLAS dgemm.
+ *
+ * Reads A and B in place at their own local block offsets (mapping local directions through ma->map
+ * and mb->map when non-NULL). When p == 0 and mb->map != NULL, multiplies into @p work and scatters
+ * into R at union indices; when mb->map == NULL, multiplies straight into R. Zero-blocks of A are
+ * skipped.
+ *
+ * @param[in]     A      Operand A block 0 pointer (column-major nrows x ninner matrices).
+ * @param[in]     sa     Block stride of A in reals (>= nrows * ninner).
+ * @param[in]     ma     Active-set map of A relative to U (not NULL).
+ * @param[in]     alo    First order of A.
+ * @param[in]     ahi    Last order of A.
+ * @param[in]     B      Operand B block 0 pointer (column-major ninner x ncols matrices).
+ * @param[in]     sb     Block stride of B in reals (== ninner * ncols).
+ * @param[in]     mb     Active-set map of B relative to U (not NULL).
+ * @param[in]     blo    First order of B.
+ * @param[in]     bhi    Last order of B.
+ * @param[in]     k      Union basis count.
+ * @param[in]     trc    Result truncation order.
+ * @param[in]     nrows  Rows of A and R.
+ * @param[in]     ninner Columns of A / rows of B.
+ * @param[in]     ncols  Columns of B and R.
+ * @param[in]     alpha  Scalar multiplier.
+ * @param[in,out] R      Result block 0 pointer over (k, trc) (column-major nrows x ncols matrices).
+ * @param[in]     sr     Block stride of R in reals (== nrows * ncols).
+ * @param[in,out] work   Scratch of nrows * ncols * max_{q in [blo, bhi]} N_q(mb->nbases) reals
+ *                       (may be NULL when ahi == 0 and mb->map == NULL, or when empty).
+ * @param[in]     dhl    Direction helper list.
+ *
+ * @return OTI_OK, OTI_ERR_SIZE (LAPACK int bounds), or OTI_ERR_ARGUMENT (strides).
+ */
+int oti_soa_matmul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, ord_t alo, ord_t ahi,
+                       const coeff_t* B, int64_t sb, const oti_basis_map_t* mb, ord_t blo, ord_t bhi,
+                       bases_t k, ord_t trc, uint64_t nrows, uint64_t ninner, uint64_t ncols,
+                       coeff_t alpha, coeff_t* R, int64_t sr, coeff_t* work, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+// -------------------------------------------------------------------------------------------------------
+// ------------------   SHARED RESIDUAL-BASED TIER-2 SOLVERS & KRONECKER   -------------------------------
+// -------------------------------------------------------------------------------------------------------
+// Raw canonical column-major SoA engines shared by dense (oarr_*_to) and semi-sparse (oarrss_*_to).
+// All inputs are compact F-order blocks over (k, trc) (block stride = matrix element count).
+// Residual-based lifting follows 2025_IJNME.pdf (Steps I-IV): order-0 real solve, once-factored
+// real tangent, and order-by-order real multi-RHS solves for p = 1..trc.
+
+int oti_soa_eigh_core(const coeff_t* A, uint64_t n, bases_t k, ord_t trc, ord_t act_A,
+                      int32_t lower, int32_t eigvals_only, double tol,
+                      coeff_t* W, coeff_t* V, dhelpl_t dhl);
+
+int oti_soa_geigh_core(const coeff_t* K, const coeff_t* M, uint64_t n, bases_t k, ord_t trc,
+                       ord_t act_K, ord_t act_M, int32_t lower,
+                       const int64_t* subset_idx, int64_t n_subset, int32_t eigvals_only,
+                       double tol, coeff_t* W, coeff_t* V, dhelpl_t dhl);
+
+int oti_soa_qr_core(const coeff_t* A, uint64_t m, uint64_t n, bases_t k, ord_t trc, ord_t act_A,
+                    double tol, coeff_t* Q, coeff_t* R, dhelpl_t dhl);
+
+int oti_soa_lstsq_core(const coeff_t* A, const coeff_t* b, uint64_t m, uint64_t n, uint64_t nrhs,
+                       bases_t k, ord_t trc, ord_t act_A, ord_t act_b, double tol,
+                       coeff_t* X, dhelpl_t dhl);
+
+int oti_soa_svd_core(const coeff_t* A, uint64_t m, uint64_t n, bases_t k, ord_t trc, ord_t act_A,
+                     int32_t compute_uv, double tol,
+                     coeff_t* U, coeff_t* S, coeff_t* Vt, dhelpl_t dhl);
+
+int oti_soa_kron_core(const coeff_t* A, int32_t ndim_a, const int64_t* sh_a, const int64_t* st_a,
+                      int64_t blk_a, const oti_basis_map_t* ma, ord_t act_a,
+                      const coeff_t* B, int32_t ndim_b, const int64_t* sh_b, const int64_t* st_b,
+                      int64_t blk_b, const oti_basis_map_t* mb, ord_t act_b,
+                      coeff_t* R, int64_t blk_r, bases_t k, ord_t trc, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

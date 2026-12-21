@@ -57,11 +57,11 @@ cdef __dot_product_FX(matsofe Flhs, object rhs, object out = None):
     if res_flag:
 
       fres = out
-      fearrso_dotproduct_RF_to( &Rrhs.arr, &Flhs.arr, &fres.num, dhl)
+      fearrso_dotproduct_RF_to( &Rrhs.nd, &Flhs.arr, &fres.num, dhl)
 
     else:
 
-      cfres = fearrso_dotproduct_RF( &Rrhs.arr, &Flhs.arr,  dhl)
+      cfres = fearrso_dotproduct_RF( &Rrhs.nd, &Flhs.arr,  dhl)
       res = sotife.create(&cfres)
 
     # end if
@@ -72,6 +72,8 @@ cdef __dot_product_FX(matsofe Flhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -132,11 +134,11 @@ cdef __dot_product_OX( matso Olhs, object rhs, object out = None):
     if res_flag:
 
       ores = out
-      arrso_dotproduct_RO_to( &Rrhs.arr, &Olhs.arr, &ores.num, dhl)
+      arrso_dotproduct_RO_to( &Rrhs.nd, &Olhs.arr, &ores.num, dhl)
 
     else:
 
-      cores = arrso_dotproduct_RO( &Rrhs.arr, &Olhs.arr, dhl)
+      cores = arrso_dotproduct_RO( &Rrhs.nd, &Olhs.arr, dhl)
       res = sotinum.create(&cores)
 
     # end if 
@@ -148,6 +150,8 @@ cdef __dot_product_OX( matso Olhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -182,11 +186,11 @@ cdef __dot_product_RX( dmat Rlhs, object rhs, object out = None):
     if res_flag:
 
       fres = out
-      fearrso_dotproduct_RF_to( &Rlhs.arr, &Frhs.arr ,&fres.num, dhl)
+      fearrso_dotproduct_RF_to( &Rlhs.nd, &Frhs.arr ,&fres.num, dhl)
 
     else:
 
-      cfres = fearrso_dotproduct_RF( &Rlhs.arr, &Frhs.arr , dhl)
+      cfres = fearrso_dotproduct_RF( &Rlhs.nd, &Frhs.arr , dhl)
       res = sotife.create(&cfres)
     # end if 
 
@@ -195,11 +199,11 @@ cdef __dot_product_RX( dmat Rlhs, object rhs, object out = None):
     if res_flag:
 
       ores = out
-      arrso_dotproduct_RO_to( &Rlhs.arr, &Orhs.arr, &ores.num, dhl)
+      arrso_dotproduct_RO_to( &Rlhs.nd, &Orhs.arr, &ores.num, dhl)
 
     else:
 
-      cores = arrso_dotproduct_RO( &Rlhs.arr, &Orhs.arr, dhl)
+      cores = arrso_dotproduct_RO( &Rlhs.nd, &Orhs.arr, dhl)
       res = sotinum.create(&cores)
 
     # end if 
@@ -223,6 +227,8 @@ cdef __dot_product_RX( dmat Rlhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 

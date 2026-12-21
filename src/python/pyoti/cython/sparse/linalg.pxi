@@ -61,6 +61,8 @@ cpdef interp1d(object x, matso xvals, matso yvals, object out = None):
     return res
   # end if 
 
+  return out
+
 #-----------------------------------------------------------------------------------------------------
 
 
@@ -84,8 +86,8 @@ cpdef moving_average(matso data, int size):
   cdef int miss_strtj, miss_endj
   
   factor = 1.0/float(size)
-  npts = data.size
-  new_data = zeros(npts)
+  npts = data.arr.size
+  new_data = zeros(npts) if data._lk == 1 else zeros((npts, 1))
 
   starti = size//2 # mid point
   lefti = size - starti - 1
@@ -103,22 +105,22 @@ cpdef moving_average(matso data, int size):
 
     if (nmisstrtj>0):
 
-      value  = factor * ( data[ startj, 0 ] * nmisstrtj )
+      value  = factor * ( _vec_item(data, startj) * nmisstrtj )
 
     # end if 
 
     if (nmisendj>0):
 
       j = endj-1
-      value  = value + factor * ( data[      j, 0 ] * nmisendj )
+      value  = value + factor * ( _vec_item(data, j) * nmisendj )
 
     # end if 
 
     for j in range(startj,endj):
-      value += data[j,0]*factor
+      value += _vec_item(data, j)*factor
     # end for 
 
-    new_data[k,0] = value
+    arrso_set_item_i_o( &value.num, k, &new_data.arr, dhl)
 
   # end for
   return new_data
@@ -174,6 +176,8 @@ cpdef dot_product(object lhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -240,9 +244,288 @@ cpdef dot_product(object lhs, object rhs, object out = None):
 
 
 #*****************************************************************************************************
+cdef uint8_t _lkind(object obj):
+  """
+  PURPOSE:  Logical shape kind of a matso or dmat (0: 2-D, 1: 1-D, 2: 0-D); 0 for any other object.
+  """
+  #***************************************************************************************************
+
+  cdef matso O
+  cdef dmat  R
+
+  if type(obj) is matso:
+
+    O = obj
+
+    return O._lk
+
+  elif type(obj) is dmat:
+
+    R = obj
+
+    return R._lk
+
+  # end if
+
+  return 0
+
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cdef object _row_view(object obj):
+  """
+  PURPOSE:  A 1-D matso or dmat of n elements (stored n x 1) as the 1 x n row over the same memory: a
+            non-owning view, valid while obj is alive.
+  """
+  #***************************************************************************************************
+
+  cdef matso O
+  cdef dmat  R
+  cdef arrso_t hdr
+  cdef ndarr_t tmp, kept
+  cdef uint64_t t
+
+  if type(obj) is matso:
+
+    O = obj
+    hdr = O.arr
+    t = hdr.nrows
+    hdr.nrows = 1
+    hdr.ncols = t
+
+    return matso.create(&hdr, 0)
+
+  # end if
+
+  R = obj
+  nd_init_empty(&tmp)
+  nd_init_empty(&kept)
+  _nd_status("dot", nd_view_transpose(&R.nd, 0, NULL, &tmp), &R.nd)
+  _nd_status("dot", nd_view_retain(&tmp, &kept), &R.nd)
+
+  try:
+
+    return dmat.create_view(&kept, 0)
+
+  finally:
+
+    nd_release(&kept)
+
+  # end try
+
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cdef object _out_phys(object out, tuple shape, uint64_t nrows, uint64_t ncols):
+  """
+  PURPOSE:  The holder of an out= argument for a product whose result of logical shape `shape` is
+            stored as nrows x ncols: a non-owning 2-D view over out's elements (rule S1b: out's shape is
+            the result shape, or has extra leading axes of extent 1). None if out is None.
+  """
+  #***************************************************************************************************
+
+  cdef matso O
+  cdef arrso_t hdr
+
+  if out is None:
+
+    return None
+
+  # end if
+
+  if type(out) is not matso:
+
+    raise TypeError("out must be a matso, got {}".format(type(out).__name__))
+
+  # end if
+
+  _check_out_shape("dot", out, shape)
+
+  O = out
+  hdr = O.arr
+  hdr.nrows = nrows
+  hdr.ncols = ncols
+
+  return matso.create(&hdr, 0)
+
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cdef object _dot_nd(object lhs, object rhs, object out):
+  """
+  PURPOSE:  dot with NumPy's shape rules for 1-D and 0-D operands (11.3, rule I3):
+              - 1-D . 1-D: the inner product, an OTI scalar;
+              - 2-D . 1-D: (m,); 1-D . 2-D: (n,); csr . 1-D: (m,);
+              - a 0-D operand multiplies.
+            The 2-D C struct stores a 1-D (n,) as n x 1: a 1-D left operand is read as the 1 x n row over
+            the same memory and a (n,) result of a row product is stored n x 1.
+  """
+  #***************************************************************************************************
+
+  cdef uint8_t lk = _lkind(lhs)
+  cdef uint8_t rk = _lkind(rhs)
+  cdef matso   Ores
+  cdef object  res, row, o
+  cdef uint64_t t, m, n
+
+  tl = type(lhs)
+  tr = type(rhs)
+
+  if tl is dmat and tr is dmat:
+
+    return r.dot(lhs, rhs, out)
+
+  # end if
+
+  if tl is matsofe or tr is matsofe:
+
+    # Gauss arrays keep the matrix rule: the operand is its 2-D struct, the result is 2-D.
+    return _dot2d(lhs, rhs, out)
+
+  # end if
+
+  if lk == 2 or rk == 2:
+
+    if out is not None:
+
+      raise ValueError("out= is not supported for the product with a 0-d array")
+
+    # end if
+
+    return mul(_single(lhs), rhs) if lk == 2 else mul(lhs, _single(rhs))
+
+  # end if
+
+  if lk == 1 and rk == 1:
+
+    if out is not None:
+
+      raise ValueError("out= is not supported for the inner product of two 1-d arrays")
+
+    # end if
+
+    row = _row_view(lhs)
+    _check_matmul("dot", row, rhs, None, lhs)
+    res = _dot2d(row, rhs, None)
+
+    return _single(res)
+
+  # end if
+
+  if lk == 1:
+
+    # (n,) . (n, k) -> (k,)
+    row = _row_view(lhs)
+    n = _array_phys(rhs)[1]
+    _check_matmul("dot", row, rhs, None, lhs)
+    o = _out_phys(out, (n,), 1, n)
+    res = _dot2d(row, rhs, o)
+
+    if out is not None:
+
+      return out
+
+    # end if
+
+    Ores = res
+    t = Ores.arr.nrows
+    Ores.arr.nrows = Ores.arr.ncols
+    Ores.arr.ncols = t
+    Ores._lk = 1
+
+    return Ores
+
+  # end if
+
+  # (m, n) . (n,) -> (m,)
+  m = _array_phys(lhs)[0]
+  _check_matmul("dot", lhs, rhs, None)
+  o = _out_phys(out, (m,), m, 1)
+  res = _dot2d(lhs, rhs, o)
+
+  if out is not None:
+
+    return out
+
+  # end if
+
+  Ores = res
+  Ores._lk = 1
+
+  return Ores
+
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
 cpdef dot(object lhs, object rhs, object out = None):
   """
-  PURPOSE:  Matrix inner product (standard matrix multiplication).
+  PURPOSE:  Matrix inner product (standard matrix multiplication), with NumPy's shape rules for 1-D
+            operands: dot(x, y) of 1-D arrays is the inner product (an OTI scalar), dot(A, x) is (m,),
+            dot(x, A) is (n,).
+  """
+  #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, lhs, rhs, 0):
+    # The refusals of the disjoint path (a 0-d operand, the inner product of two 1-d operands), with
+    # the same text: two dmat go to real.dot ("matrix" / "matrices"), the rest to _dot_nd ("array").
+    if type(lhs) is dmat and type(rhs) is dmat:
+      if _lkind(lhs) == 2 or _lkind(rhs) == 2:
+        raise ValueError("out= is not supported for the product with a 0-d matrix")
+      # end if
+      if _lkind(lhs) == 1 and _lkind(rhs) == 1:
+        raise ValueError("out= is not supported for the inner product of two 1-d matrices")
+      # end if
+    elif type(lhs) is not matsofe and type(rhs) is not matsofe:
+      if _lkind(lhs) == 2 or _lkind(rhs) == 2:
+        raise ValueError("out= is not supported for the product with a 0-d array")
+      # end if
+      if _lkind(lhs) == 1 and _lkind(rhs) == 1:
+        raise ValueError("out= is not supported for the inner product of two 1-d arrays")
+      # end if
+    # end if
+    return _sp_store("dot", out, dot(lhs, rhs))
+  # end if
+
+  if _lkind(lhs) == 0 and _lkind(rhs) == 0:
+
+    return _dot2d(lhs, rhs, out)
+
+  # end if
+
+  return _dot_nd(lhs, rhs, out)
+
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cpdef matmul(object lhs, object rhs, object out = None):
+  """
+  PURPOSE:  Matrix product with the rules of numpy.matmul (the operator @): the shape rules of dot for 1-D
+            and 2-D operands; an operand of 0 dimensions (or a scalar) is an error, as in NumPy.
+  """
+  #***************************************************************************************************
+
+  if _lkind(lhs) == 2 or _lkind(rhs) == 2 or type(lhs) in number_types or type(rhs) in number_types:
+
+    raise ValueError(_ndmsg("matmul_zero_d",
+                           0 if (_lkind(lhs) == 2 or type(lhs) in number_types) else 1))
+
+  # end if
+
+  return dot(lhs, rhs, out)
+
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cdef object _dot2d(object lhs, object rhs, object out):
+  """
+  PURPOSE:  Matrix inner product (standard matrix multiplication) of operands stored as 2-D structs.
   """
   #***************************************************************************************************
 
@@ -301,9 +584,9 @@ cpdef dot(object lhs, object rhs, object out = None):
       Rrhs = rhs
       if res_flag:
         Fres = out
-        fearrso_matmul_FR_to( &Flhs.arr, &Rrhs.arr ,&Fres.arr, dhl)
+        fearrso_matmul_FR_to( &Flhs.arr, &Rrhs.nd, &Fres.arr, dhl)
       else:
-        cFres = fearrso_matmul_FR( &Flhs.arr, &Rrhs.arr , dhl)
+        cFres = fearrso_matmul_FR( &Flhs.arr, &Rrhs.nd, dhl)
         res = matsofe.create(&cFres)
       # end if 
 
@@ -340,9 +623,9 @@ cpdef dot(object lhs, object rhs, object out = None):
       Rrhs = rhs
       if res_flag:
         Ores = out
-        arrso_matmul_OR_to( &Olhs.arr, &Rrhs.arr ,&Ores.arr, dhl)
+        arrso_matmul_OR_to( &Olhs.arr, &Rrhs.nd, &Ores.arr, dhl)
       else:
-        cOres = arrso_matmul_OR( &Olhs.arr, &Rrhs.arr , dhl)
+        cOres = arrso_matmul_OR( &Olhs.arr, &Rrhs.nd, dhl)
         res = matso.create(&cOres)
       # end if 
 
@@ -373,9 +656,9 @@ cpdef dot(object lhs, object rhs, object out = None):
       Frhs = rhs
       if res_flag:
         Fres = out
-        fearrso_matmul_RF_to( &Rlhs.arr, &Frhs.arr ,&Fres.arr, dhl)
+        fearrso_matmul_RF_to( &Rlhs.nd, &Frhs.arr, &Fres.arr, dhl)
       else:
-        cFres = fearrso_matmul_RF( &Rlhs.arr, &Frhs.arr , dhl)
+        cFres = fearrso_matmul_RF( &Rlhs.nd, &Frhs.arr, dhl)
         res = matsofe.create(&cFres)
       # end if 
 
@@ -383,16 +666,19 @@ cpdef dot(object lhs, object rhs, object out = None):
       Orhs = rhs
       if res_flag:
         Ores = out
-        arrso_matmul_RO_to( &Rlhs.arr, &Orhs.arr ,&Ores.arr, dhl)
+        arrso_matmul_RO_to( &Rlhs.nd, &Orhs.arr, &Ores.arr, dhl)
       else:
-        cOres = arrso_matmul_RO( &Rlhs.arr, &Orhs.arr , dhl)
+        cOres = arrso_matmul_RO( &Rlhs.nd, &Orhs.arr, dhl)
         res = matso.create(&cOres)
       # end if 
 
     elif trhs is dmat:    # RR
+      Rlhs._sync()
       Rrhs = rhs
+      Rrhs._sync()
       if res_flag:
         Rres = out
+        Rres._check_out()
         darr_matmul_to( &Rlhs.arr, &Rrhs.arr , &Rres.arr)
       else:
         cRres = darr_matmul( &Rlhs.arr, &Rrhs.arr)
@@ -412,7 +698,37 @@ cpdef dot(object lhs, object rhs, object out = None):
     return res
   # end if 
 
+  return out
+
 #-----------------------------------------------------------------------------------------------------
+
+#*****************************************************************************************************
+cdef object _order_part(ord_t order, object obj):
+  """
+  PURPOSE:  The terms of one order of a matso (a matso, same shape); a dmat only has the order 0.
+  """
+  #***************************************************************************************************
+
+  cdef matso O
+
+  if type(obj) is matso:
+
+    O = obj
+
+    return O.get_order_im(order)
+
+  # end if
+
+  if order != 0:
+
+    raise ValueError("trunc_dot: a real array has terms of order 0 only")
+
+  # end if
+
+  return obj
+
+#-----------------------------------------------------------------------------------------------------
+
 
 #*****************************************************************************************************
 cpdef trunc_dot(ord_t ordlhs, object lhs, ord_t ordrhs, object rhs, object out = None):
@@ -436,8 +752,9 @@ cpdef trunc_dot(ord_t ordlhs, object lhs, ord_t ordrhs, object rhs, object out =
   tlhs = type(lhs)
   trhs = type(rhs)
 
-  _check_matmul("trunc_dot", lhs, rhs, out)
-
+  if tlhs is csr_matrix:
+    _check_matmul("trunc_dot", lhs, rhs, out)
+  # end if
   if out is None:
     res_flag = 0
   # end if 
@@ -447,8 +764,14 @@ cpdef trunc_dot(ord_t ordlhs, object lhs, ord_t ordrhs, object rhs, object out =
   #    -  matsofe
   #    -  darr
 
-  if tlhs is csr_matrix:
-
+  if tlhs is matso or tlhs is dmat:
+    # The product of the order-ordlhs terms of lhs with the order-ordrhs terms of rhs (numpy.dot shapes).
+    if trhs is matso or trhs is dmat:
+      res = dot(_order_part(ordlhs, lhs), _order_part(ordrhs, rhs), out)
+    else:
+      raise TypeError("Unsupported types at trunc_dot operation.")
+    # end if
+  elif tlhs is csr_matrix:
     # Slhs = lhs
     if   trhs is matso: # SO
       if res_flag:
@@ -470,6 +793,8 @@ cpdef trunc_dot(ord_t ordlhs, object lhs, ord_t ordrhs, object rhs, object out =
     return res
   # end if 
 
+  return out
+
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
@@ -478,6 +803,11 @@ cpdef transpose(object arr, object out = None):
   PURPOSE:  Matrix transpose
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, arr, None, 0):
+    return _sp_store("transpose", out, transpose(arr))
+  # end if
 
   cdef matso      O, Ores
   cdef arrso_t   cOres
@@ -494,10 +824,20 @@ cpdef transpose(object arr, object out = None):
 
   shape = _array_shape(arr)
 
+  if _lkind(arr) != 0:
+    # transpose of a 1-D or 0-D array is the array itself (as NumPy): a copy, or out.set(arr)
+    if out is None:
+      return arr.copy()
+    # end if
+    # The result has the shape of arr: another shape of out is an error, not a broadcast.
+    _check_out_shape("transpose", out, shape)
+    out.set(arr)
+    return out
+  # end if
+
   if shape is not None:
     _check_out_shape("transpose", out, (shape[1], shape[0]))
   # end if
-
   _check_nip("transpose", arr, out)
 
   if out is None:
@@ -536,8 +876,10 @@ cpdef transpose(object arr, object out = None):
   elif tarr is dmat:
     
     R = arr
+    R._sync()
     if res_flag:
       Rres = out
+      Rres._check_out()
       darr_transpose_to( &R.arr, &Rres.arr)
     else:
       cRres = darr_transpose( &R.arr)
@@ -551,6 +893,8 @@ cpdef transpose(object arr, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -566,13 +910,12 @@ cdef object _raise_linalg_status(str op, int status):
     return None
   elif status > 0:
     if op == "det":
-      raise np.linalg.LinAlgError(
-        "det: the real part of the matrix is singular. The determinant of an OTI matrix larger "
-        "than {0}x{0} with a singular real part is not supported yet (known limitation)."
-        .format(_OTI_LINALG_CLOSED_FORM_MAX))
+      # An OTI determinant larger than _OTI_LINALG_CLOSED_FORM_MAX with a singular real part is a known
+      # limitation of this module (PLAN-ndarray.md "det semantics").
+      raise np.linalg.LinAlgError(_ndmsg("linalg_singular"))
     # end if
     # The closed forms (n <= 3) report 1 without a pivot position, so the row is not reported.
-    raise np.linalg.LinAlgError("{0}: the real part of the matrix is singular.".format(op))
+    raise np.linalg.LinAlgError(_ndmsg("linalg_singular"))
   elif status == OTI_LINALG_ERR_SIZE:
     raise ValueError("{0}: the matrix is too large for the 32-bit LAPACK interface.".format(op))
   elif status == OTI_LINALG_ERR_MEMORY:
@@ -582,6 +925,30 @@ cdef object _raise_linalg_status(str op, int status):
   # end if
 
   raise RuntimeError("{0}: failed with status {1}.".format(op, status))
+
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cdef int _sp_real_singular(arrso_t* a) except -1:
+  """
+  PURPOSE:  True when the real part of the n x n array a has an exactly zero pivot in its partial
+            pivoting LU factorization (the test LAPACK's dgetrf makes). The closed forms of det (n <= 3)
+            call it only when their real determinant is exactly 0, so that "exactly singular" means
+            the same at every n (one rule, as in dense).
+  """
+  #***************************************************************************************************
+
+  cdef uint64_t n = a.ncols
+  cdef uint64_t i
+
+  cdef np.ndarray m = np.empty(n*n)
+
+  for i in range(n*n):
+    m[i] = a.p_data[i].re
+  # end for
+
+  return _dgetrf(m.reshape(n, n))[2] > 0
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -599,8 +966,9 @@ cpdef det(object arr, object out = None):
   :param arr: Square ``matso``, ``matsofe`` or ``dmat`` array.
   :param out: Optional result holder (``sotinum`` for ``matso``, ``sotife`` for ``matsofe``).
 
-  :raises numpy.linalg.LinAlgError: an OTI array larger than 3x3 whose real part is singular (known
-    limitation: the determinant exists but is not computed).
+  :raises numpy.linalg.LinAlgError: an OTI array whose real part is exactly singular (an exactly zero
+    pivot of the LU of the real part, at every n; for n <= 3 it is tested when the closed form's real
+    determinant is 0).
   """
   #***************************************************************************************************
 
@@ -612,6 +980,7 @@ cpdef det(object arr, object out = None):
   cdef sotife     fres
   cdef sotinum    ores
   cdef int       status
+  cdef uint64_t  i
 
   cdef object res
 
@@ -630,24 +999,31 @@ cpdef det(object arr, object out = None):
     
     F = arr
     if out is not None:
-      fres = out
-    else:
-      cfres = fesoti_createEmpty_bases( F.arr.nip, 0, 0, dhl)
-      fres = sotife.create(&cfres)
-    # end if 
+      fres = out   # the type check of out; the result is computed in a fresh holder (see below)
+    # end if
+    cfres = fesoti_createEmpty_bases( F.arr.nip, 0, 0, dhl)
+    fres = sotife.create(&cfres)
     status = fearrso_det_to( &F.arr, &fres.num, dhl)
+    if status == 0 and 1 <= F.arr.ncols <= 3:
+      # The closed forms: a real determinant of exactly 0 is singular only with an exactly zero pivot.
+      for i in range(F.arr.nip):
+        if fres.num.p_data[i].re == 0.0 and _sp_real_singular(&F.arr.p_data[i]):
+          status = 1
+          break
     res = fres
 
   elif tarr is matso:
     
     O = arr
     if out is not None:
-      ores = out
-    else:
-      cores = soti_init()
-      ores = sotinum.create(&cores)
-    # end if    
+      ores = out   # the type check of out; the result is computed in a fresh holder (see below)
+    # end if
+    cores = soti_init()
+    ores = sotinum.create(&cores)
     status = arrso_det_to( &O.arr, &ores.num, dhl)
+    if status == 0 and 1 <= O.arr.ncols <= 3 and ores.num.re == 0.0 and _sp_real_singular(&O.arr):
+      # The closed forms: a real determinant of exactly 0 is singular only with an exactly zero pivot.
+      status = 1
     res = ores
 
   elif tarr is dmat:
@@ -657,6 +1033,7 @@ cpdef det(object arr, object out = None):
     # end if
 
     R = arr
+    R._sync()
     return darr_det( &R.arr)
 
   else:
@@ -668,6 +1045,11 @@ cpdef det(object arr, object out = None):
   if out is None:
     return res
   # end if 
+
+  # A failing det leaves out as it was: it receives the result only once the status is known.
+  out.set(res)
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -736,6 +1118,7 @@ cpdef norm(object arr, coeff_t p = 2.0, object out = None):
     # end if
 
     R = arr
+    R._sync()
     res = darr_pnorm( &R.arr, p)
 
   else:
@@ -745,6 +1128,8 @@ cpdef norm(object arr, coeff_t p = 2.0, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -772,6 +1157,11 @@ cpdef inv(object arr, object out = None):
   :raises numpy.linalg.LinAlgError: the real part of the array is singular.
   """
   #***************************************************************************************************
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _sp_overlap(out, arr, None, 0):
+    return _sp_store("inv", out, inv(arr))
+  # end if
 
   cdef matso      O, Ores
   cdef dmat       R, Rres
@@ -804,8 +1194,10 @@ cpdef inv(object arr, object out = None):
     res = Ores
   elif tarr is dmat:    
     R = arr
+    R._sync()
     if out is not None:
       Rres = out
+      Rres._check_out()
       darr_invert_to( &R.arr, &Rres.arr)
     else:
       cRres = darr_invert( &R.arr)
@@ -818,6 +1210,8 @@ cpdef inv(object arr, object out = None):
   if out is None:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -904,6 +1298,8 @@ cpdef inv_block(object arr, object out = None):
     return res
   # end if 
 
+  return out
+
 #-----------------------------------------------------------------------------------------------------
 
 
@@ -947,7 +1343,21 @@ cpdef solve(object K_in, matso b_in, matso out = None, solver = 'SuperLU', solve
   tK = type(K_in)
 
   _check_square("solve", K_in)
+
+  if _lkind(b_in) == 2:
+    raise ValueError(_ndmsg("solve_zero_d"))
+  # end if
+
+  # The result has the logical shape of the right-hand side (the message prints it as NumPy does).
+  _check_out_shape("solve", out, _array_shape(b_in))
+
   _check_matmul("solve", K_in, b_in, out)
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary (both solvers read b_in's
+  # imaginary orders after they have written the real solution).
+  if out is not None and _sp_overlap(out, K_in, b_in, 0):
+    return _sp_store("solve", out, solve(K_in, b_in, None, solver, solver_args))
+  # end if
 
   if out is None:
     res_flag = 0
@@ -980,6 +1390,8 @@ cpdef solve(object K_in, matso b_in, matso out = None, solver = 'SuperLU', solve
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1103,6 +1515,8 @@ cpdef lu_solve(object lu_and_piv, matso b, matso out = None):
     return Ores
   # end if
 
+  return out
+
 #-----------------------------------------------------------------------------------------------------
 
 
@@ -1193,15 +1607,15 @@ cdef solve_sparse(csr_matrix K_in, matso b_in, matso out = None, solver = 'Super
     solve = factor.solve
   # end if 
 
-  rhs = b_in.real
+  rhs = b_in.real.reshape(b_in.arr.nrows, b_in.arr.ncols)
   # Solve the real system of equations:
   rhs = solve(rhs)
 
 
 
   # Solve the real coefficient
-  for i in range(Ores.nrows):      
-    for j in range(Ores.ncols):
+  for i in range(Ores.arr.nrows):
+    for j in range(Ores.arr.ncols):
 
       arrso_set_item_ij_r( rhs[i,j], i, j, &Ores.arr, dhl)
 
@@ -1253,6 +1667,8 @@ cdef solve_sparse(csr_matrix K_in, matso b_in, matso out = None, solver = 'Super
     return Ores
 
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1346,14 +1762,14 @@ cdef solve_sparse_old(csr_matrix K_in, matso b_in, matso out = None, solver = 'S
     solve = factor.solve
   # end if 
 
-  rhs = b_in.real
+  rhs = b_in.real.reshape(b_in.arr.nrows, b_in.arr.ncols)
   # Solve the real system of equations:
   rhs = solve(rhs)
 
 
   # Solve the real coefficient
-  for i in range(Ores.nrows):      
-    for j in range(Ores.ncols):
+  for i in range(Ores.arr.nrows):
+    for j in range(Ores.arr.ncols):
 
       arrso_set_item_ij_r( rhs[i,j], i, j, &Ores.arr, dhl)
 
@@ -1389,6 +1805,8 @@ cdef solve_sparse_old(csr_matrix K_in, matso b_in, matso out = None, solver = 'S
 
   # end if 
 
+  return out
+
 #-----------------------------------------------------------------------------------------------------
 
 
@@ -1415,6 +1833,8 @@ cpdef get_order_im_array(ord_t ordi, matso tmp):
   cdef imdir_t maxidx = 0
   cdef uint64_t i,j,k
 
+  _chk_order(ordi)
+
   for i in range(tmp.size):    
     otmp = tmp.arr.p_data[i]
 
@@ -1433,19 +1853,19 @@ cpdef get_order_im_array(ord_t ordi, matso tmp):
 
   maxidx = dhelp_ndirOrder( bases_list[ordi-1], ordi )
 
-  res = np.zeros((tmp.nrows,tmp.ncols*maxidx), dtype = np.float64)
+  res = np.zeros((tmp.arr.nrows,tmp.arr.ncols*maxidx), dtype = np.float64)
 
-  for i in range(tmp.nrows):
-    for j in range(tmp.ncols):
+  for i in range(tmp.arr.nrows):
+    for j in range(tmp.arr.ncols):
 
-      otmp = tmp.arr.p_data[ j + i * tmp.ncols ]
+      otmp = tmp.arr.p_data[ j + i * tmp.arr.ncols ]
 
       if otmp.act_order >= ordi:
         
         nnz = otmp.p_nnz[ordi-1]
         
         for k in range( nnz ):          
-          res[ i, j + tmp.ncols * otmp.p_idx[ordi-1][k] ] = otmp.p_im[ordi-1][k]
+          res[ i, j + tmp.arr.ncols * otmp.p_idx[ordi-1][k] ] = otmp.p_im[ordi-1][k]
         # end for
 
       # end if 
@@ -1479,17 +1899,21 @@ cpdef set_order_im_from_array(ord_t ordi, np.ndarray arr, matso tmp):
   cdef ndir_t nnz, nnz_set
   cdef coeff_t val
   cdef uint64_t i,j,k
+  cdef sotinum_t ores
+  cdef sotinum acc
 
-  nnz = arr.shape[1]/tmp.ncols
+  _chk_order(ordi)
+
+  nnz = arr.shape[1] // tmp.arr.ncols
 
   otmp = soti_get_tmp(5, ordi, dhl)
 
   # print("set_order_im_from_array ordi:", ordi)
   # print("settting arr.shape:", (arr.shape[0],arr.shape[1])," to tmp.shape",tmp)
 
-  for i in range(tmp.nrows):
+  for i in range(tmp.arr.nrows):
     
-    for j in range(tmp.ncols):
+    for j in range(tmp.arr.ncols):
       # print(' ----- position(',i,j,')')
       soti_set_r(0.0, &otmp, dhl)
 
@@ -1497,7 +1921,7 @@ cpdef set_order_im_from_array(ord_t ordi, np.ndarray arr, matso tmp):
         
       for k in range( nnz ):          
         
-        val = arr[ i, j + tmp.ncols * k ] 
+        val = arr[ i, j + tmp.arr.ncols * k ]
         
         if val != 0.0:
 
@@ -1514,7 +1938,10 @@ cpdef set_order_im_from_array(ord_t ordi, np.ndarray arr, matso tmp):
       
       # soti_print(&otmp,dhl);
 
-      tmp[i,j] = tmp[i,j] + sotinum.create( &otmp, FLAGS = 0)
+      # The element (i, j) of the 2-D struct of tmp (a 1-D tmp is stored as a column).
+      ores = arrso_get_item_ij( &tmp.arr, i, j, dhl)
+      acc  = sotinum.create( &ores, FLAGS = 0) + sotinum.create( &otmp, FLAGS = 0)
+      arrso_set_item_ij_o( &acc.num, i, j, &tmp.arr, dhl)
 
     # end for 
   # end for

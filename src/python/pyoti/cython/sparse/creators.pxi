@@ -31,6 +31,8 @@ cpdef e( object hum_dir, bases_t nbases = 0 , ord_t order = 0, uint64_t nip = 0)
 
   global dhl
 
+  _chk_order(order)
+
   cdef imdir_t indx_hd
   cdef ord_t order_hd, order_res
   cdef bases_t bases_hd
@@ -38,7 +40,7 @@ cpdef e( object hum_dir, bases_t nbases = 0 , ord_t order = 0, uint64_t nip = 0)
   cdef sotinum_t ores
   cdef sotife fres
   
-  [indx_hd, order_hd] = imdir(hum_dir)
+  [indx_hd, order_hd] = _chk_dir(imdir(hum_dir))
 
   order_res = max( order, order_hd )
 
@@ -90,6 +92,8 @@ cpdef zero( bases_t nbases = 0 , ord_t order = 0, uint64_t nip = 0):
 
   global dhl
 
+  _chk_order(order)
+
   cdef object     res
   cdef sotinum_t ores
   cdef sotife    fres
@@ -136,6 +140,8 @@ cpdef one( bases_t nbases = 0 , ord_t order = 0, uint64_t nip = 0):
   
 
   global dhl
+
+  _chk_order(order)
 
   cdef object     res
   cdef sotinum_t ores
@@ -187,6 +193,8 @@ cpdef number( coeff_t num, bases_t nbases = 0 , ord_t order = 0, uint64_t nip = 
 
   global dhl
 
+  _chk_order(order)
+
   cdef object     res
   cdef sotinum_t ores
   cdef sotife    fres
@@ -232,6 +240,8 @@ cpdef eye(uint64_t size, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
 
   """
   global dhl
+
+  _chk_order(order)
 
   cdef arrso_t   Ores
   cdef fearrso_t Fres
@@ -289,47 +299,217 @@ cpdef array( object arr, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
   """
   global dhl
 
-  cdef uint64_t ncols, nrows, i, j, k 
+  _chk_order(order)
+
+  cdef uint64_t ncols, nrows, i, j, k
   cdef arrso_t   Oarr
   cdef fearrso_t Farr
   cdef matso     Ores
   cdef matsofe   Fres
   cdef object res
   cdef np.ndarray np_arr
+  cdef ndarr_t nd
+  cdef double* pdata
+  cdef int64_t s0, s1, s2
+  cdef int status
+  cdef bint is_obj_nd
 
-  tin = type(array)
+  tin = type(arr)
   
-  if (tin is matso) or (tin is matsofe):
+  if ((tin is matso and nip == 0 and order <= arr.order)
+      or (tin is matsofe and (nip == 0 or nip == arr.nip) and order <= arr.order)):
 
-    # check if neccesary
+    # A copy keeps the order and the nip of arr: any larger order= or another nip= (contracts 11.7)
+    # takes the generic path below.
     return arr.copy()
+
+  elif tin is matsofe and (nip == 0 or nip == arr.nip):
+
+    # A larger order= on a matsofe: a matsofe of that order (and the nip of arr) that receives arr.
+    Farr = fearrso_zeros_bases( arr.shape[0], arr.shape[1], arr.nip, nbases, max(order, arr.order), dhl)
+    res = matsofe.create(&Farr)
+    for i in range(arr.shape[0]):
+      for j in range(arr.shape[1]):
+        res[i,j] = arr[i,j]
+    return res
+
+  elif tin is matsofe:
+
+    raise ValueError(_ndmsg("array_nip", nip, arr.nip))
 
   else:
 
-    # Try generating a numpy array first.
+    is_obj_nd = isinstance(arr, np.ndarray) and (<np.ndarray>arr).dtype == object
+    if (not is_obj_nd
+        and (PyObject_CheckBuffer(arr)
+             or (hasattr(arr, "__dlpack__") and hasattr(arr, "__dlpack_device__")))):
+
+      nd_init_empty(&nd)
+      status = nd_from_object(arr, OTI_F64, 0, &nd)
+      _nd_status("array", status)
+
+      try:
+
+        if nip == 0 and nd.ndim >= 3:
+
+          raise ValueError(_ndmsg("rank_limit", "pyoti.sparse", 2))
+
+        elif nd.ndim == 0:
+
+          nrows = 1
+          ncols = 1
+          pdata = <double*>nd.data
+
+          if nip == 0:
+
+            Oarr = arrso_zeros_bases(nrows, ncols, nbases, order, dhl)
+            Ores = matso.create(&Oarr)
+            if pdata != NULL:
+              arrso_set_item_ij_r(pdata[0], 0, 0, &Ores.arr, dhl)
+            Ores._lk = 2
+            res = Ores
+
+          else:
+
+            Farr = fearrso_zeros_bases(nrows, ncols, nip, nbases, order, dhl)
+            Fres = matsofe.create(&Farr)
+            if pdata != NULL:
+              fearrso_set_item_ij_r(pdata[0], 0, 0, &Fres.arr, dhl)
+            res = Fres
+
+          # end if
+
+        elif nd.ndim == 1:
+
+          nrows = <uint64_t>nd.shape[0]
+          ncols = 1
+          pdata = <double*>nd.data
+          s0 = nd.strides[0]
+
+          if nip == 0:
+
+            Oarr = arrso_zeros_bases(nrows, ncols, nbases, order, dhl)
+            Ores = matso.create(&Oarr)
+            for i in range(nrows):
+              arrso_set_item_i_r(pdata[<int64_t>i * s0], i, &Ores.arr, dhl)
+            Ores._lk = 1
+            res = Ores
+
+          else:
+
+            Farr = fearrso_zeros_bases(nrows, ncols, nip, nbases, order, dhl)
+            Fres = matsofe.create(&Farr)
+            for i in range(nrows):
+              fearrso_set_item_ij_r(pdata[<int64_t>i * s0], i, 0, &Fres.arr, dhl)
+            res = Fres
+
+          # end if
+
+        elif nd.ndim == 2:
+
+          nrows = <uint64_t>nd.shape[0]
+          ncols = <uint64_t>nd.shape[1]
+          pdata = <double*>nd.data
+          s0 = nd.strides[0]
+          s1 = nd.strides[1]
+
+          if nip == 0:
+
+            Oarr = arrso_zeros_bases(nrows, ncols, nbases, order, dhl)
+            Ores = matso.create(&Oarr)
+            for i in range(nrows):
+              for j in range(ncols):
+                arrso_set_item_ij_r(pdata[<int64_t>i * s0 + <int64_t>j * s1], i, j, &Ores.arr, dhl)
+            res = Ores
+
+          else:
+
+            Farr = fearrso_zeros_bases(nrows, ncols, nip, nbases, order, dhl)
+            Fres = matsofe.create(&Farr)
+            for i in range(nrows):
+              for j in range(ncols):
+                fearrso_set_item_ij_r(pdata[<int64_t>i * s0 + <int64_t>j * s1], i, j, &Fres.arr, dhl)
+            res = Fres
+
+          # end if
+
+        elif nd.ndim == 3:
+
+          # Rule C2: first axis is integration points (nip, nrows, ncols).
+          if nip != <uint64_t>nd.shape[0]:
+            raise ValueError(_ndmsg("array_nip", nip, nd.shape[0]))
+          # end if
+
+          nrows = <uint64_t>nd.shape[1]
+          ncols = <uint64_t>nd.shape[2]
+          pdata = <double*>nd.data
+          s0 = nd.strides[0]
+          s1 = nd.strides[1]
+          s2 = nd.strides[2]
+
+          Farr = fearrso_zeros_bases(nrows, ncols, nip, nbases, order, dhl)
+          Fres = matsofe.create(&Farr)
+          for k in range(nip):
+            for i in range(nrows):
+              for j in range(ncols):
+                fearrso_set_item_ijk_r(
+                    pdata[<int64_t>k * s0 + <int64_t>i * s1 + <int64_t>j * s2],
+                    i, j, k, &Fres.arr, dhl)
+          res = Fres
+
+        else:
+
+          raise ValueError(_ndmsg("rank_limit", "pyoti.sparse", 2))
+
+        # end if
+
+      finally:
+
+        nd_release(&nd)
+
+      # end try
+
+      return res
+
+    # end if
+
+    # Try generating a numpy array first (Python scalars, lists, tuples, object-dtype ndarrays).
     np_arr = np.array( arr, dtype=object)
 
-    if   np_arr.ndim == 0:
+    if nip == 0 and np_arr.ndim >= 3:
+
+      raise ValueError(_ndmsg("rank_limit", "pyoti.sparse", 2))
+
+    elif np_arr.ndim == 0:
 
       # Input is a scalar, Output shape: [1,1] x nip.
       nrows = 1
       ncols = 1
 
-      if nip == 0:
+      try:
 
-        Oarr = arrso_zeros_bases( nrows, ncols, nbases, order, dhl)
-        Ores = matso.create(&Oarr)
-        Ores[0,0] = np_arr.item(0)
-        res = Ores
+        if nip == 0:
 
-      else:
- 
-        Farr = fearrso_zeros_bases( nrows, ncols, nip, nbases, order, dhl)
-        Fres = matsofe.create(&Farr)
-        Fres[0,0] = np_arr.item(0)
-        res = Fres
+          Oarr = arrso_zeros_bases( nrows, ncols, nbases, order, dhl)
+          Ores = matso.create(&Oarr)
+          Ores[0,0] = np_arr.item(0)
+          Ores._lk = 2
+          res = Ores
 
-      # end if
+        else:
+   
+          Farr = fearrso_zeros_bases( nrows, ncols, nip, nbases, order, dhl)
+          Fres = matsofe.create(&Farr)
+          Fres[0,0] = np_arr.item(0)
+          res = Fres
+
+        # end if
+
+      except IndexError as exc:
+
+        raise TypeError(str(exc)) from None
+
+      # end try
 
     elif np_arr.ndim == 1:
 
@@ -337,25 +517,34 @@ cpdef array( object arr, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
       nrows = np_arr.shape[0]
       ncols = 1
 
-      if nip == 0:
-      
-        Oarr = arrso_zeros_bases( nrows, ncols, nbases, order, dhl)
-        Ores = matso.create(&Oarr)
-        for i in range(nrows):
-          Ores[i,0] =  np_arr[i] # Column vectors.
-        # end for 
-        res = Ores
+      try:
 
-      else:
- 
-        Farr = fearrso_zeros_bases( nrows, ncols, nip, nbases, order, dhl)
-        Fres = matsofe.create(&Farr)
-        for i in range(nrows):
-          Fres[i,0] =  np_arr[i] # Column vectors.
-        # end for
-        res = Fres
+        if nip == 0:
+        
+          Oarr = arrso_zeros_bases( nrows, ncols, nbases, order, dhl)
+          Ores = matso.create(&Oarr)
+          for i in range(nrows):
+            Ores[i,0] =  np_arr[i] # Column vectors.
+          # end for 
+          Ores._lk = 1
+          res = Ores
 
-      # end if
+        else:
+   
+          Farr = fearrso_zeros_bases( nrows, ncols, nip, nbases, order, dhl)
+          Fres = matsofe.create(&Farr)
+          for i in range(nrows):
+            Fres[i,0] =  np_arr[i] # Column vectors.
+          # end for
+          res = Fres
+
+        # end if
+
+      except IndexError as exc:
+
+        raise TypeError(str(exc)) from None
+
+      # end try
 
     elif np_arr.ndim == 2:
 
@@ -363,59 +552,77 @@ cpdef array( object arr, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
       nrows = np_arr.shape[0]
       ncols = np_arr.shape[1]
 
-      if nip == 0:
-      
-        Oarr = arrso_zeros_bases( nrows, ncols, nbases, order, dhl)
-        Ores = matso.create(&Oarr)
-        for i in range(nrows):
-          for j in range(ncols):
-            
-            Ores[i,j] = np_arr[i,j]
+      try:
 
+        if nip == 0:
+        
+          Oarr = arrso_zeros_bases( nrows, ncols, nbases, order, dhl)
+          Ores = matso.create(&Oarr)
+          for i in range(nrows):
+            for j in range(ncols):
+              
+              Ores[i,j] = np_arr[i,j]
+
+            # end for 
           # end for 
-        # end for 
-        res = Ores
+          res = Ores
 
-      else:
- 
-        Farr = fearrso_zeros_bases( nrows, ncols, nip, nbases, order, dhl)
-        Fres = matsofe.create(&Farr)
-        for i in range(nrows):
-          for j in range(ncols):
-            
-            Fres[i,j] = np_arr[i,j] 
+        else:
+   
+          Farr = fearrso_zeros_bases( nrows, ncols, nip, nbases, order, dhl)
+          Fres = matsofe.create(&Farr)
+          for i in range(nrows):
+            for j in range(ncols):
+              
+              Fres[i,j] = np_arr[i,j] 
 
+            # end for 
           # end for 
-        # end for 
-        res = Fres
+          res = Fres
 
-      # end if
+        # end if
+
+      except IndexError as exc:
+
+        raise TypeError(str(exc)) from None
+
+      # end try
 
     elif np_arr.ndim == 3:
 
-      # Input is a two dimensional array, output shape: [nrows,ncols,nip]
-      nrows = np_arr.shape[0]
-      ncols = np_arr.shape[1]
-      nip   = np_arr.shape[2]
+      # Rule C2: first axis is integration points (nip, nrows, ncols).
+      if nip != <uint64_t>np_arr.shape[0]:
+        raise ValueError(_ndmsg("array_nip", nip, np_arr.shape[0]))
+      # end if
+
+      nrows = np_arr.shape[1]
+      ncols = np_arr.shape[2]
 
       Farr = fearrso_zeros_bases( nrows, ncols, nip, nbases, order, dhl)
       Fres = matsofe.create(&Farr)
 
-      for i in range(nrows):
-        for j in range(ncols):
-          for k in range(nip):
-            
-            Fres.set_ijk( np_arr[i,j,k], i, j, k  ) 
+      try:
 
+        for k in range(nip):
+          for i in range(nrows):
+            for j in range(ncols):
+              
+              Fres.set_ijk( np_arr[k,i,j], i, j, k  ) 
+
+            # end for 
           # end for 
         # end for 
-      # end for 
+
+      except IndexError as exc:
+
+        raise TypeError(str(exc)) from None
+
+      # end try
       res = Fres
 
     else:
 
-      # Could not create a propper array.
-      raise ValueError("Error: Can not create an array of such dimensions.")
+      raise ValueError(_ndmsg("rank_limit", "pyoti.sparse", 2))
       
     # end if 
   
@@ -432,18 +639,20 @@ cpdef zeros( object shape_in, bases_t nbases = 0, ord_t order = 0, uint64_t nip 
 
   """
   global dhl
+
+  _chk_order(order)
   cdef uint64_t ncols, nrows
+  cdef uint8_t kind
   cdef arrso_t Ores
   cdef fearrso_t Fres
   
-  nrows, ncols = process_shape(shape_in)
+  nrows, ncols, kind = process_shape_k(shape_in)
 
   if nip == 0:
 
     # This will create an matso.
     Ores = arrso_zeros_bases(nrows,ncols,nbases,order,dhl)
-
-    return matso.create(&Ores)
+    return _sk(matso.create(&Ores), kind)
 
   else:
 
@@ -463,19 +672,21 @@ cpdef ones( object shape_in, bases_t nbases = 0, ord_t order = 0, uint64_t nip =
 
   """
   global dhl
+
+  _chk_order(order)
   cdef uint64_t ncols, nrows
+  cdef uint8_t kind
   cdef arrso_t Ores
   cdef fearrso_t Fres
   
-  nrows, ncols = process_shape(shape_in)
+  nrows, ncols, kind = process_shape_k(shape_in)
 
 
   if nip == 0:
 
     # This will create an matso.
     Ores = arrso_ones_bases(nrows,ncols,nbases,order,dhl)
-
-    return matso.create(&Ores)
+    return _sk(matso.create(&Ores), kind)
 
   else:
 

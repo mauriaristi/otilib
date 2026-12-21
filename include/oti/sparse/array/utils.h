@@ -10,15 +10,15 @@ Bad Dimension error if dimensions mismatch.
 @param[in] arr2 Array.
 ******************************************************************************************************/ 
 void arrso_dimCheck_OO_elementwise(arrso_t* arr1, arrso_t* arr2, arrso_t* res);
-void arrso_dimCheck_RO_elementwise(darr_t*  arr1, arrso_t* arr2, arrso_t* res);
+void arrso_dimCheck_RO_elementwise(const ndarr_t* arr1, arrso_t* arr2, arrso_t* res);
 
 void arrso_dimCheck_OO_matmul(arrso_t* arr1, arrso_t* arr2, arrso_t* res);
-void arrso_dimCheck_RO_matmul(darr_t*  arr1, arrso_t* arr2, arrso_t* res);
-void arrso_dimCheck_OR_matmul(arrso_t* arr1, darr_t*  arr2, arrso_t* res);
+void arrso_dimCheck_RO_matmul(const ndarr_t* arr1, arrso_t* arr2, arrso_t* res);
+void arrso_dimCheck_OR_matmul(arrso_t* arr1, const ndarr_t* arr2, arrso_t* res);
 
 void arrso_dimCheck_O_squareness(arrso_t* arr1, arrso_t* res);
 void arrso_dimCheck_OO_samesize(arrso_t* arr1, arrso_t* res);
-void arrso_dimCheck_RO_samesize(darr_t* arr1, arrso_t* res);
+void arrso_dimCheck_RO_samesize(const ndarr_t* arr1, arrso_t* res);
 // ----------------------------------------------------------------------------------------------------
 
 

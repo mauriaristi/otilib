@@ -32,7 +32,7 @@ ssotinum_t ssoti_feval(const coeff_t* derivs, const ssotinum_t* num, dhelpl_t dh
  * @param[in,out] res    Result; may alias @p num.
  * @param[in]     dhl    Direction helper list.
  */
-void ssoti_feval_to(const coeff_t* derivs, const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_feval_to(const coeff_t* derivs, const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -60,7 +60,7 @@ ssotinum_t ssoti_exp(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_exp_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_exp_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -88,7 +88,7 @@ ssotinum_t ssoti_log(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_log_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_log_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -116,7 +116,7 @@ ssotinum_t ssoti_log10(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_log10_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_log10_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -144,7 +144,7 @@ ssotinum_t ssoti_sqrt(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_sqrt_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_sqrt_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -172,7 +172,7 @@ ssotinum_t ssoti_cbrt(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_cbrt_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_cbrt_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -200,7 +200,7 @@ ssotinum_t ssoti_sin(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_sin_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_sin_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -228,7 +228,7 @@ ssotinum_t ssoti_cos(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_cos_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_cos_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -256,7 +256,7 @@ ssotinum_t ssoti_tan(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_tan_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_tan_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -284,7 +284,7 @@ ssotinum_t ssoti_asin(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_asin_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_asin_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -312,7 +312,7 @@ ssotinum_t ssoti_acos(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_acos_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_acos_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -340,7 +340,7 @@ ssotinum_t ssoti_atan(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_atan_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_atan_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -368,7 +368,7 @@ ssotinum_t ssoti_sinh(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_sinh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_sinh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -396,7 +396,7 @@ ssotinum_t ssoti_cosh(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_cosh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_cosh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -424,7 +424,7 @@ ssotinum_t ssoti_tanh(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_tanh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_tanh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -452,7 +452,7 @@ ssotinum_t ssoti_asinh(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_asinh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_asinh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -480,7 +480,7 @@ ssotinum_t ssoti_acosh(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_acosh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_acosh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -508,7 +508,7 @@ ssotinum_t ssoti_atanh(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_atanh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_atanh_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -536,7 +536,7 @@ ssotinum_t ssoti_erf(const ssotinum_t* num, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_erf_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_erf_to(const ssotinum_t* num, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -566,7 +566,7 @@ ssotinum_t ssoti_pow(const ssotinum_t* num,coeff_t e, dhelpl_t dhl);
  * @param[in,out] res Result; may alias @p num.
  * @param[in]     dhl Direction helper list.
  */
-void ssoti_pow_to(const ssotinum_t* num,coeff_t e, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_pow_to(const ssotinum_t* num,coeff_t e, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -596,7 +596,7 @@ ssotinum_t ssoti_logb(const ssotinum_t* num,coeff_t base, dhelpl_t dhl);
  * @param[in,out] res  Result; may alias @p num.
  * @param[in]     dhl  Direction helper list.
  */
-void ssoti_logb_to(const ssotinum_t* num,coeff_t base, ssotinum_t* res, dhelpl_t dhl);
+int ssoti_logb_to(const ssotinum_t* num,coeff_t base, ssotinum_t* res, dhelpl_t dhl);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------

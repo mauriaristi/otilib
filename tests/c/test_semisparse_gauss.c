@@ -195,11 +195,12 @@ static void compare_oarrss_vs_arrso(const oarrss_t* got, arrso_t* expected, dhel
     uint64_t i, j, checked = 0, mismatches = 0;
     char message[256];
 
-    check(got->nrows == expected->nrows && got->ncols == expected->ncols, label);
+    check(oarrss_nrows(got) == expected->nrows && oarrss_ncols(got) == expected->ncols,
+          label);
 
-    for (i = 0; i < got->nrows; i++){
+    for (i = 0; i < oarrss_nrows(got); i++){
 
-        for (j = 0; j < got->ncols; j++){
+        for (j = 0; j < oarrss_ncols(got); j++){
 
             ssotinum_t item = oarrss_get_item(i, j, got);
             sotinum_t* oracle = &expected->p_data[j + i * expected->ncols];
@@ -347,14 +348,16 @@ static void test_memory_copy_grow(dhelpl_t dhl){
             char label[128];
 
             feoarrss_copy_to(&fe, &copy);
-            check(fe.nrows == 2 && fe.ncols == 3 && fe.nip == NIPS[ni],
+            check(feoarrss_nrows(&fe) == 2 && feoarrss_ncols(&fe) == 3
+                && feoarrss_nip(&fe) == NIPS[ni],
                 "zeros/copy: Gauss shape and points");
-            check(fe.arr.nrows == NIPS[ni] && fe.arr.ncols == 6,
+            check(oarrss_nrows(&fe.arr) == NIPS[ni] && oarrss_ncols(&fe.arr) == 6,
                 "zeros: embedded array shape");
-            check(copy.arr.nbases == fe.arr.nbases && copy.arr.trc_order == order,
+            check(oarrss_nbases(&copy.arr) == oarrss_nbases(&fe.arr)
+                && oarrss_trc_order(&copy.arr) == order,
                 "copy: active set and truncation order");
 
-            for (ip = 0; ip < fe.nip; ip++){
+            for (ip = 0; ip < feoarrss_nip(&fe); ip++){
 
                 oarrss_t point = oarrss_init();
                 arrso_t expected;
@@ -362,7 +365,7 @@ static void test_memory_copy_grow(dhelpl_t dhl){
                 feoarrss_get_ip_to(ip, &fe, &point);
                 expected = oarrss_to_arrso(&point, dhl);
                 snprintf(label, sizeof(label), "copy/get_ip order=%u nip=%llu ip=%llu",
-                    (unsigned)order, (unsigned long long)fe.nip, (unsigned long long)ip);
+                    (unsigned)order, (unsigned long long)feoarrss_nip(&fe), (unsigned long long)ip);
                 compare_fe_point(&copy, ip, &expected, dhl, 1e-13, label);
                 oarrss_free(&point);
                 arrso_free(&expected);
@@ -371,11 +374,12 @@ static void test_memory_copy_grow(dhelpl_t dhl){
 
             feoarrss_copy_to(&fe, &grown);
             feoarrss_grow(add, 1, MAX_ORDER, &grown);
-            check(grown.arr.nbases == 3 && grown.arr.p_bases[2] == 5,
+            check(oarrss_nbases(&grown.arr) == 3 && oarrss_bases(&grown.arr)[2] == 5,
                 "grow: sorted active-base union");
-            check(grown.arr.trc_order == MAX_ORDER, "grow: order raises and zero extends");
+            check(oarrss_trc_order(&grown.arr) == MAX_ORDER,
+                  "grow: order raises and zero extends");
 
-            for (ip = 0; ip < fe.nip; ip++){
+            for (ip = 0; ip < feoarrss_nip(&fe); ip++){
 
                 oarrss_t point = oarrss_init();
                 arrso_t expected;
@@ -395,7 +399,8 @@ static void test_memory_copy_grow(dhelpl_t dhl){
             feoarrss_free(&copy);
             feoarrss_free(&grown);
 
-            check(empty.nip == 0 && empty.nrows == 0 && empty.ncols == 0,
+            check(feoarrss_nip(&empty) == 0 && feoarrss_nrows(&empty) == 0
+                && feoarrss_ncols(&empty) == 0,
                 "free resets Gauss structure");
 
         }
@@ -422,10 +427,11 @@ static void test_set_shape_from_oarrss_and_bcast(dhelpl_t dhl){
     uint64_t e;
 
     feoarrss_from_oarrss_to(&plain, 3, &repeated);
-    check(repeated.nrows == 2 && repeated.ncols == 3 && repeated.nip == 3,
+    check(feoarrss_nrows(&repeated) == 2 && feoarrss_ncols(&repeated) == 3
+        && feoarrss_nip(&repeated) == 3,
         "from_oarrss_to sets metadata");
 
-    for (ip = 0; ip < repeated.nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(&repeated); ip++){
 
         char label[96];
 
@@ -437,14 +443,15 @@ static void test_set_shape_from_oarrss_and_bcast(dhelpl_t dhl){
     feoarrss_from_oarrss_to(&scalar_plain, 3, &scalar_fe);
     feoarrss_bcast_to(&scalar_fe, 2, 3, &broadcast);
     feoarrss_set_shape(2, 3, 3, &broadcast);
-    check(broadcast.nrows == 2 && broadcast.ncols == 3 && broadcast.nip == 3,
+    check(feoarrss_nrows(&broadcast) == 2 && feoarrss_ncols(&broadcast) == 3
+        && feoarrss_nip(&broadcast) == 3,
         "set_shape: labels embedded broadcast array");
 
     for (e = 0; e < broadcast_oracle.size; e++){
         soti_copy_to(&scalar_value.p_data[0], &broadcast_oracle.p_data[e], dhl);
     }
 
-    for (ip = 0; ip < broadcast.nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(&broadcast); ip++){
 
         char label[96];
 
@@ -471,8 +478,8 @@ static void test_set_shape_from_oarrss_and_bcast(dhelpl_t dhl){
 static oarrss_t expected_slice(const oarrss_t* source, uint64_t i0, uint64_t ni, int64_t istep,
                                uint64_t j0, uint64_t nj, int64_t jstep){
 
-    oarrss_t result = oarrss_zeros(source->p_bases, source->nbases, ni, nj,
-        source->trc_order);
+    oarrss_t result = oarrss_zeros(oarrss_bases(source), oarrss_nbases(source), ni, nj,
+                                   oarrss_trc_order(source));
     uint64_t i, j;
 
     for (j = 0; j < nj; j++){
@@ -501,7 +508,7 @@ static void apply_expected_slice(const oarrss_t* values, uint64_t i0, uint64_t n
                                  uint64_t j0, uint64_t nj, int64_t jstep, oarrss_t* target){
 
     uint64_t i, j;
-    int broadcast = values->nrows == 1 && values->ncols == 1;
+    int broadcast = oarrss_nrows(values) == 1 && oarrss_ncols(values) == 1;
 
     for (j = 0; j < nj; j++){
 
@@ -634,7 +641,8 @@ static void test_slices(dhelpl_t dhl){
             feoarrss_free(&got);
             got = clone_fe(&source);
             feoarrss_set_slice(&scalar, 0, 3, 1, 0, 4, 1, &got);
-            check(got.arr.trc_order == order, "set_slice broadcast keeps the current order");
+            check(oarrss_trc_order(&got.arr) == order,
+                  "set_slice broadcast keeps the current order");
 
             for (ip = 0; ip < nip; ip++){
 
@@ -689,9 +697,10 @@ static void test_set_ip_and_set_ijk(dhelpl_t dhl){
     }
 
     feoarrss_set_ip(&replacement, 1, &fe);
-    check(fe.arr.nbases == 4 && fe.arr.p_bases[0] == 1 && fe.arr.p_bases[1] == 2 &&
-        fe.arr.p_bases[2] == 3 && fe.arr.p_bases[3] == 5, "set_ip grows active-set union");
-    check(fe.arr.trc_order == 4, "set_ip raises truncation order");
+    check(oarrss_nbases(&fe.arr) == 4 && oarrss_bases(&fe.arr)[0] == 1
+        && oarrss_bases(&fe.arr)[1] == 2 && oarrss_bases(&fe.arr)[2] == 3
+        && oarrss_bases(&fe.arr)[3] == 5, "set_ip grows active-set union");
+    check(oarrss_trc_order(&fe.arr) == 4, "set_ip raises truncation order");
     arrso_free(&oracle_points[1]);
     oracle_points[1] = oarrss_to_arrso(&replacement, dhl);
 
@@ -739,10 +748,10 @@ static void test_set_ip_and_set_ijk(dhelpl_t dhl){
             soti_free(&real_value);
         }
 
-        check(set_fe.arr.nbases == 3 && set_fe.arr.p_bases[0] == 1 &&
-            set_fe.arr.p_bases[1] == 2 && set_fe.arr.p_bases[2] == 5,
+        check(oarrss_nbases(&set_fe.arr) == 3 && oarrss_bases(&set_fe.arr)[0] == 1
+            && oarrss_bases(&set_fe.arr)[1] == 2 && oarrss_bases(&set_fe.arr)[2] == 5,
             "set_ijk grows sorted bases");
-        check(set_fe.arr.trc_order == 4, "set_ijk raises order");
+        check(oarrss_trc_order(&set_fe.arr) == 4, "set_ijk raises order");
 
         for (ip = 0; ip < 3; ip++){
 
@@ -774,7 +783,7 @@ static void verify_transpose(const feoarrss_t* input, const feoarrss_t* output, 
 
     uint64_t ip;
 
-    for (ip = 0; ip < input->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(input); ip++){
 
         oarrss_t a = oarrss_init(), got = oarrss_init(), expected = oarrss_init();
         arrso_t sparse_a, sparse_expected;
@@ -816,11 +825,12 @@ static void test_transpose(dhelpl_t dhl){
                 feoarrss_t alias = clone_fe(&input);
 
                 feoarrss_transpose_to(&input, &result);
-                check(result.nrows == 3 && result.ncols == 2,
+                check(feoarrss_nrows(&result) == 3 && feoarrss_ncols(&result) == 2,
                     "transpose swaps matrix dimensions");
                 verify_transpose(&input, &result, dhl, "transpose per-point oracle");
                 feoarrss_transpose_to(&alias, &alias);
-                check(alias.nrows == 3 && alias.ncols == 2, "transpose allows aliased result");
+                check(feoarrss_nrows(&alias) == 3 && feoarrss_ncols(&alias) == 2,
+                    "transpose allows aliased result");
                 verify_transpose(&input, &alias, dhl, "aliased transpose per-point oracle");
 
                 feoarrss_free(&input);
@@ -843,7 +853,7 @@ static void verify_matmul_FF(const feoarrss_t* a, const feoarrss_t* b, const feo
 
     uint64_t ip;
 
-    for (ip = 0; ip < a->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(a); ip++){
 
         oarrss_t aa = oarrss_init(), bb = oarrss_init(), got = oarrss_init();
         oarrss_t point_result = oarrss_init();
@@ -880,7 +890,7 @@ static void verify_matmul_FO(const feoarrss_t* a, const oarrss_t* b, const feoar
 
     uint64_t ip;
 
-    for (ip = 0; ip < a->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(a); ip++){
 
         oarrss_t aa = oarrss_init(), got = oarrss_init(), point_result = oarrss_init();
         arrso_t sparse_a, sparse_b, sparse_result;
@@ -914,7 +924,7 @@ static void verify_matmul_OF(const oarrss_t* a, const feoarrss_t* b, const feoar
 
     uint64_t ip;
 
-    for (ip = 0; ip < b->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(b); ip++){
 
         oarrss_t bb = oarrss_init(), got = oarrss_init(), point_result = oarrss_init();
         arrso_t sparse_a, sparse_b, sparse_result;
@@ -1068,7 +1078,7 @@ static void verify_dot_FO(const feoarrss_t* a, const oarrss_t* b, const feoarrss
 
     uint64_t ip;
 
-    for (ip = 0; ip < a->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(a); ip++){
 
         oarrss_t aa = oarrss_init();
         ssotinum_t point_result = ssoti_init();
@@ -1102,7 +1112,7 @@ static void verify_dot_FF(const feoarrss_t* a, const feoarrss_t* b, const feoarr
 
     uint64_t ip;
 
-    for (ip = 0; ip < a->nip; ip++){
+    for (ip = 0; ip < feoarrss_nip(a); ip++){
 
         oarrss_t aa = oarrss_init(), bb = oarrss_init();
         ssotinum_t point_result = ssoti_init();
@@ -1271,7 +1281,8 @@ static void test_det_inv(dhelpl_t dhl){
                     inv_status = feoarrss_inv_to(&matrix, &inv, dhl);
                     check(det_status == 0, "det status success");
                     check(inv_status == 0, "inv status success");
-                    check(det.nrows == 1 && det.ncols == 1 && det.nip == nip,
+                    check(feoarrss_nrows(&det) == 1 && feoarrss_ncols(&det) == 1
+                        && feoarrss_nip(&det) == nip,
                         "det output is Gauss scalar");
 
                     for (ip = 0; ip < nip; ip++){
@@ -1483,7 +1494,8 @@ static void test_integrate(dhelpl_t dhl){
                     (unsigned)order, (unsigned long long)nip);
                 compare_oarrss_vs_arrso(&semi_sum, &sparse_sum, dhl, 1e-13, label);
                 compare_oarrss_vs_arrso(&result, &sparse_sum, dhl, 1e-13, label);
-                check(result.nrows == 2 && result.ncols == 3, "integrate returns plain shape");
+                check(oarrss_nrows(&result) == 2 && oarrss_ncols(&result) == 3,
+                      "integrate returns plain shape");
 
                 feoarrss_free(&values);
                 feoarrss_free(&weights);

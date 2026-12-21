@@ -14,7 +14,7 @@ inline void {fearr_func}_dimCheck_FF_samesize({fearr_type}* arr1,{fearr_type}* a
 // ****************************************************************************************************
 inline void {fearr_func}_dimCheck_OF_samesize({arr_type}* arr1,{fearr_type}* arr2, {fenum_type}* res){{
 
-     if( arr1->size != arr2->size || arr2->nip != res->nip ){{
+     if( oarr_size(arr1) != arr2->size || arr2->nip != res->nip ){{
         printf("ERROR: Wrong dimensions in elementwise operation between {fearr_func} and real arrays.\n");
         exit(OTI_BadDim);
      }}
@@ -73,8 +73,8 @@ inline void {fearr_func}_dimCheck_Ff_elementwise({fearr_type}* arr1,{fenum_type}
 // ****************************************************************************************************
 inline void {fearr_func}_dimCheck_OF_elementwise({arr_type}* arr1,{fearr_type}* arr2, {fearr_type}* res){{
 
-     if( arr1->size != arr2->size || arr1->ncols != arr2->ncols || arr1->nrows != arr2->nrows ||
-         arr1->size !=  res->size || arr1->ncols !=  res->ncols || arr1->nrows !=  res->nrows ||
+     if( oarr_size(arr1) != arr2->size || oarr_ncols(arr1) != arr2->ncols || oarr_nrows(arr1) != arr2->nrows ||
+         oarr_size(arr1) !=  res->size || oarr_ncols(arr1) !=  res->ncols || oarr_nrows(arr1) !=  res->nrows ||
          arr2->nip !=  res->nip   ){{
         printf("ERROR: Wrong dimensions in elementwise operation between {fearr_func} and real arrays.\n");
         exit(OTI_BadDim);
@@ -99,7 +99,7 @@ inline void {fearr_func}_dimCheck_RF_elementwise(darr_t* arr1, {fearr_type}* arr
 // ****************************************************************************************************
 inline void {fearr_func}_dimCheck_FfO_integrate({fearr_type}* arr,{fenum_type}* num,{arr_type}* res){{
 
-     if( arr->size !=  res->size || arr->ncols != res->ncols || arr->nrows != res->nrows ||
+     if( arr->size !=  oarr_size(res) || arr->ncols != oarr_ncols(res) || arr->nrows != oarr_nrows(res) ||
          arr->nip != num->nip   ){{
         printf("ERROR: Wrong dimensions in integration operation between two {fearr_func} arrays.\n");
         exit(OTI_BadDim);
@@ -126,8 +126,8 @@ inline void {fearr_func}_dimCheck_FF_matmul( {fearr_type}* arr1, {fearr_type}* a
 // ****************************************************************************************************
 inline void {fearr_func}_dimCheck_OF_matmul( {arr_type}* arr1, {fearr_type}* arr2, {fearr_type}* res){{
 
-    if( arr1->ncols != arr2->nrows ||
-        arr1->nrows !=  res->nrows || 
+    if( oarr_ncols(arr1) != arr2->nrows ||
+        oarr_nrows(arr1) !=  res->nrows || 
         arr2->ncols !=  res->ncols ||
         arr2->nip !=  res->nip      ){{
         printf("ERROR: Wrong dimensions in matmul-like operation between darr and {fearr_func} arrays.\n");
@@ -154,9 +154,9 @@ inline void {fearr_func}_dimCheck_RF_matmul( darr_t* arr1, {fearr_type}* arr2, {
 // ****************************************************************************************************
 inline void {fearr_func}_dimCheck_FO_matmul( {fearr_type}* arr1, {arr_type}* arr2, {fearr_type}* res){{
 
-    if( arr1->ncols != arr2->nrows ||
+    if( arr1->ncols != oarr_nrows(arr2) ||
         arr1->nrows !=  res->nrows || 
-        arr2->ncols !=  res->ncols ||
+        oarr_ncols(arr2) !=  res->ncols ||
         arr1->nip !=  res->nip    ){{
         printf("ERROR: Wrong dimensions in matmul-like operation between {fearr_func} and darr arrays.\n");
         exit(OTI_BadDim);

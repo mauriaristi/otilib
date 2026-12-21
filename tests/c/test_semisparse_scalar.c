@@ -348,7 +348,7 @@ static const scenario_t SCENARIOS[] = {
 #define N_SCENARIOS (sizeof(SCENARIOS) / sizeof(SCENARIOS[0]))
 
 typedef void (*soti_oo_to_fn)(sotinum_t*, sotinum_t*, sotinum_t*, dhelpl_t);
-typedef void (*ssoti_oo_to_fn)(const ssotinum_t*, const ssotinum_t*, ssotinum_t*, dhelpl_t);
+typedef int (*ssoti_oo_to_fn)(const ssotinum_t*, const ssotinum_t*, ssotinum_t*, dhelpl_t);
 
 typedef struct { const char* name; soti_oo_to_fn soti_fn; ssoti_oo_to_fn ssoti_fn; double tol; }
     oo_op_t;

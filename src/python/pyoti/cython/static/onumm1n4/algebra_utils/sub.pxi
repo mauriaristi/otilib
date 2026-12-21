@@ -75,6 +75,7 @@ cdef object __sub__FX__(feomatm1n4 Flhs, object rhs, object out = None):
     # end if
   elif trhs == dmat:
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
       Fres = out
       feoarrm1n4_sub_FR_to( &Flhs.arr, &Rrhs.arr, &Fres.arr )
@@ -169,6 +170,7 @@ cdef object __sub__OX__(omatm1n4 Olhs, object rhs, object out = None):
     # end if
   elif trhs == dmat:
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
       Ores = out
       oarrm1n4_sub_OR_to( &Olhs.arr, &Rrhs.arr, &Ores.arr )
@@ -201,6 +203,7 @@ cdef object __sub__RX__(dmat Rlhs, object rhs, object out = None):
   PORPUSE: Subtraction between dmat and object.
 
   """
+  Rlhs._sync()
   #***************************************************************************************************
 
   
@@ -244,18 +247,13 @@ cdef object __sub__RX__(dmat Rlhs, object rhs, object out = None):
       res = feomatm1n4.create( &cFres )
     # end if
   elif trhs == omatm1n4:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm1n4_sub_RO_to( &Rlhs.arr, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm1n4_sub_RO( &Rlhs.arr, &Orhs.arr )
-      res = omatm1n4.create( &cOres )
-    # end if
+    return _static_binary("sub", Rlhs, rhs, out=out)
   elif trhs == dmat:
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
       Rres = out
+      Rres._check_out()
       darr_sub_RR_to( &Rlhs.arr, &Rrhs.arr, &Rres.arr )
     else:
       cRres = darr_sub_RR( &Rlhs.arr, &Rrhs.arr )
@@ -265,6 +263,7 @@ cdef object __sub__RX__(dmat Rlhs, object rhs, object out = None):
     rrhs = rhs
     if res_flag:
       Rres = out
+      Rres._check_out()
       darr_sub_Rr_to( &Rlhs.arr, rrhs, &Rres.arr )
     else:
       cRres = darr_sub_Rr( &Rlhs.arr, rrhs )
@@ -347,14 +346,7 @@ cdef object __sub__oX__(onumm1n4 olhs, object rhs, object out = None):
       res = feomatm1n4.create( &cFres )
     # end if
   elif trhs == omatm1n4:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm1n4_sub_oO_to( &olhs.num, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm1n4_sub_oO( &olhs.num, &Orhs.arr )
-      res = omatm1n4.create( &cOres )
-    # end if
+    return _static_binary("sub", olhs, rhs, out=out)
   elif trhs in number_types:
     rrhs = rhs
     if res_flag:
@@ -526,18 +518,13 @@ cdef object __sub__rX__(coeff_t rlhs, object rhs, object out = None):
       res = feomatm1n4.create( &cFres )
     # end if
   elif trhs == omatm1n4:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm1n4_sub_rO_to( rlhs, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm1n4_sub_rO( rlhs, &Orhs.arr )
-      res = omatm1n4.create( &cOres )
-    # end if
+    return _static_binary("sub", rlhs, rhs, out=out)
   elif trhs == dmat:
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
       Rres = out
+      Rres._check_out()
       darr_sub_rR_to( rlhs, &Rrhs.arr, &Rres.arr )
     else:
       cRres = darr_sub_rR( rlhs, &Rrhs.arr )

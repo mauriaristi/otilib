@@ -81,19 +81,20 @@ static oarrss_t make_soa(const bases_t* bases, bases_t k, uint64_t nrows, uint64
                          ord_t act){
 
     oarrss_t arr = oarrss_zeros(bases, k, nrows, ncols, trc);
-    uint64_t i, n = (1 + sshelp_ndir_total(k, trc)) * arr.size, per = arr.size;
+    uint64_t i, per = oarrss_size(&arr), n = (1 + sshelp_ndir_total(k, trc)) * per;
+    coeff_t* d = oarrss_data(&arr);
 
     for (i = 0; i < n; i++){
 
         // Blocks above the active order stay zero.
         if (i < per || i < (1 + (uint64_t)sshelp_order_offset(k, (ord_t)(act + 1))) * per
             || act >= trc){
-            arr.p_data[i] = rng_value();
+            d[i] = rng_value();
         }
 
     }
 
-    arr.act_order = (act < trc) ? act : trc;
+    oarrss_set_act_order(&arr, (act < trc) ? act : trc);
 
     return arr;
 
@@ -110,7 +111,7 @@ static arrss_t make_aos(uint64_t nrows, uint64_t ncols){
     arrss_t arr = arrss_zeros(nrows, ncols, 0);
     uint64_t i;
 
-    for (i = 0; i < arr.size; i++){
+    for (i = 0; i < arrss_size(&arr); i++){
 
         ssotinum_t num = make_scalar(SETS[i % 4], SIZES[i % 4], (ord_t)(1 + i % 4),
             (ord_t)(1 + (i % 3)));
@@ -151,15 +152,18 @@ static int same_soa(const oarrss_t* a, const oarrss_t* b){
 
     size_t nreal;
 
-    if (a->nbases != b->nbases || a->trc_order != b->trc_order || a->act_order != b->act_order
-        || a->nrows != b->nrows || a->ncols != b->ncols){
+    if (oarrss_nbases(a) != oarrss_nbases(b) || oarrss_trc_order(a) != oarrss_trc_order(b)
+        || oarrss_act_order(a) != oarrss_act_order(b)
+        || oarrss_nrows(a) != oarrss_nrows(b) || oarrss_ncols(a) != oarrss_ncols(b)){
         return 0;
     }
 
-    nreal = (size_t)(1 + sshelp_ndir_total(a->nbases, a->trc_order)) * a->size;
+    nreal = (size_t)(1 + sshelp_ndir_total(oarrss_nbases(a), oarrss_trc_order(a))) * oarrss_size(a);
 
-    return (a->nbases == 0 || memcmp(a->p_bases, b->p_bases, a->nbases * sizeof(bases_t)) == 0)
-        && (nreal == 0 || memcmp(a->p_data, b->p_data, nreal * sizeof(coeff_t)) == 0);
+    return (oarrss_nbases(a) == 0
+            || memcmp(oarrss_bases(a), oarrss_bases(b), oarrss_nbases(a) * sizeof(bases_t)) == 0)
+        && (nreal == 0
+            || memcmp(oarrss_data(a), oarrss_data(b), nreal * sizeof(coeff_t)) == 0);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -170,13 +174,13 @@ static int same_aos(const arrss_t* a, const arrss_t* b){
 
     uint64_t i;
 
-    if (a->nrows != b->nrows || a->ncols != b->ncols){
+    if (arrss_nrows(a) != arrss_nrows(b) || arrss_ncols(a) != arrss_ncols(b)){
         return 0;
     }
 
-    for (i = 0; i < a->size; i++){
+    for (i = 0; i < arrss_size(a); i++){
 
-        if (!same_scalar(&a->p_data[i], &b->p_data[i])){
+        if (!same_scalar(&arrss_data(a)[i], &arrss_data(b)[i])){
             return 0;
         }
 
@@ -375,7 +379,7 @@ static void test_zero_bases_kept(void){
     oarrss_t back;
 
     check(oarrss_save(PATH, &arr) == SSIO_OK && oarrss_read(PATH, &back) == SSIO_OK
-        && back.nbases == 3 && same_soa(&arr, &back), "zero coefficients keep their bases");
+        && oarrss_nbases(&back) == 3 && same_soa(&arr, &back), "zero coefficients keep their bases");
 
     oarrss_free(&back);
     oarrss_free(&arr);
@@ -427,8 +431,10 @@ static void test_bad_files(void){
     // Missing file, and missing directory on save.
     remove(PATH);
     check(ssoti_read(PATH, &s) == SSIO_ERR_OPEN && s.nbases == 0, "scalar read: missing file");
-    check(arrss_read(PATH, &a) == SSIO_ERR_OPEN && a.size == 0, "AoS read: missing file");
-    check(oarrss_read(PATH, &o) == SSIO_ERR_OPEN && o.size == 0, "SoA read: missing file");
+    check(arrss_read(PATH, &a) == SSIO_ERR_OPEN && arrss_size(&a) == 0,
+        "AoS read: missing file");
+    check(oarrss_read(PATH, &o) == SSIO_ERR_OPEN && oarrss_size(&o) == 0,
+          "SoA read: missing file");
     check(ssio_peek(PATH, &info) == SSIO_ERR_OPEN, "peek: missing file");
     check(oarrss_save("no_such_directory/x.bin", &soa) == SSIO_ERR_OPEN, "save: missing directory");
 
@@ -477,9 +483,9 @@ static void test_bad_files(void){
         status = oarrss_read(PATH, &o);
 
         if (cut < 4){
-            check(status == SSIO_ERR_MAGIC && o.size == 0, "SoA cut inside the magic");
+            check(status == SSIO_ERR_MAGIC && oarrss_size(&o) == 0, "SoA cut inside the magic");
         } else {
-            check(status == SSIO_ERR_TRUNCATED && o.size == 0, "SoA truncated file");
+            check(status == SSIO_ERR_TRUNCATED && oarrss_size(&o) == 0, "SoA truncated file");
         }
 
     }
@@ -492,7 +498,8 @@ static void test_bad_files(void){
     for (cut = 4; cut < n; cut += 23){
 
         spit(PATH, buf, cut);
-        check(arrss_read(PATH, &a) == SSIO_ERR_TRUNCATED && a.size == 0, "AoS truncated file");
+        check(arrss_read(PATH, &a) == SSIO_ERR_TRUNCATED && arrss_size(&a) == 0,
+            "AoS truncated file");
 
     }
 
@@ -522,7 +529,7 @@ static void test_bad_files(void){
     // Header fields.
     {
         uint8_t* bad = (uint8_t*)malloc(n);
-        uint16_t version = 2;
+        uint16_t version = 3;   // 2 is the current format (readers accept 1 and 2)
 
         memcpy(bad, buf, n);
         memcpy(bad + 4, &version, sizeof(version));
@@ -605,24 +612,28 @@ static void test_bad_files(void){
         memcpy(head + 24, &rows, sizeof(rows));
         head[6] = SSIO_TYPE_SOA;
         spit(PATH, head, 64);
-        check(oarrss_read(PATH, &o) == SSIO_ERR_FORMAT && o.size == 0, "SoA claiming 2^80 elements");
+        check(oarrss_read(PATH, &o) == SSIO_ERR_FORMAT && oarrss_size(&o) == 0,
+              "SoA claiming 2^80 elements");
 
         head[6] = SSIO_TYPE_AOS;
         head[12] = head[13] = head[14] = head[15] = 0;
         spit(PATH, head, 64);
-        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && a.size == 0, "AoS claiming 2^80 elements");
+        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && arrss_size(&a) == 0,
+            "AoS claiming 2^80 elements");
 
         // 2^20 x 2^20 fits in 64 bits but not in the file.
         rows = 1ULL << 20;
         memcpy(head + 16, &rows, sizeof(rows));
         memcpy(head + 24, &rows, sizeof(rows));
         spit(PATH, head, 64);
-        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && a.size == 0, "AoS claiming 2^40 elements");
+        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && arrss_size(&a) == 0,
+            "AoS claiming 2^40 elements");
 
         memcpy(head + 12, buf + 12, 4);
         head[6] = SSIO_TYPE_SOA;
         spit(PATH, head, 64);
-        check(oarrss_read(PATH, &o) == SSIO_ERR_FORMAT && o.size == 0, "SoA claiming 2^40 elements");
+        check(oarrss_read(PATH, &o) == SSIO_ERR_FORMAT && oarrss_size(&o) == 0,
+              "SoA claiming 2^40 elements");
 
         // 65535 bases at order 200: the coefficient count overflows.
         memcpy(head, buf, 64);
@@ -644,7 +655,8 @@ static void test_bad_files(void){
         buf[64 + 2] = 0xFF;
         buf[64 + 3] = 0xFF;
         spit(PATH, buf, n);
-        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && a.size == 0, "AoS record with a huge k");
+        check(arrss_read(PATH, &a) == SSIO_ERR_FORMAT && arrss_size(&a) == 0,
+            "AoS record with a huge k");
         free(buf);
     }
 

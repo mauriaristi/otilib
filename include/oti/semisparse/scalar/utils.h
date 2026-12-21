@@ -155,8 +155,8 @@ int ssutil_global_to_tuple(imdir_t idx, ord_t order, const bases_t* bases, bases
  * @param[in]     alpha Scale factor.
  * @param[in,out] dst   Destination runs, N_p(ku) * m reals.
  */
-void ssutil_expand_order_acc(const coeff_t* src, bases_t k, const bases_t* pos, bases_t ku, ord_t p,
-                             uint64_t m, coeff_t alpha, coeff_t* dst);
+int ssutil_expand_order_acc(const coeff_t* src, bases_t k, const bases_t* pos, bases_t ku, ord_t p,
+                            uint64_t m, coeff_t alpha, coeff_t* dst);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -189,7 +189,7 @@ ssotinum_t ssoti_extract_im(imdir_t idx, ord_t order, const ssotinum_t* num);
  * @param[in]     num   Number.
  * @param[in,out] res   Result; may alias @p num.
  */
-void ssoti_extract_im_to(imdir_t idx, ord_t order, const ssotinum_t* num, ssotinum_t* res);
+int ssoti_extract_im_to(imdir_t idx, ord_t order, const ssotinum_t* num, ssotinum_t* res);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -222,7 +222,7 @@ ssotinum_t ssoti_extract_deriv(imdir_t idx, ord_t order, const ssotinum_t* num);
  * @param[in]     num   Number.
  * @param[in,out] res   Result; may alias @p num.
  */
-void ssoti_extract_deriv_to(imdir_t idx, ord_t order, const ssotinum_t* num, ssotinum_t* res);
+int ssoti_extract_deriv_to(imdir_t idx, ord_t order, const ssotinum_t* num, ssotinum_t* res);
 
 /** @} */
 // -------------------------------------------------------------------------------------------------------
@@ -240,8 +240,8 @@ void ssoti_extract_deriv_to(imdir_t idx, ord_t order, const ssotinum_t* num, sso
  * @param[in]     num2  Second operand.
  * @param[in,out] res   Result; may alias either operand.
  */
-void ssoti_trunc_sub_to(ord_t order, const ssotinum_t* num1, const ssotinum_t* num2,
-                        ssotinum_t* res);
+int ssoti_trunc_sub_to(ord_t order, const ssotinum_t* num1, const ssotinum_t* num2,
+                       ssotinum_t* res);
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -341,8 +341,8 @@ void ssoti_scatter_order_im(ord_t p, const ssotinum_t* num, ndir_t width, coeff_
  * @param[in]     stride Distance between consecutive values, in reals.
  * @param[in,out] num    Number.
  */
-void ssoti_add_order_im_global(ord_t p, const coeff_t* vals, ndir_t nvals, uint64_t stride,
-                               ssotinum_t* num);
+int ssoti_add_order_im_global(ord_t p, const coeff_t* vals, ndir_t nvals, uint64_t stride,
+                              ssotinum_t* num);
 // -------------------------------------------------------------------------------------------------------
 
 

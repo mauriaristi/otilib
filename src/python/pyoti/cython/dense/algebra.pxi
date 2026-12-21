@@ -8,7 +8,9 @@
 # ********************************************************************************************************
 def dot(lhs, rhs, out=None):
     """
-    Multiply two dense matrices.
+    Multiply two dense arrays with numpy.dot's rules for ndim <= 2 (contracts 11.3 I3): 1-D @ 1-D is the
+    inner product (an OTI scalar), a 1-D left operand is a row and a 1-D right operand a column, the
+    promoted axis removed.
 
     Parameters
     ----------
@@ -17,17 +19,23 @@ def dot(lhs, rhs, out=None):
     rhs : omat or arro
         Right factor.
     out : omat or arro, optional
-        Holder for the product.
+        Holder for the product (extra leading axes of extent 1 allowed, rule S1b).
 
     Returns
     -------
-    omat or arro
-        Matrix product, or None when ``out`` is given.
+    omat or arro or otinum
+        Product (``out`` itself when it is given).
     """
 
     if isinstance(lhs, _dnfe) or isinstance(rhs, _dnfe):
 
         return _fe_dot(lhs, rhs, out)
+
+    # end if
+
+    if isinstance(lhs, omat) and isinstance(rhs, omat):
+
+        return _soa_matmul(lhs, rhs, True, out)
 
     # end if
 
@@ -40,7 +48,8 @@ def dot(lhs, rhs, out=None):
 # ********************************************************************************************************
 def matmul(lhs, rhs, out=None):
     """
-    Multiply two dense matrices.
+    Multiply two dense arrays with numpy.matmul's rules (contracts 11.3 I3): 1-D operands promoted and
+    the promoted axis removed, batch axes broadcast.
 
     Parameters
     ----------
@@ -48,18 +57,24 @@ def matmul(lhs, rhs, out=None):
         Left factor.
     rhs : omat or arro
         Right factor.
-    out : omat or arro, optional
-        Holder for the product.
+    out : otinum or omat or arro, optional
+        Holder for the product (extra leading axes of extent 1 allowed, rule S1b).
 
     Returns
     -------
-    omat or arro
-        Matrix product, or None when ``out`` is given.
+    omat or arro or otinum
+        Product (``out`` itself when it is given).
     """
 
     if isinstance(lhs, _dnfe) or isinstance(rhs, _dnfe):
 
         return _fe_dot(lhs, rhs, out)
+
+    # end if
+
+    if isinstance(lhs, omat) and isinstance(rhs, omat):
+
+        return _soa_matmul(lhs, rhs, False, out)
 
     # end if
 
@@ -86,12 +101,40 @@ def sum(lhs, rhs, out=None):
     Returns
     -------
     object
-        Sum, or None when ``out`` is given.
+        Sum (``out`` itself when it is given).
     """
+
+    cdef object res
 
     if isinstance(lhs, _dnfe) or isinstance(rhs, _dnfe):
 
         return _fe_arith("add", lhs, rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(out, omat):
+
+        if isinstance(lhs, omat):
+
+            res = _array_binary(lhs, rhs, "add", False, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        elif isinstance(rhs, omat):
+
+            res = _array_binary(rhs, lhs, "add", True, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        # end if
 
     # end if
 
@@ -118,12 +161,40 @@ def sub(lhs, rhs, out=None):
     Returns
     -------
     object
-        Difference, or None when ``out`` is given.
+        Difference (``out`` itself when it is given).
     """
+
+    cdef object res
 
     if isinstance(lhs, _dnfe) or isinstance(rhs, _dnfe):
 
         return _fe_arith("sub", lhs, rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(out, omat):
+
+        if isinstance(lhs, omat):
+
+            res = _array_binary(lhs, rhs, "sub", False, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        elif isinstance(rhs, omat):
+
+            res = _array_binary(rhs, lhs, "sub", True, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        # end if
 
     # end if
 
@@ -150,12 +221,40 @@ def mul(lhs, rhs, out=None):
     Returns
     -------
     object
-        Product, or None when ``out`` is given.
+        Product (``out`` itself when it is given).
     """
+
+    cdef object res
 
     if isinstance(lhs, _dnfe) or isinstance(rhs, _dnfe):
 
         return _fe_arith("mul", lhs, rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(out, omat):
+
+        if isinstance(lhs, omat):
+
+            res = _array_binary(lhs, rhs, "mul", False, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        elif isinstance(rhs, omat):
+
+            res = _array_binary(rhs, lhs, "mul", True, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        # end if
 
     # end if
 
@@ -182,12 +281,40 @@ def div(lhs, rhs, out=None):
     Returns
     -------
     object
-        Quotient, or None when ``out`` is given.
+        Quotient (``out`` itself when it is given).
     """
+
+    cdef object res
 
     if isinstance(lhs, _dnfe) or isinstance(rhs, _dnfe):
 
         return _fe_arith("div", lhs, rhs, out)
+
+    # end if
+
+    if out is not None and isinstance(out, omat):
+
+        if isinstance(lhs, omat):
+
+            res = _array_binary(lhs, rhs, "div", False, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        elif isinstance(rhs, omat):
+
+            res = _array_binary(rhs, lhs, "div", True, out)
+
+            if res is not NotImplemented:
+
+                return res
+
+            # end if
+
+        # end if
 
     # end if
 
@@ -212,8 +339,27 @@ def neg(val, out=None):
     Returns
     -------
     otinum or omat or arro
-        Negated operand, or None when ``out`` is given.
+        Negated operand (``out`` itself when it is given).
     """
+
+    cdef omat soa, target
+    cdef int status
+
+    if out is not None and isinstance(val, omat) and isinstance(out, omat):
+
+        soa = val
+        target = _soa_out_target(<omat>out, soa.shape)
+
+        with nogil:
+
+            status = oarr_neg_to(&soa.arr, &target.arr, _dhl)
+
+        # end with
+
+        _status("neg", status)
+        return out
+
+    # end if
 
     return _finish(-val, out)
 
@@ -236,7 +382,7 @@ def abs(val, out=None):
     Returns
     -------
     otinum or omat or arro
-        Absolute value, or None when ``out`` is given.
+        Absolute value (``out`` itself when it is given).
     """
 
     return _finish(_builtins.abs(val), out)
@@ -262,7 +408,7 @@ def norm(arr, p=2.0, out=None):
     Returns
     -------
     otinum
-        Norm, or None when ``out`` is given.
+        Norm (``out`` itself when it is given).
 
     Raises
     ------
@@ -306,8 +452,11 @@ def transpose(arr, out=None):
     Returns
     -------
     omat or arro
-        Transposed copy, or None when ``out`` is given.
+        Transposed copy (``out`` itself when it is given).
     """
+
+    cdef omat soa, target
+    cdef int status
 
     if isinstance(arr, _dnfe):
 
@@ -318,6 +467,22 @@ def transpose(arr, out=None):
     if not isinstance(arr, (omat, arro)):
 
         raise TypeError("Unsupported types at transpose operation.")
+
+    # end if
+
+    if out is not None and isinstance(arr, omat) and isinstance(out, omat):
+
+        soa = arr
+        target = _soa_out_target(<omat>out, tuple(reversed(soa.shape)))
+
+        with nogil:
+
+            status = oarr_transpose_to(&soa.arr, &target.arr, _dhl)
+
+        # end with
+
+        _status("transpose", status)
+        return out
 
     # end if
 
@@ -366,7 +531,7 @@ def truncate(humdir, val, out=None):
     Returns
     -------
     otinum or omat or arro
-        Truncated copy, or None when ``out`` is given.
+        Truncated copy (``out`` itself when it is given).
     """
 
     return _finish(val.truncate(humdir), out)
@@ -392,7 +557,7 @@ def get_im(humdir, val, out=None):
     Returns
     -------
     otinum or omat or arro
-        Coefficient as the real part of the result, or None when ``out`` is given.
+        Coefficient as the real part of the result (``out`` itself when it is given).
     """
 
     return _finish(_direction_holder(val, val.get_im(humdir)), out)
@@ -418,7 +583,7 @@ def get_deriv(humdir, val, out=None):
     Returns
     -------
     otinum or omat or arro
-        Derivative as the real part of the result, or None when ``out`` is given.
+        Derivative as the real part of the result (``out`` itself when it is given).
     """
 
     return _finish(_direction_holder(val, val.get_deriv(humdir)), out)
@@ -469,6 +634,170 @@ cdef object _direction_holder(object val, object values):
     # end if
 
     raise TypeError("expected a dense scalar or array")
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef int _parse_tensordot_axes(object axes, int32_t *out_naxes, int32_t *ax_a, int32_t *ax_b,
+                               bint *has_lists) except -1:
+    """
+    Parse NumPy-style ``tensordot`` ``axes`` argument into C arrays.
+    """
+
+    cdef object item_a, item_b
+    cdef list la, lb
+    cdef int32_t i, n
+
+    if isinstance(axes, (int, np.integer)) and not isinstance(axes, bool):
+
+        n = <int32_t>axes
+
+        if n < 0 or n > OTI_ND_MAXDIM:
+
+            raise ValueError("tensordot: axes must be in [0, {}], got {}".format(OTI_ND_MAXDIM, n))
+
+        # end if
+
+        out_naxes[0] = n
+        has_lists[0] = False
+        return 0
+
+    # end if
+
+    pair = tuple(axes)
+
+    if len(pair) != 2:
+
+        raise ValueError("tensordot: axes must be an int or a 2-tuple (axes_a, axes_b)")
+
+    # end if
+
+    item_a = pair[0]
+    item_b = pair[1]
+
+    if isinstance(item_a, (int, np.integer)) and not isinstance(item_a, bool):
+        la = [int(item_a)]
+    else:
+        la = [int(x) for x in item_a]
+
+    if isinstance(item_b, (int, np.integer)) and not isinstance(item_b, bool):
+        lb = [int(item_b)]
+    else:
+        lb = [int(x) for x in item_b]
+
+    if len(la) != len(lb) or len(la) > OTI_ND_MAXDIM:
+
+        raise ValueError("tensordot: axes_a and axes_b must have the same length <= {}".format(
+            OTI_ND_MAXDIM))
+
+    # end if
+
+    n = <int32_t>len(la)
+
+    for i in range(n):
+
+        ax_a[i] = <int32_t>la[i]
+        ax_b[i] = <int32_t>lb[i]
+
+    # end for
+
+    out_naxes[0] = n
+    has_lists[0] = True
+    return 0
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def tensordot(A, B, axes=2):
+    """
+    Tensor dot product along specified axes for dense OTI arrays.
+    """
+
+    cdef int32_t naxes = 0
+    cdef int32_t ax_a[OTI_ND_MAXDIM]
+    cdef int32_t ax_b[OTI_ND_MAXDIM]
+    cdef bint has_lists = False
+    cdef bint is_aos = isinstance(A, arro) and isinstance(B, arro)
+    cdef omat a_soa, b_soa, res
+    cdef int status
+
+    if isinstance(A, omat) and isinstance(B, omat):
+
+        a_soa = A
+        b_soa = B
+
+    elif is_aos:
+
+        a_soa = _to_soa(A)
+        b_soa = _to_soa(B)
+
+    else:
+
+        raise TypeError("tensordot expects two dense arrays of the same layout")
+
+    # end if
+
+    _parse_tensordot_axes(axes, &naxes, ax_a, ax_b, &has_lists)
+    res = omat.__new__(omat)
+    oarr_init_empty(&res.arr)
+
+    with nogil:
+
+        status = oarr_tensordot_to(&a_soa.arr, &b_soa.arr, naxes,
+                                   ax_a if has_lists else NULL,
+                                   ax_b if has_lists else NULL,
+                                   &res.arr, _dhl)
+
+    # end with
+
+    _soa_ok("tensordot", status, &res.arr)
+    return _to_aos(res) if is_aos else res
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def kron(A, B):
+    """
+    Kronecker product of two dense OTI arrays.
+    """
+
+    cdef bint is_aos = isinstance(A, arro) and isinstance(B, arro)
+    cdef omat a_soa, b_soa, res
+    cdef int status
+
+    if isinstance(A, omat) and isinstance(B, omat):
+
+        a_soa = A
+        b_soa = B
+
+    elif is_aos:
+
+        a_soa = _to_soa(A)
+        b_soa = _to_soa(B)
+
+    else:
+
+        raise TypeError("kron expects two dense arrays of the same layout")
+
+    # end if
+
+    res = omat.__new__(omat)
+    oarr_init_empty(&res.arr)
+
+    with nogil:
+
+        status = oarr_kron_to(&a_soa.arr, &b_soa.arr, &res.arr, _dhl)
+
+    # end with
+
+    _soa_ok("kron", status, &res.arr)
+    return _to_aos(res) if is_aos else res
 
 # end function
 # --------------------------------------------------------------------------------------------------------

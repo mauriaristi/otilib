@@ -36,8 +36,9 @@ cdef csro_t _csr_view(csr_matrix K) except *:
     cdef np.ndarray indptr = K._indptr
 
     if (K._val is None or indptr is None or K._indices is None
-            or <uint64_t>indptr.shape[0] != K._nrows + 1 or indptr[K._nrows] != <int64_t>K._val.arr.size
-            or <uint64_t>len(K._indices) != K._val.arr.size):
+            or <uint64_t>indptr.shape[0] != K._nrows + 1
+            or indptr[K._nrows] != <int64_t>oarr_size(&K._val.arr)
+            or <uint64_t>len(K._indices) != oarr_size(&K._val.arr)):
 
         raise ValueError("csr_matrix: inconsistent pattern and values")
 
@@ -90,6 +91,11 @@ cdef void _csr_status(str operation, int status) except *:
     elif status == CSRO_ERR_ORDER:
 
         raise ValueError("{}: order out of range".format(operation))
+
+    elif status == OTI_ERR_BUSY:
+
+        raise BufferError("{}: the result array is a view or shared with views or exports".format(
+            operation))
 
     # end if
 
@@ -309,9 +315,17 @@ cdef void _csr_fill_from_lil(csr_matrix K, lil_matrix lil):
     cdef omat val = omat.__new__(omat)
     cdef np.ndarray indices = np.empty(int(lil.lil.nnz), dtype=np.int64)
     cdef np.ndarray indptr = np.empty(int(lil.lil.nrows) + 1, dtype=np.int64)
+    cdef int64_t *p_ind = <int64_t *>np.PyArray_DATA(indices)
+    cdef int64_t *p_ptr = <int64_t *>np.PyArray_DATA(indptr)
+    cdef int status
 
-    _csr_status("tocsr", lilo_to_csr(&lil.lil, &val.arr, <int64_t *>np.PyArray_DATA(indices),
-                                     <int64_t *>np.PyArray_DATA(indptr)))
+    with nogil:
+
+        status = lilo_to_csr(&lil.lil, &val.arr, p_ind, p_ptr)
+
+    # end with
+
+    _csr_status("tocsr", status)
 
     K._val = val
     K._indices = _csr_immutable(indices)
@@ -364,7 +378,11 @@ cdef omat _csr_values(object data, uint64_t nnz):
 
         elif data.shape == (1, nnz):
 
-            return data.T
+            return data.T.copy()
+
+        elif data.shape == (nnz,):
+
+            return data.reshape((nnz, 1)).copy()
 
         # end if
 
@@ -445,13 +463,8 @@ cdef omat _csr_operand(object value, str operation):
 
         # end try
 
-        if real.ndim == 1:
-
-            real = real.reshape(-1, 1)
-
-        # end if
-
-        return omat.from_real(real)
+        # NumPy shapes (contracts 11.2): a 1-D input stays a vector.
+        return _soa_from_numpy(real, 0)
 
     # end if
 
@@ -480,10 +493,38 @@ cdef omat _csr_matmul(csr_matrix K, object other):
     """
 
     cdef omat x = _csr_operand(other, "matmul")
-    cdef omat result = omat.__new__(omat)
+    cdef omat result
     cdef csro_t view = _csr_view(K)
+    cdef bint vector = x.ndim == 1
+    cdef int status
 
-    _csr_status("matmul", csro_matmul_to(&view, &x.arr, &result.arr, _dhl))
+    # csr @ b: (m,) for b (n,), (m, k) for b (n, k) (contracts 11.3, k14).
+    if vector:
+
+        x = x[:, None]
+
+    elif x.ndim != 2:
+
+        raise ValueError("matmul: the dense operand must be 1-D or 2-D, got shape {}".format(x.shape))
+
+    # end if
+
+    result = omat.__new__(omat)
+
+    with nogil:
+
+        status = csro_matmul_to(&view, &x.arr, &result.arr, _dhl)
+
+    # end with
+
+    _csr_status("matmul", status)
+
+    if vector:
+
+        _soa_relabel(result, (result.shape[0],))
+
+    # end if
+
     return result
 
 # end function
@@ -517,6 +558,7 @@ cdef csr_matrix _csr_combine(csr_matrix lhs, csr_matrix rhs):
     cdef uint64_t r
     cdef int64_t t
     cdef int status
+    cdef bint is_get_err = False
 
     if lhs.shape != rhs.shape:
 
@@ -538,32 +580,59 @@ cdef csr_matrix _csr_combine(csr_matrix lhs, csr_matrix rhs):
 
         ptr = <const int64_t *>np.PyArray_DATA(<np.ndarray>term._indptr)
         idx = <const int64_t *>np.PyArray_DATA(<np.ndarray>term._indices)
+        status = DN_OK
+        is_get_err = False
 
-        for r in range(term._nrows):
+        with nogil:
 
-            for t in range(ptr[r], ptr[r + 1]):
+            for r in range(term._nrows):
 
-                status = oarr_get_item_to(<uint64_t>t, 0, &term._val.arr, &tmp)
+                for t in range(ptr[r], ptr[r + 1]):
+
+                    status = oarr_get_item_to(<uint64_t>t, 0, &term._val.arr, &tmp)
+
+                    if status != DN_OK:
+
+                        is_get_err = True
+                        break
+
+                    # end if
+
+                    status = lilo_add(&lil.lil, r, <uint64_t>idx[t], &tmp, _dhl)
+
+                    if status != CSRO_OK:
+
+                        break
+
+                    # end if
+
+                # end for
 
                 if status != DN_OK:
 
-                    oti_free(&tmp)
-                    _status("add", status)
-
-                # end if
-
-                status = lilo_add(&lil.lil, r, <uint64_t>idx[t], &tmp, _dhl)
-
-                if status != CSRO_OK:
-
-                    oti_free(&tmp)
-                    _csr_status("add", status)
+                    break
 
                 # end if
 
             # end for
 
-        # end for
+        # end with
+
+        if status != DN_OK:
+
+            oti_free(&tmp)
+
+            if is_get_err:
+
+                _status("add", status)
+
+            else:
+
+                _csr_status("add", status)
+
+            # end if
+
+        # end if
 
     # end for
 
@@ -692,16 +761,18 @@ def _csr_solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
     Returns
     -------
     omat
-        Solution, or None when ``out`` is given.
+        Solution (``out`` itself when it is given).
     """
 
     cdef csr_matrix K = K_in
     cdef omat b = _csr_operand(b_in, "solve")
+    cdef bint vector = b.ndim == 1
     cdef omat u
     cdef csro_t view = _csr_view(K)
     cdef ord_t n
     cdef uint64_t start, count
     cdef object solve_fn, blocks
+    cdef int status
 
     if K._nrows != K._ncols:
 
@@ -709,31 +780,64 @@ def _csr_solve(K_in, b_in, out=None, solver='SuperLU', solver_args=None):
 
     # end if
 
-    if b.arr.nrows != K._nrows:
+    # The solution has the shape of b (contracts 11.3, k14): a vector is solved as a column.
+    if vector:
 
-        raise ValueError("solve: right-hand side has {} rows, expected {}".format(b.arr.nrows,
+        b = b[:, None]
+
+    elif b.ndim != 2:
+
+        raise ValueError("solve: the right-hand side must be 1-D or 2-D, got shape {}".format(b.shape))
+
+    # end if
+
+    if oarr_nrows(&b.arr) != K._nrows:
+
+        raise ValueError("solve: right-hand side has {} rows, expected {}".format(oarr_nrows(&b.arr),
                                                                                   K._nrows))
 
     # end if
 
     # The solution layout first: a size overflow raises before a possibly expensive factorization.
     u = omat.__new__(omat)
-    _csr_status("solve", csro_solve_init(&view, &b.arr, &u.arr))
+
+    with nogil:
+
+        status = csro_solve_init(&view, &b.arr, &u.arr)
+
+    # end with
+
+    _csr_status("solve", status)
     solve_fn = _csr_factor(K, solver, {} if solver_args is None else dict(solver_args))
 
-    if u.arr.size > 0:
+    if oarr_size(&u.arr) > 0:
 
         blocks = _soa_blocks(u)
-        _csr_solve_blocks(solve_fn, blocks[0:1], u.arr.nrows, u.arr.ncols)
+        _csr_solve_blocks(solve_fn, blocks[0:1], oarr_nrows(&u.arr), oarr_ncols(&u.arr))
 
-        for n in range(1, u.arr.trc_order + 1):
+        for n in range(1, oarr_trc_order(&u.arr) + 1):
 
-            _csr_status("solve", csro_solve_rhs(&view, &u.arr, n, _dhl))
-            start = 1 + sshelp_order_offset(u.arr.nact, n)
-            count = sshelp_ndir_order(u.arr.nact, n)
-            _csr_solve_blocks(solve_fn, blocks[start:start + count], u.arr.nrows, u.arr.ncols)
+            with nogil:
+
+                status = csro_solve_rhs(&view, &u.arr, n, _dhl)
+
+            # end with
+
+            _csr_status("solve", status)
+            start = 1 + sshelp_order_offset(oarr_nact(&u.arr), n)
+            count = sshelp_ndir_order(oarr_nact(&u.arr), n)
+            _csr_solve_blocks(solve_fn, blocks[start:start + count], oarr_nrows(&u.arr),
+                              oarr_ncols(&u.arr))
 
         # end for
+
+        del blocks
+
+    # end if
+
+    if vector:
+
+        _soa_relabel(u, (u.shape[0],))
 
     # end if
 
@@ -764,22 +868,83 @@ cdef omat _csr_extract(omat val, object hum_dir, bint deriv):
     """
 
     cdef tuple pair = _direction(hum_dir)
-    cdef oarr_t res = oarr_init()
+    cdef imdir_t idx = pair[0]
+    cdef ord_t d_ord = pair[1]
+    cdef omat res = omat.__new__(omat)
     cdef int status
 
-    if deriv:
+    with nogil:
 
-        status = oarr_extract_deriv_to(pair[0], pair[1], &val.arr, &res)
+        if deriv:
+
+            status = oarr_extract_deriv_to(idx, d_ord, &val.arr, &res.arr)
+
+        else:
+
+            status = oarr_extract_im_to(idx, d_ord, &val.arr, &res.arr)
+
+        # end if
+
+    # end with
+
+    _soa_ok("extract", status, &res.arr)
+
+    return res
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef object _csr_real(csr_matrix K, bint writeable):
+    """
+    The real part of a CSR matrix as a SciPy CSR matrix over the real block (contracts 11.11).
+
+    Parameters
+    ----------
+    K : csr_matrix
+        Matrix.
+    writeable : bool
+        Writable ``data`` (the internal or the explicit writable path).
+
+    Returns
+    -------
+    scipy.sparse.csr_matrix
+        Real part sharing memory; the canonical flags are truthful.
+    """
+
+    cdef object real = _sci_spr.csr_matrix((K._nrows, K._ncols), dtype=np.float64)
+    cdef object data = _soa_export(K._val, 0, writeable).reshape(-1)
+    cdef object indptr = np.asarray(K._indptr)
+    cdef object indices = np.asarray(K._indices)
+    cdef object steps
+    cdef bint canonical
+
+    real.data = data
+    real.indices = K._indices
+    real.indptr = K._indptr
+
+    # Every row's indices strictly increasing: sorted, and no duplicates (SciPy's canonical format).
+    steps = np.diff(indices) > 0
+
+    if indices.size > 1:
+
+        # Differences that cross a row boundary do not count.
+        boundary = np.zeros(indices.size - 1, dtype=bool)
+        starts = indptr[1:-1]
+        starts = starts[(starts > 0) & (starts < indices.size)]
+        boundary[starts - 1] = True
+        canonical = bool(np.all(steps | boundary))
 
     else:
 
-        status = oarr_extract_im_to(pair[0], pair[1], &val.arr, &res)
+        canonical = True
 
     # end if
 
-    _soa_ok("extract", status, &res)
-
-    return omat.wrap(res)
+    real.has_canonical_format = canonical
+    real.has_sorted_indices = canonical
+    return real
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -794,6 +959,9 @@ cdef class csr_matrix:
     nnz x 1 SoA array of values: one nact for the whole matrix, one real nnz-vector per
     direction. ``real`` is a SciPy CSR matrix that shares the real block (no copy).
     """
+
+    # Make NumPy defer to the reflected operators of this class instead of broadcasting over it.
+    __array_ufunc__ = None
 
     # ****************************************************************************************************
     def __init__(self, arg1, shape=None, copy=True, preserve_in=False):
@@ -823,6 +991,7 @@ cdef class csr_matrix:
         cdef csr_matrix new = csr_matrix.__new__(csr_matrix)
         cdef object nrows, ncols
         cdef csro_t view
+        cdef int status
 
         # Everything is built into `new` and committed only after every check has passed, so a
         # failure leaves a live matrix (a second __init__ call) unchanged.
@@ -916,15 +1085,23 @@ cdef class csr_matrix:
 
         # end if
 
-        if new._indptr[new._nrows] != new._val.arr.size or len(new._indices) != new._val.arr.size:
+        if (new._indptr[new._nrows] != oarr_size(&new._val.arr)
+                or len(new._indices) != oarr_size(&new._val.arr)):
 
             raise ValueError("csr_matrix: indptr[nrows] = {} and {} indices for {} values".format(
-                int(new._indptr[new._nrows]), len(new._indices), new._val.arr.size))
+                int(new._indptr[new._nrows]), len(new._indices), oarr_size(&new._val.arr)))
 
         # end if
 
         view = _csr_view(new)
-        _csr_status("csr_matrix", csro_check(&view))
+
+        with nogil:
+
+            status = csro_check(&view)
+
+        # end with
+
+        _csr_status("csr_matrix", status)
 
         # Commit.
         self._val = new._val
@@ -1039,7 +1216,7 @@ cdef class csr_matrix:
             Truncation order of the values.
         """
 
-        return self._val.arr.trc_order
+        return oarr_trc_order(&self._val.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1065,13 +1242,11 @@ cdef class csr_matrix:
     @property
     def real(self):
         """
-        Return the real part as a SciPy CSR matrix sharing memory with this matrix.
-
-        Writing into its ``data`` changes the real part of this matrix; the index arrays are
-        read-only. The SciPy matrix keeps this one alive. It is a view for reading and writing
-        values only: SciPy calls that change the structure or need writable indices
-        (``eliminate_zeros``, ``sort_indices``, ``sum_duplicates``, ``spsolve`` through
-        scikit-umfpack, which rejects read-only int64 indices) need ``K.real.copy()``.
+        Return the real part as a read-only SciPy CSR matrix sharing memory with this matrix (contracts
+        11.11): its ``data`` is a read-only view of the real block, the index arrays are read-only, and
+        ``has_sorted_indices`` / ``has_canonical_format`` are computed from the pattern (an OTI CSR may
+        hold unsorted or duplicate indices). ``K.real.copy()`` gives a canonical writable SciPy matrix;
+        ``K.get_real(writeable=True)`` a writable view.
 
         Returns
         -------
@@ -1079,11 +1254,29 @@ cdef class csr_matrix:
             Real part, no copy.
         """
 
-        real = _sci_spr.csr_matrix((self._nrows, self._ncols), dtype=np.float64)
-        real.data = _soa_blocks(self._val)[0]
-        real.indices = self._indices
-        real.indptr = self._indptr
-        return real
+        return _csr_real(self, False)
+
+    # end function
+    # ----------------------------------------------------------------------------------------------------
+
+    # ****************************************************************************************************
+    def get_real(self, writeable=False):
+        """
+        Return the real part as a SciPy CSR matrix sharing memory with this matrix.
+
+        Parameters
+        ----------
+        writeable : bool
+            With True its ``data`` is writable and writes reach this matrix (the real block; no
+            active-order change is needed, contracts 7.4). Default: read-only, as ``real``.
+
+        Returns
+        -------
+        scipy.sparse.csr_matrix
+            Real part, no copy.
+        """
+
+        return _csr_real(self, writeable)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1155,8 +1348,15 @@ cdef class csr_matrix:
 
         cdef omat result = omat.__new__(omat)
         cdef csro_t view = _csr_view(self)
+        cdef int status
 
-        _csr_status("toarray", csro_to_dense(&view, &result.arr))
+        with nogil:
+
+            status = csro_to_dense(&view, &result.arr)
+
+        # end with
+
+        _csr_status("toarray", status)
         return result
 
     # end function
@@ -1265,35 +1465,60 @@ cdef class csr_matrix:
         cdef int64_t t
         cdef const int64_t *ptr = <const int64_t *>np.PyArray_DATA(<np.ndarray>self._indptr)
         cdef const int64_t *idx = <const int64_t *>np.PyArray_DATA(<np.ndarray>self._indices)
-        cdef int status
+        cdef int status = DN_OK
+        cdef bint is_get_err = False
 
-        for r in range(self._nrows):
+        with nogil:
 
-            for t in range(ptr[r], ptr[r + 1]):
+            for r in range(self._nrows):
 
-                status = oarr_get_item_to(<uint64_t>t, 0, &self._val.arr, &tmp)
+                for t in range(ptr[r], ptr[r + 1]):
+
+                    status = oarr_get_item_to(<uint64_t>t, 0, &self._val.arr, &tmp)
+
+                    if status != DN_OK:
+
+                        is_get_err = True
+                        break
+
+                    # end if
+
+                    status = lilo_add(&result.lil, r, <uint64_t>idx[t], &tmp, _dhl)
+
+                    if status != CSRO_OK:
+
+                        break
+
+                    # end if
+
+                # end for
 
                 if status != DN_OK:
 
-                    oti_free(&tmp)
-                    _status("tolil", status)
-
-                # end if
-
-                status = lilo_add(&result.lil, r, <uint64_t>idx[t], &tmp, _dhl)
-
-                if status != CSRO_OK:
-
-                    oti_free(&tmp)
-                    _csr_status("tolil", status)
+                    break
 
                 # end if
 
             # end for
 
-        # end for
+        # end with
 
         oti_free(&tmp)
+
+        if status != DN_OK:
+
+            if is_get_err:
+
+                _status("tolil", status)
+
+            else:
+
+                _csr_status("tolil", status)
+
+            # end if
+
+        # end if
+
         return result
 
     # end function
@@ -1534,7 +1759,7 @@ cdef class csr_matrix:
         Returns
         -------
         omat
-            Product, or None when ``out`` is given.
+            Product (``out`` itself when it is given).
         """
 
         return _finish(_csr_matmul(self, other), out)
@@ -1871,8 +2096,15 @@ cdef class lil_matrix:
         cdef uint64_t r, e
         cdef int64_t t
         cdef list row
+        cdef int status
 
-        _csr_status("sorted", lilo_sorted(&self.lil, p_perm, p_ptr))
+        with nogil:
+
+            status = lilo_sorted(&self.lil, p_perm, p_ptr)
+
+        # end with
+
+        _csr_status("sorted", status)
 
         for r in range(self.lil.nrows):
 
@@ -2104,6 +2336,7 @@ cdef class lil_matrix:
 
         cdef Py_ssize_t ii = i, jj = j
         cdef otinum num
+        cdef int status
 
         if ii < 0 or jj < 0 or <uint64_t>ii >= self.lil.nrows or <uint64_t>jj >= self.lil.ncols:
 
@@ -2112,7 +2345,14 @@ cdef class lil_matrix:
         # end if
 
         num = value if type(value) is otinum else otinum(value)
-        _csr_status("add", lilo_add(&self.lil, <uint64_t>ii, <uint64_t>jj, &num.num, _dhl))
+
+        with nogil:
+
+            status = lilo_add(&self.lil, <uint64_t>ii, <uint64_t>jj, &num.num, _dhl)
+
+        # end with
+
+        _csr_status("add", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -2148,6 +2388,9 @@ cdef class lil_matrix:
         cdef np.ndarray r = np.ascontiguousarray(rows, dtype=np.int64).reshape(-1)
         cdef np.ndarray c = np.ascontiguousarray(cols, dtype=np.int64).reshape(-1)
         cdef omat blk = _csr_operand(block, "lil_matrix.add_block")
+        cdef const uint64_t *p_r
+        cdef const uint64_t *p_c
+        cdef uint64_t nr, nc
         cdef int status
 
         if (r.size and r.min() < 0) or (c.size and c.min() < 0):
@@ -2157,8 +2400,16 @@ cdef class lil_matrix:
         # end if
 
         # Nonnegative int64 indices read as uint64 unchanged.
-        status = lilo_add_block(&self.lil, <const uint64_t *>np.PyArray_DATA(r), r.size,
-                                 <const uint64_t *>np.PyArray_DATA(c), c.size, &blk.arr, _dhl)
+        p_r = <const uint64_t *>np.PyArray_DATA(r)
+        p_c = <const uint64_t *>np.PyArray_DATA(c)
+        nr = r.size
+        nc = c.size
+
+        with nogil:
+
+            status = lilo_add_block(&self.lil, p_r, nr, p_c, nc, &blk.arr, _dhl)
+
+        # end with
 
         if status == CSRO_ERR_INDEX:
 
@@ -2189,8 +2440,15 @@ cdef class lil_matrix:
         """
 
         cdef lil_matrix result = lil_matrix(self.shape)
+        cdef int status
 
-        _csr_status("copy", lilo_copy_to(&self.lil, &result.lil))
+        with nogil:
+
+            status = lilo_copy_to(&self.lil, &result.lil)
+
+        # end with
+
+        _csr_status("copy", status)
         return result
 
     # end function
@@ -2245,15 +2503,26 @@ cdef class lil_matrix:
         """
 
         cdef lil_matrix result = lil_matrix(self.shape)
-        cdef uint64_t e
+        cdef uint64_t e, nnz = self.lil.nnz
+        cdef int status = CSRO_OK
 
-        for e in range(self.lil.nnz):
+        with nogil:
 
-            _csr_status("zeros_like", lilo_set_r(&result.lil, self.lil.p_row[e], self.lil.p_col[e],
-                                                 0.0))
+            for e in range(nnz):
 
-        # end for
+                status = lilo_set_r(&result.lil, self.lil.p_row[e], self.lil.p_col[e], 0.0)
 
+                if status != CSRO_OK:
+
+                    break
+
+                # end if
+
+            # end for
+
+        # end with
+
+        _csr_status("zeros_like", status)
         return result
 
     # end function

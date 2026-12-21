@@ -60,6 +60,14 @@ pyoti.real module
    :undoc-members:
    :show-inheritance:
 
+pyoti.semisparse module
+-----------------------
+
+.. automodule:: pyoti.semisparse
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 pyoti.sparse module
 -------------------
 

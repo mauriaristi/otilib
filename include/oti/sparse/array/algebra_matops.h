@@ -13,8 +13,8 @@ RES  = DOT_PRODUCT( LHS,  RHS)
 sotinum_t arrso_dotproduct_OO(    arrso_t* lhs, arrso_t* rhs,                 dhelpl_t dhl);
 void      arrso_dotproduct_OO_to( arrso_t* lhs, arrso_t* rhs, sotinum_t* res, dhelpl_t dhl);
 
-sotinum_t arrso_dotproduct_RO(     darr_t* lhs, arrso_t* rhs,                 dhelpl_t dhl);
-void      arrso_dotproduct_RO_to(  darr_t* lhs, arrso_t* rhs, sotinum_t* res, dhelpl_t dhl);
+sotinum_t arrso_dotproduct_RO(    const ndarr_t* lhs, arrso_t* rhs,                 dhelpl_t dhl);
+void      arrso_dotproduct_RO_to( const ndarr_t* lhs, arrso_t* rhs, sotinum_t* res, dhelpl_t dhl);
 // ----------------------------------------------------------------------------------------------------
 
 
@@ -28,12 +28,12 @@ RES  = MATMUL( LHS,  RHS)
 @param[in] dhl    Direction helper list object.
 ******************************************************************************************************/ 
 arrso_t arrso_matmul_OO(    arrso_t* lhs, arrso_t* rhs,               dhelpl_t dhl);
-arrso_t arrso_matmul_OR(    arrso_t* lhs,  darr_t* rhs,               dhelpl_t dhl);
-arrso_t arrso_matmul_RO(     darr_t* lhs, arrso_t* rhs,               dhelpl_t dhl);
+arrso_t arrso_matmul_OR(    arrso_t* lhs, const ndarr_t* rhs,               dhelpl_t dhl);
+arrso_t arrso_matmul_RO(     const ndarr_t* lhs, arrso_t* rhs,               dhelpl_t dhl);
 
 void    arrso_matmul_OO_to( arrso_t* lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
-void    arrso_matmul_OR_to( arrso_t* lhs,  darr_t* rhs, arrso_t* res, dhelpl_t dhl);
-void    arrso_matmul_RO_to(  darr_t* lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
+void    arrso_matmul_OR_to( arrso_t* lhs, const ndarr_t* rhs, arrso_t* res, dhelpl_t dhl);
+void    arrso_matmul_RO_to( const ndarr_t* lhs, arrso_t* rhs, arrso_t* res, dhelpl_t dhl);
 // ----------------------------------------------------------------------------------------------------
 
 /**************************************************************************************************//**

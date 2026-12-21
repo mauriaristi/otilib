@@ -36,9 +36,9 @@ cdef __dot_product_FX(dmatfe Flhs, object rhs, object out = None):
     Rrhs = rhs
     if res_flag:
       fres = out
-      fedarr_dotproduct_RF_to( &Rrhs.arr, &Flhs.arr, &fres.num)
+      fedarr_dotproduct_RF_to( &Rrhs.nd, &Flhs.arr, &fres.num)
     else:
-      cfres = fedarr_dotproduct_RF( &Rrhs.arr, &Flhs.arr)
+      cfres = fedarr_dotproduct_RF( &Rrhs.nd, &Flhs.arr)
       res = dnumfe.create(&cfres)
     # end if
   else:
@@ -49,6 +49,8 @@ cdef __dot_product_FX(dmatfe Flhs, object rhs, object out = None):
     return res
   # end if 
 
+  return out
+
 #-----------------------------------------------------------------------------------------------------
 
 
@@ -58,6 +60,7 @@ cdef __dot_product_RX( dmat Rlhs, object rhs, object out = None):
   PURPOSE:  Vector dot product between dmatfe and other array.
 
   """
+  Rlhs._sync()
   #***************************************************************************************************
   
   cdef dmat       Rrhs, Rres
@@ -81,13 +84,14 @@ cdef __dot_product_RX( dmat Rlhs, object rhs, object out = None):
     Frhs = rhs
     if res_flag:
       fres = out
-      fedarr_dotproduct_RF_to( &Rlhs.arr, &Frhs.arr ,&fres.num)
+      fedarr_dotproduct_RF_to( &Rlhs.nd, &Frhs.arr ,&fres.num)
     else:
-      cfres = fedarr_dotproduct_RF( &Rlhs.arr, &Frhs.arr )
+      cfres = fedarr_dotproduct_RF( &Rlhs.nd, &Frhs.arr )
       res = dnumfe.create(&cfres)
     # end if   
   elif trhs is dmat:    # RR
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
       rres = out
       darr_dotproduct_RR_to( &Rrhs.arr, &Rlhs.arr, &rres)
@@ -102,6 +106,8 @@ cdef __dot_product_RX( dmat Rlhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 

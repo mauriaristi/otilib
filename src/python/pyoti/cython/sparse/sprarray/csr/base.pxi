@@ -3,6 +3,9 @@
 # ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
 cdef class csr_matrix:
+  # Opt out of NumPy ufunc dispatch so NumPy defers to the operators of this class.
+  __array_ufunc__ = None
+
   #---------------------------------------------------------------------------------------------------
   #------------------------------------   DEFINITION OF ATTRIBUTES   ---------------------------------
   #---------------------------------------------------------------------------------------------------
@@ -180,10 +183,20 @@ cdef class csr_matrix:
         self.nrows, self.ncols = arg1
         self.size = self.nrows * self.ncols
 
+        # An empty matrix: no indices, and an indptr of nrows + 1 zeros (as SciPy).
         self.p_indices = NULL
-        self.p_indptr  = NULL
+        self.p_indptr  = <uint64_t*>malloc( (self.nrows+1)*sizeof( uint64_t ) )
+
+        if not self.p_indptr:
+          raise MemoryError("Could not allocate arrays for sparse matrix.")
+        # end if
+
+        for i in range(self.nrows+1):
+          self.p_indptr[i] = 0
+        # end for
+
         self.arr    = arrso_init()
-        
+
 
 
       elif len(arg1) == 2 and type(arg1[1]) == tuple:
@@ -343,13 +356,26 @@ cdef class csr_matrix:
   @property
   def real(self):
     """
-    PURPOSE:      Get a numpy array with all coefficients in the real direction.
+    PURPOSE:      The real part as a SciPy CSR matrix: a READ-ONLY COPY (its data cannot be written; use
+                  get_real(writeable=True) for a writable copy).
+    """
+    #*************************************************************************************************
 
+    return self.get_real(False)
+
+  #---------------------------------------------------------------------------------------------------
+
+  #***************************************************************************************************
+  def get_real(self, writeable = False):
+    """
+    PURPOSE:      The real part as a SciPy CSR matrix. For this algebra the matrix is always a copy:
+                  read-only by default, writable with writeable=True (writes do not reach this matrix).
     """
     #*************************************************************************************************
 
     cdef np.ndarray[coeff_t, ndim=1] data
-    cdef uint64_t i,j,k = 0
+    cdef uint64_t i
+
     data = np.empty( (self.nnz,), dtype=np.float64 )
 
     for i in range( self.arr.size ):
@@ -357,6 +383,8 @@ cdef class csr_matrix:
       data[i] = self.arr.p_data[i].re
 
     # end for
+
+    data.flags.writeable = bool(writeable)
 
     return sci_spr.csr_matrix((data, self.indices, self.indptr ), shape = self.shape)
 
@@ -459,7 +487,8 @@ cdef class csr_matrix:
     res.p_indices = <uint64_t*>malloc(       self.nnz*sizeof( uint64_t ) )
     res.p_indptr  = <uint64_t*>malloc( (self.nrows+1)*sizeof( uint64_t ) )
     
-    if (not self.p_indices) or (not self.p_indptr):
+    # An empty matrix (nnz == 0) has no indices.
+    if ((not res.p_indices) and self.nnz > 0) or (not res.p_indptr):
       raise MemoryError("Could not allocate arrays for sparse matrix.")
     # end if
 
@@ -467,7 +496,9 @@ cdef class csr_matrix:
     res.ncols   = self.ncols
     res.size    = self.size
 
-    memcpy(res.p_indices, self.p_indices, self.nnz*sizeof(uint64_t) )
+    if self.nnz > 0:
+      memcpy(res.p_indices, self.p_indices, self.nnz*sizeof(uint64_t) )
+    # end if
     memcpy(res.p_indptr, self.p_indptr,  (self.nrows+1)*sizeof(uint64_t) )
 
     arrso_copy_to( &self.arr, &res.arr, dhl)
@@ -781,6 +812,30 @@ cdef class csr_matrix:
     return res
 
   #***************************************************************************************************
+  def __matmul__(self, other):
+    """
+    PURPOSE: Matrix product (self @ other): (m,) for a 1-D matso (n,), (m, k) for (n, k).
+    """
+    #*************************************************************************************************
+
+    if type(other) is matso:
+
+      return dot(self, other)
+
+    # end if
+
+    if isinstance(other, np.ndarray):
+
+      # A NumPy operand is read as a real matso of its shape ((n,) gives (m,), 11.3).
+      return dot(self, array(other))
+
+    # end if
+
+    return NotImplemented
+
+  #---------------------------------------------------------------------------------------------------
+
+  #***************************************************************************************************
   def zeros_like(self):
     """
     PURPOSE: Create new object with OTI zeros in positions.
@@ -795,7 +850,8 @@ cdef class csr_matrix:
     res.p_indices = <uint64_t*>malloc(       self.nnz*sizeof( uint64_t ) )
     res.p_indptr  = <uint64_t*>malloc( (self.nrows+1)*sizeof( uint64_t ) )
     
-    if (not self.p_indices) or (not self.p_indptr):
+    # An empty matrix (nnz == 0) has no indices.
+    if ((not res.p_indices) and self.nnz > 0) or (not res.p_indptr):
       raise MemoryError("Could not allocate arrays for sparse matrix.")
     # end if
 
@@ -803,7 +859,9 @@ cdef class csr_matrix:
     res.ncols   = self.ncols
     res.size    = self.size
 
-    memcpy(res.p_indices, self.p_indices, self.nnz*sizeof(uint64_t) )
+    if self.nnz > 0:
+      memcpy(res.p_indices, self.p_indices, self.nnz*sizeof(uint64_t) )
+    # end if
     memcpy(res.p_indptr, self.p_indptr,  (self.nrows+1)*sizeof(uint64_t) )
 
     return res
@@ -841,10 +899,13 @@ cdef class csr_matrix:
     cdef uint64_t i
     cdef csr_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
     
-    arrso_get_deriv_to( indx, order, &self.arr, &res.arr, dhl)
+    # An empty matrix has no entries to differentiate.
+    if self.nnz > 0:
+      arrso_get_deriv_to( indx, order, &self.arr, &res.arr, dhl)
+    # end if
 
     return res 
 
@@ -863,7 +924,7 @@ cdef class csr_matrix:
     cdef uint64_t i, j, k
     cdef csr_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
   
     arrso_get_im_to( indx, order, &self.arr, &res.arr, dhl)
@@ -885,7 +946,7 @@ cdef class csr_matrix:
     cdef uint64_t i, j, k
     cdef csr_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     arrso_extract_im_to( indx, order, &self.arr, &res.arr, dhl)
@@ -907,7 +968,7 @@ cdef class csr_matrix:
     cdef uint64_t i, j, k
     cdef csr_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     arrso_extract_deriv_to( indx, order, &self.arr, &res.arr, dhl)
@@ -949,7 +1010,7 @@ cdef class csr_matrix:
     cdef uint64_t i, j, k
     cdef csr_matrix res
 
-    indx, order = imdir(hum_dir)
+    indx, order = _chk_dir(imdir(hum_dir))
     res = self.zeros_like()
 
     arrso_truncate_im_to( indx, order, &self.arr, &res.arr, dhl)
@@ -999,8 +1060,14 @@ cdef void csrmatrix_matmul_SO_to(csr_matrix lhs, matso rhs, matso res):
   cdef sotinum olhs;
 
   # check for dimensions.
-  if (lhs.ncols != rhs.nrows) or (lhs.nrows != res.nrows) or (rhs.ncols != res.ncols):
-    raise ValueError("Shapes < {0}, {1} > = < {2} > not aligned.".format(lhs.shape,rhs.shape,res.shape))
+  if lhs.ncols != rhs.arr.nrows:
+    raise ValueError(_ndmsg("not_aligned", tuple(lhs.shape), tuple(rhs.shape), lhs.ncols, 1,
+                            rhs.arr.nrows, 0))
+
+  # end if
+
+  if (lhs.nrows != res.arr.nrows) or (rhs.arr.ncols != res.arr.ncols):
+    raise ValueError(_ndmsg("out_shape", tuple(res.shape), (lhs.nrows, rhs.arr.ncols)))
 
   # end if
 
@@ -1010,7 +1077,7 @@ cdef void csrmatrix_matmul_SO_to(csr_matrix lhs, matso rhs, matso res):
 
   for i in range(lhs.nrows):
       
-    for j in range(rhs.ncols):
+    for j in range(rhs.arr.ncols):
 
       # tmp = 0
       soti_set_r( 0.0, &tmp, dhl)
@@ -1021,7 +1088,7 @@ cdef void csrmatrix_matmul_SO_to(csr_matrix lhs, matso rhs, matso res):
         k = lhs.p_indices[l]
 
         soti_gem_oo_to( &lhs.arr.p_data[ l ],
-                        &rhs.arr.p_data[ j + k * rhs.ncols ],
+                        &rhs.arr.p_data[ j + k * rhs.arr.ncols ],
                         &tmp, &tmp, dhl)
 
       # end for
@@ -1044,7 +1111,7 @@ cdef matso csrmatrix_matmul_SO(csr_matrix lhs, matso rhs):
   global dhl
   cdef matso res
   
-  res = zeros((lhs.nrows,rhs.ncols))
+  res = zeros((lhs.nrows,rhs.arr.ncols))
 
   csrmatrix_matmul_SO_to( lhs, rhs, res)
 
@@ -1081,8 +1148,15 @@ cdef void csrmatrix_trunc_matmul_SO_to(ord_t ordlhs, csr_matrix lhs, ord_t ordrh
   cdef sotinum olhs;
 
   # check for dimensions.
-  if (lhs.ncols != rhs.nrows) or (lhs.nrows != res.nrows) or (rhs.ncols != res.ncols):
-    raise ValueError("Shapes < {0}, {1} > = < {2} > not aligned.".format(lhs.shape,rhs.shape,res.shape))
+  if lhs.ncols != rhs.arr.nrows:
+    raise ValueError(_ndmsg("not_aligned", tuple(lhs.shape), tuple(rhs.shape), lhs.ncols, 1,
+                            rhs.arr.nrows, 0))
+
+  # end if
+
+  if (lhs.nrows != res.arr.nrows) or (rhs.arr.ncols != res.arr.ncols):
+    raise ValueError(_ndmsg("out_shape", tuple(res.shape), (lhs.nrows, rhs.arr.ncols)))
+
   # end if
 
   # Extract temporal 5.
@@ -1093,7 +1167,7 @@ cdef void csrmatrix_trunc_matmul_SO_to(ord_t ordlhs, csr_matrix lhs, ord_t ordrh
   
   # input()
   for i in range(lhs.nrows):      
-    for j in range(rhs.ncols):
+    for j in range(rhs.arr.ncols):
 
       # tmp = 0
       soti_set_r( 0.0, &tmp, dhl)
@@ -1106,11 +1180,10 @@ cdef void csrmatrix_trunc_matmul_SO_to(ord_t ordlhs, csr_matrix lhs, ord_t ordrh
         # tmp = arr1[i,k] * arr2[k,j] + tmp
         k = lhs.p_indices[l]
         # soti_print(&lhs.arr.p_data[ l ], dhl)
-        # soti_print(&rhs.arr.p_data[ j + k * rhs.ncols ], dhl)
-        # print(" ++++ +++ lhs.act_ord",lhs.arr.p_data[ l ].act_order, " ----- rhs.act_ord",rhs.arr.p_data[ j + k * rhs.ncols ].act_order)
+        # soti_print(&rhs.arr.p_data[ j + k * rhs.arr.ncols ], dhl)
         # input()
         soti_trunc_gem_oo_to( ordlhs, &lhs.arr.p_data[ l ],
-                              ordrhs, &rhs.arr.p_data[ j + k * rhs.ncols ],
+                              ordrhs, &rhs.arr.p_data[ j + k * rhs.arr.ncols ],
                               &tmp, &tmp, dhl)
 
       # end for
@@ -1133,7 +1206,7 @@ cdef matso csrmatrix_trunc_matmul_SO(ord_t ordlhs, csr_matrix lhs, ord_t ordrhs,
   global dhl
   cdef matso res
   
-  res = zeros((lhs.nrows,rhs.ncols))
+  res = zeros((lhs.nrows,rhs.arr.ncols))
 
   csrmatrix_trunc_matmul_SO_to( ordlhs, lhs, ordrhs, rhs, res)
 

@@ -846,6 +846,51 @@ void fearrso_set_r( coeff_t num, fearrso_t* res, dhelpl_t dhl ){
 }
 // ----------------------------------------------------------------------------------------------------
 
+// ****************************************************************************************************
+void fearrso_set_R( const ndarr_t* src, fearrso_t* res, dhelpl_t dhl ){
+
+    uint64_t i, j, k;
+    uint64_t nrows, ncols;
+    int alias = 0;
+    coeff_t* snap = NULL;
+
+    if (res == NULL){
+        return;
+    }
+    arrso_nd_check_real(src, "fearrso_set_R");
+    nrows = arrso_nd_nrows(src);
+    ncols = arrso_nd_ncols(src);
+
+    if (nrows != res->nrows || ncols != res->ncols){
+        printf("ERROR: Wrong dimensions in fearrso_set_R.\n");
+        exit(OTI_BadDim);
+    }
+
+    for ( k = 0; k < res->nip; k++){
+        if (arrso_nd_overlaps_arrso(src, &res->p_data[k])){
+            alias = 1;
+            break;
+        }
+    }
+
+    if (alias && nrows > 0 && ncols > 0){
+        snap = arrso_nd_snapshot(src, nrows * ncols);
+    }
+
+    for ( k = 0; k < res->nip; k++){
+        for ( i = 0; i < nrows; i++){
+            for ( j = 0; j < ncols; j++){
+                coeff_t rv = snap ? snap[j + i * ncols] : arrso_nd_get(src, i, j);
+                arrso_set_item_ij_r( rv, i, j, &res->p_data[k], dhl);
+            }
+        }
+    }
+
+    free(snap);
+
+}
+// ----------------------------------------------------------------------------------------------------
+
 
 
 

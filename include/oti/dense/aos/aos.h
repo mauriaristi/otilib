@@ -2,27 +2,167 @@
 #define OTI_DENSE_AOS_H
 
 // Dense AoS arrays (arro_t): every element is an otinum_t with its own nact and orders, like
-// arrso_t. Elements are row-major (element (i, j) at p_data[j + i*ncols]). Elementwise operations
-// run the scalar kernels over the elements with OpenMP (per-thread workspaces, oti_ws()); linear
-// algebra goes through the SoA layout (arro_to_oarr()). Conventions in
-// include/oti/dense/scalar/base.h; `_to` variants: @p res may alias any input, and a scalar operand
-// @p num may be an element of @p res or @p arr1 (it is copied first). Shape mismatches return
-// DN_ERR_SIZE.
+// arrso_t. Elements are row-major (element (i, j) at arro_data(arr)[j + i*ncols]). Elementwise
+// operations run the scalar kernels over the elements in fixed chunks through oti_parallel_for()
+// (per-worker workspaces, oti_ws()); linear algebra goes through the SoA layout (arro_to_oarr()).
+// Conventions in include/oti/dense/scalar/base.h; `_to` variants: @p res may alias any input, and a
+// scalar operand @p num may be an element of @p res or @p arr1 (it is copied first). Shape mismatches
+// return DN_ERR_SIZE.
+
+/// Elements of one element struct in reals: the element stride of the descriptor (3).
+#define ARRO_W ((int64_t)(sizeof(otinum_t) / sizeof(coeff_t)))
+
+// The descriptor of an arro_t addresses the `re` field of every element as an OTI_F64 element
+// (request dense-1, proposal A): `re` must open the struct and the struct must be a whole number of
+// reals.
+OTI_ND_STATIC_ASSERT(offsetof(otinum_t, re) == 0, "otinum_t.re must be the first field (arro_t)");
+OTI_ND_STATIC_ASSERT(sizeof(otinum_t) % sizeof(coeff_t) == 0,
+                     "sizeof(otinum_t) must be a multiple of 8 (arro_t element stride)");
 
 /**
- * @brief Dense OTI array, array of structures.
+ * @brief Dense OTI array, array of structures, on ndarr_t (PLAN-ndarray.md "SoA arrays are one
+ * (ndim + 1)-D ndarray": AoS arrays are strided grids of element structs; request dense-1, A).
  *
- * There is no ownership flag: the array owns its elements and arro_free() releases them all.
+ * @p elems is an OTI_F64 descriptor over the `re` fields of the element structs: shape (nrows, ncols),
+ * strides (ncols * ARRO_W, ARRO_W) in reals (row-major elements, compact in 7a), data = &element(0,
+ * 0).re, which is the element itself (`re` is its first field). It is the real-part view of the array:
+ * an nd_* function on it only ever reads or writes `re` slots. Element (i, j) is
+ * `(otinum_t*)(nd_f64(&elems) + i * strides[0] + j * strides[1])`, `arro_data(arr)[j + i * ncols]` for
+ * the compact layout.
+ *
+ * Ownership: an owning array holds one reference on its buffer (elems retained); the buffer wraps the
+ * element store (nd_wrap(), neither OWNS nor GROWABLE) and its release callback oti_free()s every
+ * element, then the store. arro_init() and an empty (0-element) array hold no buffer. Copying an
+ * owning arro_t by struct assignment and keeping both copies is a double release: move it.
  */
 typedef struct {
-    otinum_t* p_data; ///< Elements, row-major.
-    uint64_t   nrows; ///< Number of rows.
-    uint64_t   ncols; ///< Number of columns.
-    uint64_t    size; ///< nrows * ncols.
-} arro_t;             ///< Dense AoS OTI array type.
+    ndarr_t elems; ///< OTI_F64 of the element shape S over the `re` fields, compact row-major (strides in
+                   ///< units of ARRO_W; 2-D: (ncols * ARRO_W, ARRO_W)).
+} arro_t;          ///< Dense AoS OTI array type.
 
 // -------------------------------------------------------------------------------------------------------
 
+
+/**
+ * @name Dense AoS accessors
+ * Valid on owning arrays and arro_init() (a 0 x 0 array).
+ * @{
+ */
+
+/**
+ * @brief Elements of an array, row-major (the compact 7a layout).
+ *
+ * @param[in] a Array.
+ *
+ * @return The first element (NULL without elements). Not owned by the caller.
+ */
+static inline otinum_t* arro_data(const arro_t* a){
+    return (otinum_t*)a->elems.data;
+}
+
+/**
+ * @brief The element descriptor over the `re` fields (for bindings that cannot name the field). It is
+ *        only ever exported read-only (the `.real` view) and never an operand of an nd_* kernel.
+ *
+ * @param[in] a Array.
+ *
+ * @return &a->elems.
+ */
+static inline ndarr_t* arro_elems(arro_t* a){
+    return &a->elems;
+}
+
+/**
+ * @brief Number of axes of the element shape S (Phase 7b: any rank 0 .. OTI_ND_MAXDIM - 1).
+ *
+ * @param[in] a Array.
+ *
+ * @return elems.ndim.
+ */
+static inline int32_t arro_ndim(const arro_t* a){
+    return a->elems.ndim;
+}
+
+/**
+ * @brief Extent of axis d of S.
+ *
+ * @param[in] a Array.
+ * @param[in] d Axis, 0 <= d < arro_ndim(a).
+ *
+ * @return elems.shape[d].
+ */
+static inline int64_t arro_shape(const arro_t* a, int32_t d){
+    return a->elems.shape[d];
+}
+
+/**
+ * @brief Rows of the row-major matricization of S: S[0] (1 for a rank-0 S).
+ *
+ * @param[in] a Array.
+ *
+ * @return nrows; element (i, j) of the matricization is arro_data(a)[j + i * ncols].
+ */
+static inline uint64_t arro_nrows(const arro_t* a){
+    return (a->elems.ndim >= 1) ? (uint64_t)a->elems.shape[0] : 1;
+}
+
+/**
+ * @brief Columns of the row-major matricization of S: the product of S[1..] (1 for rank 0 or 1).
+ *
+ * @param[in] a Array.
+ *
+ * @return ncols.
+ */
+static inline uint64_t arro_ncols(const arro_t* a){
+    uint64_t n = 1;
+    int32_t d;
+    for (d = 1; d < a->elems.ndim; d++){
+        n *= (uint64_t)a->elems.shape[d];
+    }
+    return n;
+}
+
+/**
+ * @brief Number of elements.
+ *
+ * @param[in] a Array.
+ *
+ * @return nrows * ncols.
+ */
+static inline uint64_t arro_size(const arro_t* a){
+    return arro_nrows(a) * arro_ncols(a);
+}
+
+/** @} */
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Gives an array another element shape of the same size (a relabel: the row-major order of the
+ *        elements is kept, nothing moves).
+ *
+ * @param[in]     ndim  New rank, 0 .. OTI_ND_MAXDIM - 1.
+ * @param[in]     shape New extents.
+ * @param[in,out] arr   Array.
+ *
+ * @return DN_OK; DN_ERR_SIZE (another size, or a bad rank or extent).
+ */
+int arro_reshape(int32_t ndim, const int64_t* shape, arro_t* arr);
+// -------------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Makes an array of any element shape of real zeros (nact = 0): arro_zeros_to() of the
+ *        matricized shape, then arro_reshape().
+ *
+ * @param[in]     ndim      Rank.
+ * @param[in]     shape     Extents.
+ * @param[in]     trc_order Truncation order of every element.
+ * @param[in,out] res       Array.
+ *
+ * @return As arro_zeros_to(); DN_ERR_SIZE for a bad rank or extent.
+ */
+int arro_zeros_nd_to(int32_t ndim, const int64_t* shape, ord_t trc_order, arro_t* res);
+// -------------------------------------------------------------------------------------------------------
 
 /**
  * @brief Empty 0 x 0 array.
@@ -50,14 +190,21 @@ int arro_zeros_to(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* res);
 /**
  * @brief Gives an array a new shape, keeping the first min(size, new size) elements.
  *
- * Elements are stored row-major like arrso_t: element (i, j) is p_data[j + i*ncols].
+ * Elements are stored row-major like arrso_t: element (i, j) is arro_data(arr)[j + i*ncols]. A new
+ * size moves the kept element structs into a new element store (on a failure the array is unchanged).
+ * A shape change is refused while the store is shared (another reference or a live export of the
+ * buffer, compatibility rule G1); the same shape is always accepted (no change). The functions that
+ * build their result apart (matmul, transpose) apply the same rule to @p res.
  *
  * @param[in]     nrows     Number of rows.
  * @param[in]     ncols     Number of columns.
  * @param[in]     trc_order Truncation order of added elements (real zeros).
  * @param[in,out] arr       Array.
  *
- * @return DN_OK, or DN_ERR_MEMORY.
+ * @return DN_OK; DN_ERR_MEMORY (allocation, or a shape not representable in the descriptor: an extent
+ *         above INT64_MAX / sizeof(otinum_t), or more elements than that; also for an empty shape);
+ *         DN_ERR_INDEX;
+ *         OTI_ERR_BUSY (shared store). On a failure the array is unchanged.
  */
 int arro_resize(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* arr);
 // -------------------------------------------------------------------------------------------------------

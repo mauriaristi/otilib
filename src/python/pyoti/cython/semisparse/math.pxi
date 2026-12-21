@@ -11,8 +11,63 @@ _REAL_FUNCTIONS = {
 }
 
 
+ctypedef int (*_m_ss_s_fn)(const ssotinum_t *, ssotinum_t *, dhelpl_t) noexcept nogil
+ctypedef int (*_m_ss_o_fn)(const oarrss_t *, oarrss_t *, dhelpl_t) noexcept nogil
+ctypedef int (*_m_ss_a_fn)(const arrss_t *, arrss_t *, dhelpl_t) noexcept nogil
+
+
 # ********************************************************************************************************
-cdef object _unary(object value, str name):
+cdef int _ss_unary_select(str name, _m_ss_s_fn *sfn, _m_ss_o_fn *ofn, _m_ss_a_fn *afn):
+    """
+    Pick the scalar, SoA and AoS C entry points of an elementary function.
+    """
+
+    if name == "sin":
+        sfn[0] = ssoti_sin_to; ofn[0] = oarrss_sin_to; afn[0] = arrss_sin_to
+    elif name == "cos":
+        sfn[0] = ssoti_cos_to; ofn[0] = oarrss_cos_to; afn[0] = arrss_cos_to
+    elif name == "tan":
+        sfn[0] = ssoti_tan_to; ofn[0] = oarrss_tan_to; afn[0] = arrss_tan_to
+    elif name == "asin":
+        sfn[0] = ssoti_asin_to; ofn[0] = oarrss_asin_to; afn[0] = arrss_asin_to
+    elif name == "acos":
+        sfn[0] = ssoti_acos_to; ofn[0] = oarrss_acos_to; afn[0] = arrss_acos_to
+    elif name == "atan":
+        sfn[0] = ssoti_atan_to; ofn[0] = oarrss_atan_to; afn[0] = arrss_atan_to
+    elif name == "sinh":
+        sfn[0] = ssoti_sinh_to; ofn[0] = oarrss_sinh_to; afn[0] = arrss_sinh_to
+    elif name == "cosh":
+        sfn[0] = ssoti_cosh_to; ofn[0] = oarrss_cosh_to; afn[0] = arrss_cosh_to
+    elif name == "tanh":
+        sfn[0] = ssoti_tanh_to; ofn[0] = oarrss_tanh_to; afn[0] = arrss_tanh_to
+    elif name == "asinh":
+        sfn[0] = ssoti_asinh_to; ofn[0] = oarrss_asinh_to; afn[0] = arrss_asinh_to
+    elif name == "acosh":
+        sfn[0] = ssoti_acosh_to; ofn[0] = oarrss_acosh_to; afn[0] = arrss_acosh_to
+    elif name == "atanh":
+        sfn[0] = ssoti_atanh_to; ofn[0] = oarrss_atanh_to; afn[0] = arrss_atanh_to
+    elif name == "exp":
+        sfn[0] = ssoti_exp_to; ofn[0] = oarrss_exp_to; afn[0] = arrss_exp_to
+    elif name == "log":
+        sfn[0] = ssoti_log_to; ofn[0] = oarrss_log_to; afn[0] = arrss_log_to
+    elif name == "log10":
+        sfn[0] = ssoti_log10_to; ofn[0] = oarrss_log10_to; afn[0] = arrss_log10_to
+    elif name == "sqrt":
+        sfn[0] = ssoti_sqrt_to; ofn[0] = oarrss_sqrt_to; afn[0] = arrss_sqrt_to
+    elif name == "cbrt":
+        sfn[0] = ssoti_cbrt_to; ofn[0] = oarrss_cbrt_to; afn[0] = arrss_cbrt_to
+    else:
+        sfn[0] = ssoti_erf_to; ofn[0] = oarrss_erf_to; afn[0] = arrss_erf_to
+    # end if
+
+    return 0
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef object _unary(object value, str name, object out=None):
     """
     Dispatch a scalar or array mathematical function to its native kernel.
 
@@ -22,29 +77,36 @@ cdef object _unary(object value, str name):
         Argument.
     name : str
         Mathematical function name.
+    out : ssotinum or oarrss or arrss, optional
+        Holder for the result; written directly in place when compatible.
 
     Returns
     -------
     ssotinum or oarrss or arrss
-        Function result.
+        Function result, or ``out`` itself.
     """
 
     cdef ssotinum scalar
-    cdef oarrss array
+    cdef oarrss array, soa_out
     cdef arrss aos
-    cdef oarrss_t result = oarrss_init()
+    cdef ssotinum_t sres
+    cdef oarrss_t result
     cdef arrss_t aos_result = arrss_init()
+    cdef _m_ss_s_fn sfn = NULL
+    cdef _m_ss_o_fn ofn = NULL
+    cdef _m_ss_a_fn afn = NULL
+    cdef int status
 
     # Gauss-point values (semisparse/gauss/base.pxi) run the SoA kernel on their embedded array.
     if isinstance(value, _ssfe):
 
-        return _fe_unary(value, name)
+        return _finish(_fe_unary(value, name), out)
 
     # end if
 
     if isinstance(value, Real):
 
-        return _REAL_FUNCTIONS[name](value)
+        return _finish(_REAL_FUNCTIONS[name](value), out)
 
     # end if
 
@@ -54,243 +116,64 @@ cdef object _unary(object value, str name):
 
     # end if
 
+    _ss_unary_select(name, &sfn, &ofn, &afn)
+
     if isinstance(value, ssotinum):
 
         scalar = value
+        sres = ssoti_init()
 
-        if name == "sin":
+        with nogil:
 
-            return ssotinum.wrap(ssoti_sin(&scalar.num, _dhl))
+            status = sfn(&scalar.num, &sres, _dhl)
 
-        elif name == "cos":
+        # end with
 
-            return ssotinum.wrap(ssoti_cos(&scalar.num, _dhl))
-
-        elif name == "tan":
-
-            return ssotinum.wrap(ssoti_tan(&scalar.num, _dhl))
-
-        elif name == "asin":
-
-            return ssotinum.wrap(ssoti_asin(&scalar.num, _dhl))
-
-        elif name == "acos":
-
-            return ssotinum.wrap(ssoti_acos(&scalar.num, _dhl))
-
-        elif name == "atan":
-
-            return ssotinum.wrap(ssoti_atan(&scalar.num, _dhl))
-
-        elif name == "sinh":
-
-            return ssotinum.wrap(ssoti_sinh(&scalar.num, _dhl))
-
-        elif name == "cosh":
-
-            return ssotinum.wrap(ssoti_cosh(&scalar.num, _dhl))
-
-        elif name == "tanh":
-
-            return ssotinum.wrap(ssoti_tanh(&scalar.num, _dhl))
-
-        elif name == "asinh":
-
-            return ssotinum.wrap(ssoti_asinh(&scalar.num, _dhl))
-
-        elif name == "acosh":
-
-            return ssotinum.wrap(ssoti_acosh(&scalar.num, _dhl))
-
-        elif name == "atanh":
-
-            return ssotinum.wrap(ssoti_atanh(&scalar.num, _dhl))
-
-        elif name == "exp":
-
-            return ssotinum.wrap(ssoti_exp(&scalar.num, _dhl))
-
-        elif name == "log":
-
-            return ssotinum.wrap(ssoti_log(&scalar.num, _dhl))
-
-        elif name == "log10":
-
-            return ssotinum.wrap(ssoti_log10(&scalar.num, _dhl))
-
-        elif name == "sqrt":
-
-            return ssotinum.wrap(ssoti_sqrt(&scalar.num, _dhl))
-
-        elif name == "cbrt":
-
-            return ssotinum.wrap(ssoti_cbrt(&scalar.num, _dhl))
-
-        else:
-
-            return ssotinum.wrap(ssoti_erf(&scalar.num, _dhl))
-
-        # end if
+        _ss_ok(name, status, &sres)
+        return _finish(ssotinum.wrap(sres), out)
 
     elif isinstance(value, oarrss):
 
         array = value
 
-        if name == "sin":
+        if _soa_direct_ok(out, array.shape, &array.arr, NULL):
 
-            oarrss_sin_to(&array.arr, &result, _dhl)
+            soa_out = <oarrss>out
 
-        elif name == "cos":
+            with nogil:
 
-            oarrss_cos_to(&array.arr, &result, _dhl)
+                status = ofn(&array.arr, &soa_out.arr, _dhl)
 
-        elif name == "tan":
+            # end with
 
-            oarrss_tan_to(&array.arr, &result, _dhl)
-
-        elif name == "asin":
-
-            oarrss_asin_to(&array.arr, &result, _dhl)
-
-        elif name == "acos":
-
-            oarrss_acos_to(&array.arr, &result, _dhl)
-
-        elif name == "atan":
-
-            oarrss_atan_to(&array.arr, &result, _dhl)
-
-        elif name == "sinh":
-
-            oarrss_sinh_to(&array.arr, &result, _dhl)
-
-        elif name == "cosh":
-
-            oarrss_cosh_to(&array.arr, &result, _dhl)
-
-        elif name == "tanh":
-
-            oarrss_tanh_to(&array.arr, &result, _dhl)
-
-        elif name == "asinh":
-
-            oarrss_asinh_to(&array.arr, &result, _dhl)
-
-        elif name == "acosh":
-
-            oarrss_acosh_to(&array.arr, &result, _dhl)
-
-        elif name == "atanh":
-
-            oarrss_atanh_to(&array.arr, &result, _dhl)
-
-        elif name == "exp":
-
-            oarrss_exp_to(&array.arr, &result, _dhl)
-
-        elif name == "log":
-
-            oarrss_log_to(&array.arr, &result, _dhl)
-
-        elif name == "log10":
-
-            oarrss_log10_to(&array.arr, &result, _dhl)
-
-        elif name == "sqrt":
-
-            oarrss_sqrt_to(&array.arr, &result, _dhl)
-
-        elif name == "cbrt":
-
-            oarrss_cbrt_to(&array.arr, &result, _dhl)
-
-        else:
-
-            oarrss_erf_to(&array.arr, &result, _dhl)
+            _status(name, status)
+            return out
 
         # end if
 
-        return oarrss.wrap(result)
+        oarrss_init_empty(&result)
+
+        with nogil:
+
+            status = ofn(&array.arr, &result, _dhl)
+
+        # end with
+
+        _soa_ok(name, status, &result)
+        return _finish(oarrss.wrap(result), out)
 
     elif isinstance(value, arrss):
 
         aos = value
 
-        if name == "sin":
+        with nogil:
 
-            arrss_sin_to(&aos.arr, &aos_result, _dhl)
+            status = afn(&aos.arr, &aos_result, _dhl)
 
-        elif name == "cos":
+        # end with
 
-            arrss_cos_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "tan":
-
-            arrss_tan_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "asin":
-
-            arrss_asin_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "acos":
-
-            arrss_acos_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "atan":
-
-            arrss_atan_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "sinh":
-
-            arrss_sinh_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "cosh":
-
-            arrss_cosh_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "tanh":
-
-            arrss_tanh_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "asinh":
-
-            arrss_asinh_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "acosh":
-
-            arrss_acosh_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "atanh":
-
-            arrss_atanh_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "exp":
-
-            arrss_exp_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "log":
-
-            arrss_log_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "log10":
-
-            arrss_log10_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "sqrt":
-
-            arrss_sqrt_to(&aos.arr, &aos_result, _dhl)
-
-        elif name == "cbrt":
-
-            arrss_cbrt_to(&aos.arr, &aos_result, _dhl)
-
-        else:
-
-            arrss_erf_to(&aos.arr, &aos_result, _dhl)
-
-        # end if
-
-        return arrss.wrap(aos_result)
+        _aos_ok(name, status, &aos_result)
+        return _finish(arrss.wrap(aos_result), out)
 
     # end if
 
@@ -318,7 +201,7 @@ def sin(val, out=None):
         Sine.
     """
 
-    return _finish(_unary(val, "sin"), out)
+    return _unary(val, "sin", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -342,7 +225,7 @@ def cos(val, out=None):
         Cosine.
     """
 
-    return _finish(_unary(val, "cos"), out)
+    return _unary(val, "cos", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -366,7 +249,7 @@ def tan(val, out=None):
         Tangent.
     """
 
-    return _finish(_unary(val, "tan"), out)
+    return _unary(val, "tan", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -390,7 +273,7 @@ def asin(val, out=None):
         Inverse sine.
     """
 
-    return _finish(_unary(val, "asin"), out)
+    return _unary(val, "asin", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -414,7 +297,7 @@ def acos(val, out=None):
         Inverse cosine.
     """
 
-    return _finish(_unary(val, "acos"), out)
+    return _unary(val, "acos", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -438,7 +321,7 @@ def atan(val, out=None):
         Inverse tangent.
     """
 
-    return _finish(_unary(val, "atan"), out)
+    return _unary(val, "atan", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -462,7 +345,7 @@ def sinh(val, out=None):
         Hyperbolic sine.
     """
 
-    return _finish(_unary(val, "sinh"), out)
+    return _unary(val, "sinh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -486,7 +369,7 @@ def cosh(val, out=None):
         Hyperbolic cosine.
     """
 
-    return _finish(_unary(val, "cosh"), out)
+    return _unary(val, "cosh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -510,7 +393,7 @@ def tanh(val, out=None):
         Hyperbolic tangent.
     """
 
-    return _finish(_unary(val, "tanh"), out)
+    return _unary(val, "tanh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -534,7 +417,7 @@ def asinh(val, out=None):
         Inverse hyperbolic sine.
     """
 
-    return _finish(_unary(val, "asinh"), out)
+    return _unary(val, "asinh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -558,7 +441,7 @@ def acosh(val, out=None):
         Inverse hyperbolic cosine.
     """
 
-    return _finish(_unary(val, "acosh"), out)
+    return _unary(val, "acosh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -582,7 +465,7 @@ def atanh(val, out=None):
         Inverse hyperbolic tangent.
     """
 
-    return _finish(_unary(val, "atanh"), out)
+    return _unary(val, "atanh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -606,7 +489,7 @@ def exp(val, out=None):
         Exponential.
     """
 
-    return _finish(_unary(val, "exp"), out)
+    return _unary(val, "exp", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -630,7 +513,7 @@ def log(val, out=None):
         Natural logarithm.
     """
 
-    return _finish(_unary(val, "log"), out)
+    return _unary(val, "log", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -654,7 +537,7 @@ def log10(val, out=None):
         Base-10 logarithm.
     """
 
-    return _finish(_unary(val, "log10"), out)
+    return _unary(val, "log10", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -678,7 +561,7 @@ def sqrt(val, out=None):
         Square root.
     """
 
-    return _finish(_unary(val, "sqrt"), out)
+    return _unary(val, "sqrt", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -702,7 +585,7 @@ def cbrt(val, out=None):
         Cube root.
     """
 
-    return _finish(_unary(val, "cbrt"), out)
+    return _unary(val, "cbrt", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -726,7 +609,7 @@ def erf(val, out=None):
         Error function.
     """
 
-    return _finish(_unary(val, "erf"), out)
+    return _unary(val, "erf", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -749,8 +632,34 @@ def pow(val, e, out=None):
     Returns
     -------
     ssotinum or oarrss or arrss
-        Power, or None when ``out`` is given.
+        Power; ``out`` itself when it is given.
     """
+
+    cdef oarrss soa_in, soa_out
+    cdef double exp_val
+    cdef int status
+
+    if isinstance(val, oarrss) and isinstance(e, Real):
+
+        soa_in = <oarrss>val
+
+        if _soa_direct_ok(out, soa_in.shape, &soa_in.arr, NULL):
+
+            exp_val = float(e)
+            soa_out = <oarrss>out
+
+            with nogil:
+
+                status = oarrss_pow_to(&soa_in.arr, exp_val, &soa_out.arr, _dhl)
+
+            # end with
+
+            _status("pow", status)
+            return out
+
+        # end if
+
+    # end if
 
     return _finish(val ** e, out)
 
@@ -779,19 +688,80 @@ def logb(val, b, out=None):
     """
 
     cdef ssotinum scalar
+    cdef ssotinum_t sres
+    cdef oarrss soa_in, soa_out
+    cdef oarrss_t tmp
+    cdef double bval, denom
+    cdef int status
 
     if isinstance(val, ssotinum):
 
         scalar = val
-        return _finish(ssotinum.wrap(ssoti_logb(&scalar.num, b, _dhl)), out)
+        bval = float(b)
+        sres = ssoti_init()
+
+        with nogil:
+
+            status = ssoti_logb_to(&scalar.num, bval, &sres, _dhl)
+
+        # end with
+
+        _ss_ok("logb", status, &sres)
+        return _finish(ssotinum.wrap(sres), out)
 
     elif isinstance(val, Real):
 
         return _math_log(val) / _math_log(b)
 
-    elif isinstance(val, (oarrss, arrss, _ssfe)):
+    elif isinstance(val, oarrss):
 
-        return _finish(log(val) / _math_log(b), out)
+        denom = _math_log(b)
+
+        if denom == 0.0:
+
+            raise ZeroDivisionError("float division by zero")
+
+        # end if
+
+        soa_in = <oarrss>val
+
+        if _soa_direct_ok(out, soa_in.shape, &soa_in.arr, NULL):
+
+            soa_out = <oarrss>out
+            oarrss_init_empty(&tmp)
+
+            with nogil:
+
+                status = oarrss_log_to(&soa_in.arr, &tmp, _dhl)
+
+                if status == 0:
+
+                    status = oarrss_div_Or_to(&tmp, denom, &soa_out.arr, _dhl)
+
+                # end if
+
+                oarrss_free(&tmp)
+
+            # end with
+
+            _status("logb", status)
+            return out
+
+        # end if
+
+        return _finish(log(val) / denom, out)
+
+    elif isinstance(val, (arrss, _ssfe)):
+
+        denom = _math_log(b)
+
+        if denom == 0.0:
+
+            raise ZeroDivisionError("float division by zero")
+
+        # end if
+
+        return _finish(log(val) / denom, out)
 
     # end if
 

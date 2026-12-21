@@ -5,6 +5,9 @@
 # ::::::::::::::::::::::::::::::::::     CLASS  matsofe    :::::::::::::::::::::::::::::::::::::::::::
 # ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 cdef class matsofe:
+  # Opt out of NumPy ufunc dispatch so ndarray (op) matsofe reaches our binary slots.
+  __array_ufunc__ = None
+
   #---------------------------------------------------------------------------------------------------
   #------------------------------------   DEFINITION OF ATTRIBUTES   ---------------------------------
   #---------------------------------------------------------------------------------------------------
@@ -29,6 +32,7 @@ cdef class matsofe:
     cdef uint64_t i,j
     cdef ord_t ordi
 
+    _chk_order(order)
     #
     if (isinstance(shape, tuple)):
 
@@ -359,6 +363,8 @@ cdef class matsofe:
     cdef int64_t starti, stopi, stepi
     cdef int64_t startj, stopj, stepj
 
+    val = gauss_key(val, self.arr.nrows, self.arr.ncols)
+
     tval = type(val)
     
     if tval == int:
@@ -489,6 +495,8 @@ cdef class matsofe:
     """
     #*************************************************************************************************
     global dhl
+
+    indices = gauss_key(indices, self.arr.nrows, self.arr.ncols)
 
     tvalue = type(value)
 
@@ -1031,6 +1039,18 @@ cdef class matsofe:
     tlhs = type(self)
     trhs = type(other)
 
+    if _is_real_ndarray(self):
+
+      self = _sp_from_real_ndarray(self)
+      tlhs = type(self)
+
+    elif _is_real_ndarray(other):
+
+      other = _sp_from_real_ndarray(other)
+      trhs = type(other)
+
+    # end if
+
     _check_elementwise("addition", self, other)
     
     if (tlhs == trhs):     # FF
@@ -1068,19 +1088,19 @@ cdef class matsofe:
 
       res = fearrso_sum_OF(&Orhs.arr,&Flhs.arr,dhl)
 
-    # elif ( tlhs  == dmat ):
+    elif ( tlhs == dmat ): # RF
 
-    #   Dlhs = self
-    #   Frhs = other
+      Dlhs = self
+      Frhs = other
 
-    #   res = fearrso_sum_RO(&Dlhs.arr,&Frhs.arr, dhl)
+      res = fearrso_sum_RF(&Dlhs.nd, &Frhs.arr, dhl)
 
-    # elif ( trhs  == dmat ):
+    elif ( trhs == dmat ): # FR
 
-    #   Flhs = self
-    #   Drhs = other
+      Flhs = self
+      Drhs = other
 
-    #   res = fearrso_sum_RO(&Drhs.arr,&Flhs.arr, dhl)
+      res = fearrso_sum_RF(&Drhs.nd, &Flhs.arr, dhl)
 
     elif ( tlhs  == sotinum ): # oF
 
@@ -1148,6 +1168,18 @@ cdef class matsofe:
     tlhs = type(self)
     trhs = type(other)
 
+    if _is_real_ndarray(self):
+
+      self = _sp_from_real_ndarray(self)
+      tlhs = type(self)
+
+    elif _is_real_ndarray(other):
+
+      other = _sp_from_real_ndarray(other)
+      trhs = type(other)
+
+    # end if
+
     _check_elementwise("subtraction", self, other)
     
     if (tlhs == trhs):     # FF
@@ -1185,19 +1217,19 @@ cdef class matsofe:
 
       res = fearrso_sub_FO(&Flhs.arr,&Orhs.arr,dhl)
 
-    # elif ( tlhs  == dmat ):
+    elif ( tlhs == dmat ): # RF
 
-    #   Dlhs = self
-    #   Frhs = other
+      Dlhs = self
+      Frhs = other
 
-    #   res = fearrso_sub_RO(&Dlhs.arr,&Frhs.arr, dhl)
+      res = fearrso_sub_RF(&Dlhs.nd, &Frhs.arr, dhl)
 
-    # elif ( trhs  == dmat ):
+    elif ( trhs == dmat ): # FR
 
-    #   Flhs = self
-    #   Drhs = other
+      Flhs = self
+      Drhs = other
 
-    #   res = fearrso_sub_OR(&Drhs.arr,&Flhs.arr, dhl)
+      res = fearrso_sub_FR(&Flhs.arr, &Drhs.nd, dhl)
 
     elif ( tlhs  == sotinum ): # oF
 
@@ -1264,6 +1296,18 @@ cdef class matsofe:
     tlhs = type(self)
     trhs = type(other)
 
+    if _is_real_ndarray(self):
+
+      self = _sp_from_real_ndarray(self)
+      tlhs = type(self)
+
+    elif _is_real_ndarray(other):
+
+      other = _sp_from_real_ndarray(other)
+      trhs = type(other)
+
+    # end if
+
     _check_elementwise("multiplication", self, other)
     
     if (tlhs == trhs):     # FF
@@ -1301,19 +1345,19 @@ cdef class matsofe:
 
       res = fearrso_mul_OF(&Orhs.arr,&Flhs.arr,dhl)
 
-    # elif ( tlhs  == dmat ):
+    elif ( tlhs == dmat ): # RF
 
-    #   Dlhs = self
-    #   Frhs = other
+      Dlhs = self
+      Frhs = other
 
-    #   res = fearrso_mul_RO(&Dlhs.arr,&Frhs.arr, dhl)
+      res = fearrso_mul_RF(&Dlhs.nd, &Frhs.arr, dhl)
 
-    # elif ( trhs  == dmat ):
+    elif ( trhs == dmat ): # FR
 
-    #   Flhs = self
-    #   Drhs = other
+      Flhs = self
+      Drhs = other
 
-    #   res = fearrso_mul_RO(&Drhs.arr,&Flhs.arr, dhl)
+      res = fearrso_mul_RF(&Drhs.nd, &Flhs.arr, dhl)
 
     elif ( tlhs  == sotinum ): # oF
 
@@ -1381,6 +1425,18 @@ cdef class matsofe:
     tlhs = type(self)
     trhs = type(other)
 
+    if _is_real_ndarray(self):
+
+      self = _sp_from_real_ndarray(self)
+      tlhs = type(self)
+
+    elif _is_real_ndarray(other):
+
+      other = _sp_from_real_ndarray(other)
+      trhs = type(other)
+
+    # end if
+
     _check_elementwise("division", self, other)
     
     if (tlhs == trhs):     # FF
@@ -1418,19 +1474,19 @@ cdef class matsofe:
 
       res = fearrso_div_FO(&Flhs.arr,&Orhs.arr,dhl)
 
-    # elif ( tlhs  == dmat ):
+    elif ( tlhs == dmat ): # RF
 
-    #   Dlhs = self
-    #   Frhs = other
+      Dlhs = self
+      Frhs = other
 
-    #   res = fearrso_div_RO(&Dlhs.arr,&Frhs.arr, dhl)
+      res = fearrso_div_RF(&Dlhs.nd, &Frhs.arr, dhl)
 
-    # elif ( trhs  == dmat ):
+    elif ( trhs == dmat ): # FR
 
-    #   Flhs = self
-    #   Drhs = other
+      Flhs = self
+      Drhs = other
 
-    #   res = fearrso_div_OR(&Drhs.arr,&Flhs.arr, dhl)
+      res = fearrso_div_FR(&Flhs.arr, &Drhs.nd, dhl)
 
     elif ( tlhs  == sotinum ): # oF
 
@@ -1465,6 +1521,52 @@ cdef class matsofe:
     return matsofe.create(&res)
 
   #-----------------------------------------------------------------------------------------------------
+
+  #***************************************************************************************************
+  def __matmul__(self, other):
+    """
+    PURPOSE: Matrix multiplication overload (self @ other). Equivalent to dot(self, other).
+    """
+    #***************************************************************************
+
+    if _is_real_ndarray(self):
+
+      return dot(_sp_from_real_ndarray(self), other)
+
+    elif _is_real_ndarray(other):
+
+      return dot(self, _sp_from_real_ndarray(other))
+
+    elif isinstance(self, np.ndarray) or isinstance(other, np.ndarray):
+
+      return NotImplemented
+
+    # end if
+
+    return dot(self, other)
+
+  #---------------------------------------------------------------------------------------------------
+
+  #***************************************************************************************************
+  def __rmatmul__(self, other):
+    """
+    PURPOSE: Reflected matrix multiplication overload (other @ self).
+    """
+    #*************************************************************************************************
+
+    if _is_real_ndarray(other):
+
+      return dot(_sp_from_real_ndarray(other), self)
+
+    elif isinstance(other, np.ndarray):
+
+      return NotImplemented
+
+    # end if
+
+    return dot(other, self)
+
+  #---------------------------------------------------------------------------------------------------
 
   #***************************************************************************************************
   def __pow__(self, n,z):
@@ -1608,7 +1710,7 @@ cdef class matsofe:
     cdef ord_t  order
     cdef fearrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fearrso_truncate_im( indx, order, &self.arr, dhl) 
 
@@ -1667,7 +1769,7 @@ cdef class matsofe:
     cdef ord_t  order
     cdef fearrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fearrso_extract_im( indx, order, &self.arr, dhl) 
 
@@ -1688,7 +1790,7 @@ cdef class matsofe:
     cdef ord_t  order
     cdef fearrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fearrso_extract_deriv( indx, order, &self.arr, dhl) 
 
@@ -1709,7 +1811,7 @@ cdef class matsofe:
     cdef ord_t  order
     cdef fearrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fearrso_get_im( indx, order, &self.arr, dhl) 
 
@@ -1734,7 +1836,7 @@ cdef class matsofe:
 
     # end if  
 
-    if (ip > self.nip or ip < 0 ):
+    if (ip >= self.nip or ip < 0 ):
 
       raise IndexError("Index out of bounds for ip ({0:d}) and nip ({1:d}).".format(ip,self.nip))
 
@@ -1784,7 +1886,7 @@ cdef class matsofe:
     cdef ord_t  order
     cdef fearrso_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fearrso_get_deriv( indx, order, &self.arr, dhl) 
 

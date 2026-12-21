@@ -5,6 +5,9 @@
 # ::::::::::::::::::::::::::::::::::     CLASS  sotife    ::::::::::::::::::::::::::::::::::::::::::::::
 # ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 cdef class sotife:
+  # Opt out of NumPy ufunc dispatch so ndarray (op) sotife reaches our binary slots.
+  __array_ufunc__ = None
+
   #---------------------------------------------------------------------------------------------------
   #------------------------------------   DEFINITION OF ATTRIBUTES   ---------------------------------
   #---------------------------------------------------------------------------------------------------
@@ -367,6 +370,16 @@ cdef class sotife:
     tlhs = type(self)
     trhs = type(other)
     
+    if _is_real_ndarray(self):
+
+      return _sp_fe_from_real_ndarray(self, (<sotife>other).nip) + other
+
+    elif _is_real_ndarray(other):
+
+      return self + _sp_fe_from_real_ndarray(other, (<sotife>self).nip)
+
+    # end if
+
     if (tlhs == trhs):
 
       lhs = self
@@ -466,6 +479,16 @@ cdef class sotife:
     tlhs = type(self)
     trhs = type(other)
     
+    if _is_real_ndarray(self):
+
+      return _sp_fe_from_real_ndarray(self, (<sotife>other).nip) - other
+
+    elif _is_real_ndarray(other):
+
+      return self - _sp_fe_from_real_ndarray(other, (<sotife>self).nip)
+
+    # end if
+
     if (tlhs == trhs):
 
       lhs = self
@@ -551,6 +574,16 @@ cdef class sotife:
     tlhs = type(self)
     trhs = type(other)
     
+    if _is_real_ndarray(self):
+
+      return _sp_fe_from_real_ndarray(self, (<sotife>other).nip) * other
+
+    elif _is_real_ndarray(other):
+
+      return self * _sp_fe_from_real_ndarray(other, (<sotife>self).nip)
+
+    # end if
+
     if (tlhs == trhs):
 
       lhs = self
@@ -635,6 +668,16 @@ cdef class sotife:
     tlhs = type(self)
     trhs = type(other)
     
+    if _is_real_ndarray(self):
+
+      return _sp_fe_from_real_ndarray(self, (<sotife>other).nip) / other
+
+    elif _is_real_ndarray(other):
+
+      return self / _sp_fe_from_real_ndarray(other, (<sotife>self).nip)
+
+    # end if
+
     if (tlhs == trhs):
 
       lhs = self
@@ -772,7 +815,7 @@ cdef class sotife:
     cdef ord_t  order
     cdef fesoti_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fesoti_truncate_im( indx, order, &self.num, dhl) 
 
@@ -830,7 +873,7 @@ cdef class sotife:
     cdef ord_t  order
     cdef fesoti_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fesoti_extract_deriv( indx, order, &self.num, dhl) 
 
@@ -851,7 +894,7 @@ cdef class sotife:
     cdef ord_t  order
     cdef fesoti_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fesoti_extract_im( indx, order, &self.num, dhl) 
 
@@ -872,7 +915,7 @@ cdef class sotife:
     cdef ord_t  order
     cdef fesoti_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fesoti_get_im( indx, order, &self.num, dhl) 
 
@@ -893,7 +936,7 @@ cdef class sotife:
     cdef ord_t  order
     cdef fesoti_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = fesoti_get_deriv( indx, order, &self.num, dhl) 
 

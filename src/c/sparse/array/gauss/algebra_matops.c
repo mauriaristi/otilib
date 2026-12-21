@@ -79,7 +79,7 @@ void fearrso_dotproduct_OF_to( arrso_t* lhs, fearrso_t* rhs, fesoti_t* res, dhel
 
 
 // ****************************************************************************************************
-fesoti_t fearrso_dotproduct_RF( darr_t* lhs, fearrso_t* rhs, dhelpl_t dhl){
+fesoti_t fearrso_dotproduct_RF(const ndarr_t* lhs, fearrso_t* rhs, dhelpl_t dhl){
 
     fesoti_t res = fesoti_init();
 
@@ -93,7 +93,7 @@ fesoti_t fearrso_dotproduct_RF( darr_t* lhs, fearrso_t* rhs, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void fearrso_dotproduct_RF_to( darr_t* lhs, fearrso_t* rhs, fesoti_t* res, dhelpl_t dhl){
+void fearrso_dotproduct_RF_to(const ndarr_t* lhs, fearrso_t* rhs, fesoti_t* res, dhelpl_t dhl){
 
     uint64_t i;
 
@@ -238,12 +238,12 @@ void fearrso_matmul_FO_to(fearrso_t* lhs, arrso_t* rhs, fearrso_t* res, dhelpl_t
 
 
 // ****************************************************************************************************
-fearrso_t fearrso_matmul_RF(darr_t* lhs, fearrso_t* rhs, dhelpl_t dhl){
+fearrso_t fearrso_matmul_RF(const ndarr_t* lhs, fearrso_t* rhs, dhelpl_t dhl){
 
     fearrso_t res = fearrso_init();
 
     // Check dimensions.
-    res = fearrso_createEmpty_bases( lhs->nrows, rhs->ncols, rhs->nip, 0, 0, dhl);
+    res = fearrso_createEmpty_bases( arrso_nd_nrows(lhs), rhs->ncols, rhs->nip, 0, 0, dhl);
 
     fearrso_matmul_RF_to( lhs, rhs, &res, dhl);
 
@@ -253,7 +253,7 @@ fearrso_t fearrso_matmul_RF(darr_t* lhs, fearrso_t* rhs, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void fearrso_matmul_RF_to(darr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl){
+void fearrso_matmul_RF_to(const ndarr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl){
 
     uint64_t i;
 
@@ -270,12 +270,12 @@ void fearrso_matmul_RF_to(darr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t 
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-fearrso_t fearrso_matmul_FR(fearrso_t* lhs, darr_t* rhs, dhelpl_t dhl){
+fearrso_t fearrso_matmul_FR(fearrso_t* lhs, const ndarr_t* rhs, dhelpl_t dhl){
 
     fearrso_t res = fearrso_init();
 
     // Check dimensions.
-    res = fearrso_createEmpty_bases( lhs->nrows, rhs->ncols, lhs->nip, 0, 0, dhl);
+    res = fearrso_createEmpty_bases( lhs->nrows, arrso_nd_ncols(rhs), lhs->nip, 0, 0, dhl);
 
     fearrso_matmul_FR_to( lhs, rhs, &res, dhl);
 
@@ -285,7 +285,7 @@ fearrso_t fearrso_matmul_FR(fearrso_t* lhs, darr_t* rhs, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void fearrso_matmul_FR_to(fearrso_t* lhs, darr_t* rhs, fearrso_t* res, dhelpl_t dhl){
+void fearrso_matmul_FR_to(fearrso_t* lhs, const ndarr_t* rhs, fearrso_t* res, dhelpl_t dhl){
 
     uint64_t i;
 

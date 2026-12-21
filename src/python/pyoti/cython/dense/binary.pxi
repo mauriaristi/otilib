@@ -1,9 +1,9 @@
 # Index parsing, operand conversion and binary-operation dispatch for the array classes. Owner: WP8a.
 #
 # The omat / arro class bodies (WP8b) call these helpers: _indices, _array_binary, _aos_binary,
-# _normalize_value, _array_real, _array_get_im, _array_set_im, _array_active_bases, _soa_getitem,
-# _soa_setitem, _aos_getitem, _aos_setitem, _soa_block_view, _soa_from_real, _soa_from_matso,
-# _to_soa, _to_aos.
+# _normalize_value, _array_real, _array_get_im, _array_set_im, _array_active_bases, _aos_getitem,
+# _aos_setitem, _soa_from_real, _soa_from_matso, _to_soa, _to_aos. The SoA indexing (NumPy rules,
+# views) is in dense/ndarray.pxi (Phase 7b).
 
 from cpython.slice cimport PySlice_Unpack, PySlice_AdjustIndices
 
@@ -72,12 +72,20 @@ cdef omat _soa_from_real(np.ndarray data, ord_t order):
 
     cdef np.ndarray[np.float64_t, ndim=2, mode="fortran"] fdata = np.asfortranarray(
         data, dtype=np.float64)
-    cdef oarr_t native = oarr_init()
+    cdef omat native = omat.__new__(omat)
+    cdef coeff_t *p_data = <coeff_t *>fdata.data if fdata.size > 0 else NULL
+    cdef uint64_t nr = fdata.shape[0]
+    cdef uint64_t nc = fdata.shape[1]
+    cdef int status
 
-    _soa_ok("from_real", oarr_from_real_to(<coeff_t *>fdata.data if fdata.size > 0 else NULL,
-                                           fdata.shape[0], fdata.shape[1], order, &native),
-            &native)
-    return omat.wrap(native)
+    with nogil:
+
+        status = oarr_from_real_to(p_data, nr, nc, order, &native.arr)
+
+    # end with
+
+    _soa_ok("from_real", status, &native.arr)
+    return native
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -99,10 +107,31 @@ cdef omat _soa_from_matso(matso value):
         Dense matrix over the bases 1..(largest base present).
     """
 
-    cdef oarr_t native = oarr_init()
+    cdef omat native = omat.__new__(omat)
+    cdef omat result
+    cdef tuple shape
+    cdef int status
 
-    _soa_ok("from_sparse", oarr_from_arrso_to(&value.arr, &native, _dhl), &native)
-    return omat.wrap(native)
+    with nogil:
+
+        status = oarr_from_arrso_to(&value.arr, &native.arr, _dhl)
+
+    # end with
+
+    _soa_ok("from_sparse", status, &native.arr)
+    result = native
+
+    # A matso keeps a logical shape over its 2-D C struct (contracts 11.1): (n,) is stored n x 1 and
+    # () as 1 x 1; the dense array takes the logical shape.
+    shape = tuple(value.shape)
+
+    if len(shape) < 2 and result.shape != shape:
+
+        _soa_relabel(result, shape)
+
+    # end if
+
+    return result
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -125,6 +154,8 @@ cdef omat _to_soa(object value):
     """
 
     cdef oarr_t native
+    cdef arro src
+    cdef int status
 
     if isinstance(value, omat):
 
@@ -132,8 +163,16 @@ cdef omat _to_soa(object value):
 
     # end if
 
-    native = oarr_init()
-    _soa_ok("to_soa", arro_to_oarr(&(<arro>value).arr, &native), &native)
+    src = value
+    oarr_init_empty(&native)
+
+    with nogil:
+
+        status = arro_to_oarr(&src.arr, &native)
+
+    # end with
+
+    _soa_ok("to_soa", status, &native)
     return omat.wrap(native)
 
 # end function
@@ -157,6 +196,8 @@ cdef arro _to_aos(object value):
     """
 
     cdef arro_t native
+    cdef omat src
+    cdef int status
 
     if isinstance(value, arro):
 
@@ -164,8 +205,16 @@ cdef arro _to_aos(object value):
 
     # end if
 
+    src = value
     native = arro_init()
-    _aos_ok("to_aos", arro_from_oarr(&(<omat>value).arr, &native), &native)
+
+    with nogil:
+
+        status = arro_from_oarr(&src.arr, &native)
+
+    # end with
+
+    _aos_ok("to_aos", status, &native)
     return arro.wrap(native)
 
 # end function
@@ -173,61 +222,12 @@ cdef arro _to_aos(object value):
 
 
 # ********************************************************************************************************
-cdef object _soa_block_view(omat a, uint64_t index, ord_t order, object base=None):
-    """
-    Return the coefficient block of a direction as a writable Fortran-ordered NumPy view.
-
-    Parameters
-    ----------
-    a : omat
-        Source array.
-    index : int
-        Global direction index within its order.
-    order : int
-        Direction order; 0 gives the real block.
-    base : object, optional
-        Object kept as the base of the view (default: the array itself); ``omat.get_block`` passes a
-        registered ``_BlockExport`` so that growth of the array can be refused while the view lives.
-
-    Returns
-    -------
-    numpy.ndarray
-        View of shape (nrows, ncols) sharing native memory, or None when the direction uses a base
-        beyond the array's active bases (or an order above its truncation order).
-    """
-
-    cdef np.npy_intp dims[2]
-    cdef coeff_t *block
-    cdef np.ndarray flat
-
-    if order > a.arr.trc_order:
-
-        return None
-
-    # end if
-
-    block = a.arr.p_data if order == 0 else oarr_get_block(index, order, &a.arr)
-
-    if block == NULL or a.arr.size == 0:
-
-        return None if block == NULL else np.zeros((a.arr.nrows, a.arr.ncols), order="F")
-
-    # end if
-
-    dims[0] = a.arr.ncols
-    dims[1] = a.arr.nrows
-    flat = np.PyArray_SimpleNewFromData(2, dims, np.NPY_DOUBLE, <void *>block)
-    np.set_array_base(flat, a if base is None else base)
-    return flat.T
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef object _array_binary(omat left, object other, str op, bint reverse):
+cdef object _array_binary(omat left, object other, str op, bint reverse, object out=None):
     """
     Dispatch an elementwise SoA operation by operand type and side.
+
+    When ``out`` is an ``omat``, the C ``_to`` kernel writes straight into it (no temporary, no
+    buffer swap; buffer pointer, layout and reservation are preserved when it fits).
 
     Parameters
     ----------
@@ -239,135 +239,205 @@ cdef object _array_binary(omat left, object other, str op, bint reverse):
         Addition, subtraction, multiplication, or division.
     reverse : bool
         Whether other appears on the left.
+    out : object, optional
+        Output holder.
 
     Returns
     -------
     omat or NotImplemented
-        Elementwise result.
+        Elementwise result (``out`` itself when it is given).
     """
 
     cdef omat rhs
     cdef otinum scalar
-    cdef oarr_t result = oarr_init()
+    cdef omat result
+    cdef bint direct = out is not None and isinstance(out, omat)
+    cdef tuple rshape
+    cdef int op_id
+    cdef coeff_t rval
     cdef int status
+
+    if op == "add":
+
+        op_id = 0
+
+    elif op == "sub":
+
+        op_id = 1
+
+    elif op == "mul":
+
+        op_id = 2
+
+    else:
+
+        op_id = 3
+
+    # end if
+
+    if _is_real_ndarray(other):
+
+        other = _soa_from_numpy(other, 0)
+
+    # end if
 
     if isinstance(other, omat):
 
+        # The shapes broadcast (NumPy rules) in C; DN_ERR_SIZE (ValueError) when they cannot.
         rhs = other
 
-        if left.arr.nrows != rhs.arr.nrows or left.arr.ncols != rhs.arr.ncols:
+        if direct:
 
-            raise ValueError("{}: array shapes must match".format(op))
+            if left.shape == rhs.shape:
 
-        # end if
-
-        if op == "add":
-
-            status = oarr_sum_OO_to(&left.arr, &rhs.arr, &result, _dhl)
-
-        elif op == "sub":
-
-            if reverse:
-
-                status = oarr_sub_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+                rshape = left.shape
 
             else:
 
-                status = oarr_sub_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+                try:
+
+                    rshape = np.broadcast_shapes(left.shape, rhs.shape)
+
+                except ValueError:
+
+                    raise ValueError(_ndmsg("operand_bcast", *((rhs.shape, left.shape) if reverse
+                                                              else (left.shape, rhs.shape)))) from None
+
+                # end try
 
             # end if
 
-        elif op == "mul":
-
-            status = oarr_mul_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+            result = _soa_out_target(<omat>out, rshape)
 
         else:
 
-            if reverse:
+            result = omat.__new__(omat)
 
-                status = oarr_div_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+        # end if
+
+        with nogil:
+
+            if op_id == 0:
+
+                status = oarr_sum_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
+
+            elif op_id == 1:
+
+                if reverse:
+
+                    status = oarr_sub_OO_to(&rhs.arr, &left.arr, &result.arr, _dhl)
+
+                else:
+
+                    status = oarr_sub_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
+
+                # end if
+
+            elif op_id == 2:
+
+                status = oarr_mul_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
 
             else:
 
-                status = oarr_div_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+                if reverse:
+
+                    status = oarr_div_OO_to(&rhs.arr, &left.arr, &result.arr, _dhl)
+
+                else:
+
+                    status = oarr_div_OO_to(&left.arr, &rhs.arr, &result.arr, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, (otinum, sotinum)):
 
         scalar = other if isinstance(other, otinum) else otinum(other)
+        result = _soa_out_target(<omat>out, left.shape) if direct else omat.__new__(omat)
 
-        if op == "add":
+        with nogil:
 
-            status = oarr_sum_oO_to(&scalar.num, &left.arr, &result, _dhl)
+            if op_id == 0:
 
-        elif op == "sub":
+                status = oarr_sum_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
 
-            if reverse:
+            elif op_id == 1:
 
-                status = oarr_sub_oO_to(&scalar.num, &left.arr, &result, _dhl)
+                if reverse:
 
-            else:
+                    status = oarr_sub_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
 
-                status = oarr_sub_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+                else:
 
-            # end if
+                    status = oarr_sub_Oo_to(&left.arr, &scalar.num, &result.arr, _dhl)
 
-        elif op == "mul":
+                # end if
 
-            status = oarr_mul_oO_to(&scalar.num, &left.arr, &result, _dhl)
+            elif op_id == 2:
 
-        else:
-
-            if reverse:
-
-                status = oarr_div_oO_to(&scalar.num, &left.arr, &result, _dhl)
+                status = oarr_mul_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
 
             else:
 
-                status = oarr_div_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+                if reverse:
+
+                    status = oarr_div_oO_to(&scalar.num, &left.arr, &result.arr, _dhl)
+
+                else:
+
+                    status = oarr_div_Oo_to(&left.arr, &scalar.num, &result.arr, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, Real):
 
-        if op == "add":
+        rval = other
+        result = _soa_out_target(<omat>out, left.shape) if direct else omat.__new__(omat)
 
-            status = oarr_sum_rO_to(other, &left.arr, &result, _dhl)
+        with nogil:
 
-        elif op == "sub":
+            if op_id == 0:
 
-            if reverse:
+                status = oarr_sum_rO_to(rval, &left.arr, &result.arr, _dhl)
 
-                status = oarr_sub_rO_to(other, &left.arr, &result, _dhl)
+            elif op_id == 1:
+
+                if reverse:
+
+                    status = oarr_sub_rO_to(rval, &left.arr, &result.arr, _dhl)
+
+                else:
+
+                    status = oarr_sub_Or_to(&left.arr, rval, &result.arr, _dhl)
+
+                # end if
+
+            elif op_id == 2:
+
+                status = oarr_mul_rO_to(rval, &left.arr, &result.arr, _dhl)
 
             else:
 
-                status = oarr_sub_Or_to(&left.arr, other, &result, _dhl)
+                if reverse:
+
+                    status = oarr_div_rO_to(rval, &left.arr, &result.arr, _dhl)
+
+                else:
+
+                    status = oarr_div_Or_to(&left.arr, rval, &result.arr, _dhl)
+
+                # end if
 
             # end if
 
-        elif op == "mul":
-
-            status = oarr_mul_rO_to(other, &left.arr, &result, _dhl)
-
-        else:
-
-            if reverse:
-
-                status = oarr_div_rO_to(other, &left.arr, &result, _dhl)
-
-            else:
-
-                status = oarr_div_Or_to(&left.arr, other, &result, _dhl)
-
-            # end if
-
-        # end if
+        # end with
 
     else:
 
@@ -375,8 +445,29 @@ cdef object _array_binary(omat left, object other, str op, bint reverse):
 
     # end if
 
-    _soa_ok(op, status, &result)
-    return omat.wrap(result)
+    if status == DN_ERR_SIZE and isinstance(other, omat):
+
+        # The shapes do not broadcast (NumPy's text; the C status carries no shapes).
+        if not direct:
+
+            oarr_free(&result.arr)
+
+        # end if
+
+        raise ValueError(_ndmsg("operand_bcast", *((other.shape, left.shape) if reverse
+                                                  else (left.shape, other.shape))))
+
+    # end if
+
+    if direct:
+
+        _status(op, status)
+        return out
+
+    # end if
+
+    _soa_ok(op, status, &result.arr)
+    return _finish(result, out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -407,125 +498,190 @@ cdef object _aos_binary(arro left, object other, str op, bint reverse):
     cdef arro rhs
     cdef otinum scalar
     cdef arro_t result = arro_init()
+    cdef tuple shape
+    cdef int op_id
+    cdef coeff_t rval
     cdef int status
+
+    if op == "add":
+
+        op_id = 0
+
+    elif op == "sub":
+
+        op_id = 1
+
+    elif op == "mul":
+
+        op_id = 2
+
+    else:
+
+        op_id = 3
+
+    # end if
+
+    if _is_real_ndarray(other):
+
+        other = _to_aos(_soa_from_numpy(other, 0))
+
+    # end if
 
     if isinstance(other, arro):
 
         rhs = other
 
-        if left.arr.nrows != rhs.arr.nrows or left.arr.ncols != rhs.arr.ncols:
+        # NumPy broadcasting (7c): an operand of another shape is expanded to the common shape (copies
+        # of its elements: AoS elements keep their own orders), then the equal-shape C kernel runs.
+        if left.shape != rhs.shape:
 
-            raise ValueError("{}: array shapes must match".format(op))
+            try:
 
-        # end if
+                shape = np.broadcast_shapes(tuple(left.shape), tuple(rhs.shape))
 
-        if op == "add":
+            except ValueError:
 
-            status = arro_sum_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+                shapes = ((tuple(rhs.shape), tuple(left.shape)) if reverse
+                          else (tuple(left.shape), tuple(rhs.shape)))
+                raise ValueError(_ndmsg("operand_bcast", *shapes)) from None
 
-        elif op == "sub":
+            # end try
 
-            if reverse:
+            if tuple(left.shape) != shape:
 
-                status = arro_sub_OO_to(&rhs.arr, &left.arr, &result, _dhl)
-
-            else:
-
-                status = arro_sub_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+                left = _aos_gather(left, np.broadcast_to(_aos_grid(left), shape))
 
             # end if
 
-        elif op == "mul":
+            if tuple(rhs.shape) != shape:
 
-            status = arro_mul_OO_to(&left.arr, &rhs.arr, &result, _dhl)
-
-        else:
-
-            if reverse:
-
-                status = arro_div_OO_to(&rhs.arr, &left.arr, &result, _dhl)
-
-            else:
-
-                status = arro_div_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+                rhs = _aos_gather(rhs, np.broadcast_to(_aos_grid(rhs), shape))
 
             # end if
 
         # end if
+
+        with nogil:
+
+            if op_id == 0:
+
+                status = arro_sum_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+
+            elif op_id == 1:
+
+                if reverse:
+
+                    status = arro_sub_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+
+                else:
+
+                    status = arro_sub_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+
+                # end if
+
+            elif op_id == 2:
+
+                status = arro_mul_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+
+            else:
+
+                if reverse:
+
+                    status = arro_div_OO_to(&rhs.arr, &left.arr, &result, _dhl)
+
+                else:
+
+                    status = arro_div_OO_to(&left.arr, &rhs.arr, &result, _dhl)
+
+                # end if
+
+            # end if
+
+        # end with
 
     elif isinstance(other, (otinum, sotinum)):
 
         scalar = other if isinstance(other, otinum) else otinum(other)
 
-        if op == "add":
+        with nogil:
 
-            status = arro_sum_oO_to(&scalar.num, &left.arr, &result, _dhl)
+            if op_id == 0:
 
-        elif op == "sub":
+                status = arro_sum_oO_to(&scalar.num, &left.arr, &result, _dhl)
 
-            if reverse:
+            elif op_id == 1:
 
-                status = arro_sub_oO_to(&scalar.num, &left.arr, &result, _dhl)
+                if reverse:
 
-            else:
+                    status = arro_sub_oO_to(&scalar.num, &left.arr, &result, _dhl)
 
-                status = arro_sub_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+                else:
 
-            # end if
+                    status = arro_sub_Oo_to(&left.arr, &scalar.num, &result, _dhl)
 
-        elif op == "mul":
+                # end if
 
-            status = arro_mul_oO_to(&scalar.num, &left.arr, &result, _dhl)
+            elif op_id == 2:
 
-        else:
-
-            if reverse:
-
-                status = arro_div_oO_to(&scalar.num, &left.arr, &result, _dhl)
+                status = arro_mul_oO_to(&scalar.num, &left.arr, &result, _dhl)
 
             else:
 
-                status = arro_div_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+                if reverse:
+
+                    status = arro_div_oO_to(&scalar.num, &left.arr, &result, _dhl)
+
+                else:
+
+                    status = arro_div_Oo_to(&left.arr, &scalar.num, &result, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     elif isinstance(other, Real):
 
-        if op == "add":
+        rval = other
 
-            status = arro_sum_rO_to(other, &left.arr, &result, _dhl)
+        with nogil:
 
-        elif op == "sub":
+            if op_id == 0:
 
-            if reverse:
+                status = arro_sum_rO_to(rval, &left.arr, &result, _dhl)
 
-                status = arro_sub_rO_to(other, &left.arr, &result, _dhl)
+            elif op_id == 1:
 
-            else:
+                if reverse:
 
-                status = arro_sub_Or_to(&left.arr, other, &result, _dhl)
+                    status = arro_sub_rO_to(rval, &left.arr, &result, _dhl)
 
-            # end if
+                else:
 
-        elif op == "mul":
+                    status = arro_sub_Or_to(&left.arr, rval, &result, _dhl)
 
-            status = arro_mul_rO_to(other, &left.arr, &result, _dhl)
+                # end if
 
-        else:
+            elif op_id == 2:
 
-            if reverse:
-
-                status = arro_div_rO_to(other, &left.arr, &result, _dhl)
+                status = arro_mul_rO_to(rval, &left.arr, &result, _dhl)
 
             else:
 
-                status = arro_div_Or_to(&left.arr, other, &result, _dhl)
+                if reverse:
+
+                    status = arro_div_rO_to(rval, &left.arr, &result, _dhl)
+
+                else:
+
+                    status = arro_div_Or_to(&left.arr, rval, &result, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
     else:
 
@@ -633,7 +789,7 @@ cdef object _normalize_value(object value, uint64_t nr, uint64_t nc, bint soa):
 # ********************************************************************************************************
 cdef np.ndarray _array_real(object a):
     """
-    Copy the real parts of an array into a C-ordered NumPy matrix.
+    The real parts of an array: a read-only NumPy view for SoA (contracts 11.11), a copy for AoS.
 
     Parameters
     ----------
@@ -643,36 +799,61 @@ cdef np.ndarray _array_real(object a):
     Returns
     -------
     numpy.ndarray
-        Matrix of shape (nrows, ncols).
+        Real coefficients, of the array's shape.
     """
 
-    cdef np.ndarray[np.float64_t, ndim=2] result
-    cdef uint64_t i, j
-    cdef omat soa
     cdef arro aos
 
     if isinstance(a, omat):
 
-        soa = a
-        return np.ascontiguousarray(
-            _soa_blocks(soa)[0].reshape(soa.arr.ncols, soa.arr.nrows).T)
+        return _soa_export(<omat>a, 0, False)
 
     # end if
 
+    # AoS: a read-only strided view of the `re` fields (contracts 11.4; the store is pinned while it
+    # lives, and it is never a writable export, critic W3 finding 5).
     aos = a
-    result = np.empty((aos.arr.nrows, aos.arr.ncols), dtype=np.float64)
+    return nd_to_numpy(arro_elems(&aos.arr), 0)
 
-    for i in range(aos.arr.nrows):
+# end function
+# --------------------------------------------------------------------------------------------------------
 
-        for j in range(aos.arr.ncols):
 
-            result[i, j] = aos.arr.p_data[j + i * aos.arr.ncols].re
+# ********************************************************************************************************
+cdef int64_t _soa_block_of(omat a, tuple pair):
+    """
+    Block index of a direction in a SoA array's layout, or -1 when the direction is outside it (a
+    base above nact, or an order above the truncation order).
 
-        # end for
+    Parameters
+    ----------
+    a : omat
+        Array.
+    pair : tuple
+        (global index, order) of the direction.
 
-    # end for
+    Returns
+    -------
+    int
+        Block index, or -1.
+    """
 
-    return result
+    cdef uint64_t index = pair[0]
+    cdef ord_t order = pair[1]
+
+    if order > oarr_trc_order(&a.arr):
+
+        return -1
+
+    # end if
+
+    if order > 0 and index >= <uint64_t>comb(oarr_nact(&a.arr) + order - 1, order):
+
+        return -1
+
+    # end if
+
+    return oarr_block_index(oarr_nact(&a.arr), order, index)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -681,7 +862,7 @@ cdef np.ndarray _array_real(object a):
 # ********************************************************************************************************
 cdef np.ndarray _array_get_im(object a, object direction, bint deriv):
     """
-    Read one direction of every element of an array as a NumPy matrix.
+    Read one direction of every element of an array as a NumPy array (always a copy, 11.4).
 
     Parameters
     ----------
@@ -695,53 +876,62 @@ cdef np.ndarray _array_get_im(object a, object direction, bint deriv):
     Returns
     -------
     numpy.ndarray
-        Matrix of shape (nrows, ncols); zeros for a direction outside the active bases.
+        Array of the array's shape; zeros for a direction outside the active bases.
     """
 
     cdef tuple pair = _direction(direction)
     cdef np.ndarray[np.float64_t, ndim=2] result
-    cdef object view
+    cdef np.ndarray values
     cdef uint64_t i, j
+    cdef int64_t block
     cdef arro aos
     cdef double factor = _deriv_factor(pair[0], pair[1]) if deriv else 1.0
 
     if isinstance(a, omat):
 
-        view = _soa_block_view(a, pair[0], pair[1])
+        block = _soa_block_of(<omat>a, pair)
 
-        if view is None:
+        if block < 0:
 
-            return np.zeros(((<omat>a).arr.nrows, (<omat>a).arr.ncols), dtype=np.float64)
+            return np.zeros(a.shape, dtype=np.float64)
 
         # end if
 
-        result = np.array(view, dtype=np.float64, order="C")
+        values = np.array(_soa_export(<omat>a, block, False), dtype=np.float64, order="C")
 
         if deriv:
 
-            result = result * factor
+            values *= factor
 
         # end if
 
-        return result
+        return values
 
     # end if
 
     aos = a
-    result = np.empty((aos.arr.nrows, aos.arr.ncols), dtype=np.float64)
+    result = np.empty((arro_nrows(&aos.arr), arro_ncols(&aos.arr)), dtype=np.float64)
+    cdef imdir_t idx = pair[0]
+    cdef ord_t d_ord = pair[1]
+    cdef uint64_t nr = arro_nrows(&aos.arr)
+    cdef uint64_t nc = arro_ncols(&aos.arr)
+    cdef coeff_t *p_res = <coeff_t *>result.data
 
-    for i in range(aos.arr.nrows):
+    with nogil:
 
-        for j in range(aos.arr.ncols):
+        for i in range(nr):
 
-            result[i, j] = oti_get_item(pair[0], pair[1], &aos.arr.p_data[j + i * aos.arr.ncols])
-            result[i, j] *= factor
+            for j in range(nc):
+
+                p_res[i * nc + j] = oti_get_item(idx, d_ord, &arro_data(&aos.arr)[j + i * nc]) * factor
+
+            # end for
 
         # end for
 
-    # end for
+    # end with
 
-    return result
+    return result.reshape(aos.shape)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -750,15 +940,17 @@ cdef np.ndarray _array_get_im(object a, object direction, bint deriv):
 # ********************************************************************************************************
 cdef void _array_set_im(object a, object value, object direction, bint deriv) except *:
     """
-    Set one direction of every element of an array from a real value or matrix.
+    Set one direction of every element of an array from a real value or array.
 
     Parameters
     ----------
     a : omat or arro
-        Target array; a SoA array raises its truncation order and its active bases to hold the
-        direction.
+        Target array; a SoA root nobody shares grows its truncation order and its active bases to
+        hold the direction (contracts 11.6 G1); a view or a root with live views or exports must
+        already hold it (BufferError).
     value : float or array_like
-        Real scalar, or matrix of shape (nrows, ncols).
+        Real scalar, or real values broadcasting to the array's shape (an OTI array gives its real
+        part).
     direction : int or list or tuple
         Direction in any pyoti.sparse format, or a rawdir.
     deriv : bool
@@ -769,22 +961,16 @@ cdef void _array_set_im(object a, object value, object direction, bint deriv) ex
     cdef omat soa
     cdef arro aos
     cdef np.ndarray[np.float64_t, ndim=2] data
-    cdef object view
+    cdef np.ndarray values
     cdef uint64_t i, j, rows, cols
+    cdef bases_t need
     cdef double factor = _deriv_factor(pair[0], pair[1]) if deriv else 1.0
 
-    if isinstance(a, omat):
+    if isinstance(value, (omat, arro)):
 
-        rows, cols = (<omat>a).arr.nrows, (<omat>a).arr.ncols
-
-    else:
-
-        rows, cols = (<arro>a).arr.nrows, (<arro>a).arr.ncols
+        value = value.real
 
     # end if
-
-    data = np.empty((rows, cols), dtype=np.float64)
-    data[...] = np.asarray(value, dtype=np.float64) / factor
 
     if isinstance(a, omat):
 
@@ -796,22 +982,22 @@ cdef void _array_set_im(object a, object value, object direction, bint deriv) ex
 
         # end if
 
-        if pair[1] == 0:
+        values = np.broadcast_to(np.asarray(value, dtype=np.float64) / factor, soa.shape)
 
-            _soa_blocks(soa)[0][...] = data.T.reshape(-1)
-            return
+        if pair[1] > 0:
+
+            need = _unrank(pair[0], pair[1])[-1]
+            _status("set_im", oarr_grow_layout(&soa.arr, max(need, oarr_nact(&soa.arr)),
+                                               max(pair[1], oarr_trc_order(&soa.arr))))
 
         # end if
 
-        _check_growth(soa, _unrank(pair[0], pair[1])[-1], pair[1])
-        _raise_soa_order(soa, pair[1])
-        _status("set_im", oarr_add_bases(_unrank(pair[0], pair[1])[-1], &soa.arr))
-        view = _soa_block_view(soa, pair[0], pair[1])
-        view[...] = data
+        # The internal writable path (11.11); the setter raises act itself.
+        _block_writeable(soa, _soa_block_of(soa, pair))[...] = values
 
-        if pair[1] > soa.arr.act_order:
+        if pair[1] > 0:
 
-            soa.arr.act_order = pair[1]
+            oarr_raise_act(&soa.arr, pair[1])
 
         # end if
 
@@ -819,18 +1005,43 @@ cdef void _array_set_im(object a, object value, object direction, bint deriv) ex
 
     # end if
 
+    rows, cols = arro_nrows(&(<arro>a).arr), arro_ncols(&(<arro>a).arr)
+    data = np.ascontiguousarray(np.broadcast_to(np.asarray(value, dtype=np.float64) / factor,
+                                                a.shape).reshape((rows, cols)))
     aos = a
+    cdef imdir_t idx = pair[0]
+    cdef ord_t d_ord = pair[1]
+    cdef coeff_t *p_data = <coeff_t *>data.data
+    cdef int status = DN_OK
 
-    for i in range(rows):
+    with nogil:
 
-        for j in range(cols):
+        for i in range(rows):
 
-            _status("set_im", oti_set_item(data[i, j], pair[0], pair[1],
-                                           &aos.arr.p_data[j + i * aos.arr.ncols]))
+            for j in range(cols):
+
+                status = oti_set_item(p_data[i * cols + j], idx, d_ord,
+                                      &arro_data(&aos.arr)[j + i * cols])
+
+                if status != DN_OK:
+
+                    break
+
+                # end if
+
+            # end for
+
+            if status != DN_OK:
+
+                break
+
+            # end if
 
         # end for
 
-    # end for
+    # end with
+
+    _status("set_im", status)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -858,617 +1069,24 @@ cdef list _array_active_bases(object a):
 
     if isinstance(a, omat):
 
-        return list(range(1, (<omat>a).arr.nact + 1))
+        return list(range(1, oarr_nact(&(<omat>a).arr) + 1))
 
     # end if
 
     aos = a
     top = 0
 
-    for index in range(aos.arr.size):
+    for index in range(arro_size(&aos.arr)):
 
-        if aos.arr.p_data[index].nact > top:
+        if arro_data(&aos.arr)[index].nact > top:
 
-            top = aos.arr.p_data[index].nact
+            top = arro_data(&aos.arr)[index].nact
 
         # end if
 
     # end for
 
     return list(range(1, top + 1))
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef bint _axis_range(object index, Py_ssize_t extent, Py_ssize_t *start, Py_ssize_t *step,
-                      Py_ssize_t *count) except -1:
-    """
-    Resolve one axis index of a matrix key into a start, a step and a count.
-
-    Parameters
-    ----------
-    index : int or slice
-        Index along the axis. Negative integers count from the end.
-    extent : int
-        Length of the axis.
-    start : Py_ssize_t *
-        First selected position.
-    step : Py_ssize_t *
-        Distance between selected positions.
-    count : Py_ssize_t *
-        Number of selected positions.
-
-    Returns
-    -------
-    bool
-        True when the index was an integer.
-    """
-
-    cdef Py_ssize_t stop
-    cdef Py_ssize_t value
-
-    if isinstance(index, slice):
-
-        PySlice_Unpack(index, start, &stop, step)
-        count[0] = PySlice_AdjustIndices(extent, start, &stop, step[0])
-        return False
-
-    # end if
-
-    if type(index) is not int:
-
-        if isinstance(index, (bool, np.bool_)) or not isinstance(index, (int, np.integer)):
-
-            raise IndexError("only integers and slices (`:`) are valid indices")
-
-        # end if
-
-    # end if
-
-    value = index
-
-    if value < 0:
-
-        value += extent
-
-    # end if
-
-    if value < 0 or value >= extent:
-
-        raise IndexError("Index out of bounds.")
-
-    # end if
-
-    start[0] = value
-    step[0] = 1
-    count[0] = 1
-    return True
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef bint _parse_key_c(object key, Py_ssize_t nrows, Py_ssize_t ncols, Py_ssize_t *r0,
-                       Py_ssize_t *rs, Py_ssize_t *rn, Py_ssize_t *c0, Py_ssize_t *cs,
-                       Py_ssize_t *cn) except -1:
-    """
-    Parse a matrix key with the semantics of ``pyoti.sparse.matso`` into C ranges.
-
-    A single integer or slice selects rows and keeps every column, so ``A[i]`` is a 1 x ncols
-    matrix. A pair of two integers selects one element.
-
-    Parameters
-    ----------
-    key : int or slice or tuple
-        Matrix key.
-    nrows : int
-        Row count.
-    ncols : int
-        Column count.
-    r0, rs, rn : Py_ssize_t *
-        Start, step and count of the selected rows.
-    c0, cs, cn : Py_ssize_t *
-        Start, step and count of the selected columns.
-
-    Returns
-    -------
-    bool
-        True when the key names a single element.
-    """
-
-    cdef bint row_integer, column_integer
-
-    if isinstance(key, tuple):
-
-        if len(<tuple>key) != 2:
-
-            raise IndexError("expected a row index or a (row, column) pair")
-
-        # end if
-
-        row_integer = _axis_range((<tuple>key)[0], nrows, r0, rs, rn)
-        column_integer = _axis_range((<tuple>key)[1], ncols, c0, cs, cn)
-        return row_integer and column_integer
-
-    # end if
-
-    _axis_range(key, nrows, r0, rs, rn)
-    c0[0] = 0
-    cs[0] = 1
-    cn[0] = ncols
-    return False
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef void _copy_strided(coeff_t *dst, Py_ssize_t dst_nrows, Py_ssize_t dr0, Py_ssize_t drs,
-                        Py_ssize_t dc0, Py_ssize_t dcs, const coeff_t *src, Py_ssize_t src_nrows,
-                        Py_ssize_t sr0, Py_ssize_t srs, Py_ssize_t sc0, Py_ssize_t scs,
-                        Py_ssize_t nr, Py_ssize_t nc) noexcept nogil:
-    """
-    Copy an nr x nc block between two column-major matrices with independent strides.
-
-    Parameters
-    ----------
-    dst : coeff_t *
-        Destination matrix (one direction block).
-    dst_nrows : int
-        Rows of the destination matrix.
-    dr0, drs, dc0, dcs : int
-        First row, row step, first column and column step of the destination block.
-    src : coeff_t *
-        Source matrix.
-    src_nrows : int
-        Rows of the source matrix.
-    sr0, srs, sc0, scs : int
-        First row, row step, first column and column step of the source block.
-    nr, nc : int
-        Rows and columns copied.
-    """
-
-    cdef Py_ssize_t ii, jj
-    cdef coeff_t *d
-    cdef const coeff_t *s
-
-    for jj in range(nc):
-
-        d = dst + (dc0 + jj * dcs) * dst_nrows + dr0
-        s = src + (sc0 + jj * scs) * src_nrows + sr0
-
-        for ii in range(nr):
-
-            d[ii * drs] = s[ii * srs]
-
-        # end for
-
-    # end for
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef object _soa_getitem(omat a, object key):
-    """
-    Read an element or a block of a SoA array with the semantics of ``pyoti.sparse.matso``.
-
-    Parameters
-    ----------
-    a : omat
-        Source array.
-    key : int or slice or tuple
-        Matrix key.
-
-    Returns
-    -------
-    otinum or omat
-        Element copy for an (int, int) key, otherwise a new array holding the selected block.
-    """
-
-    cdef Py_ssize_t r0, rs, rn, c0, cs, cn, block
-    cdef Py_ssize_t nrows = a.arr.nrows
-    cdef uint64_t nblocks
-    cdef otinum element
-    cdef omat result
-
-    if _parse_key_c(key, nrows, a.arr.ncols, &r0, &rs, &rn, &c0, &cs, &cn):
-
-        element = otinum.__new__(otinum)
-        _status("getitem", oarr_get_item_to(r0, c0, &a.arr, &element.num))
-        return element
-
-    # end if
-
-    result = _soa_zeros((rn, cn), a.arr.nact, a.arr.trc_order)
-
-    if rn * cn > 0:
-
-        nblocks = 1 + sshelp_ndir_total(a.arr.nact, a.arr.trc_order)
-
-        for block in range(nblocks):
-
-            _copy_strided(result.arr.p_data + block * result.arr.size, rn, 0, 1, 0, 1,
-                          a.arr.p_data + block * a.arr.size, nrows, r0, rs, c0, cs, rn, cn)
-
-        # end for
-
-    # end if
-
-    result.arr.act_order = a.arr.act_order
-    return result
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef int _soa_setitem(omat a, object key, object value) except -1:
-    """
-    Assign an element or a block of a SoA array with the semantics of ``pyoti.sparse.matso``.
-
-    The array's truncation order is raised to the value's (zero-extending every entry) and its
-    active bases grow to hold the value's, so no derivative of the value is dropped.
-
-    Parameters
-    ----------
-    a : omat
-        Target array; must own its buffer.
-    key : int or slice or tuple
-        Matrix key.
-    value : object
-        Real, scalar, array of OTI numbers or real NumPy array. Arrays must have the slice's shape.
-    """
-
-    cdef Py_ssize_t r0, rs, rn, c0, cs, cn, block, ii, jj
-    cdef Py_ssize_t nrows = a.arr.nrows
-    cdef Py_ssize_t size = a.arr.size
-    cdef uint64_t nblocks
-    cdef otinum scalar
-    cdef omat source
-    cdef coeff_t *buffer = NULL
-    cdef const coeff_t *table
-    cdef bint is_item
-    cdef bint same_layout
-    cdef ord_t top
-    cdef type kind = type(value)
-    cdef double real_value
-
-    if not a.FLAGS & 1:
-
-        raise ValueError("this array is a view of another object and cannot be modified")
-
-    # end if
-
-    is_item = _parse_key_c(key, nrows, a.arr.ncols, &r0, &rs, &rn, &c0, &cs, &cn)
-
-    if is_item:
-
-        if kind is otinum:
-
-            scalar = value
-            _check_growth(a, scalar.num.nact, scalar.num.trc_order)
-            _status("setitem", oarr_set_item(&scalar.num, r0, c0, &a.arr))
-            return 0
-
-        # end if
-
-        if kind is float or kind is int:
-
-            _status("setitem", oarr_set_item_r(value, r0, c0, &a.arr))
-            return 0
-
-        # end if
-
-    # end if
-
-    value = _normalize_value(value, rn, cn, True)
-
-    if isinstance(value, omat):
-
-        source = value
-
-        if source.arr.nrows != rn or source.arr.ncols != cn:
-
-            raise ValueError("slice assignment: value has shape {}, the slice has shape {}.".format(
-                (source.arr.nrows, source.arr.ncols), (rn, cn)))
-
-        # end if
-
-    # end if
-
-    if rn * cn == 0:
-
-        return 0
-
-    # end if
-
-    if isinstance(value, Real):
-
-        real_value = value
-        nblocks = 1 + sshelp_ndir_total(a.arr.nact, a.arr.trc_order)
-
-        for block in range(nblocks):
-
-            for jj in range(cn):
-
-                for ii in range(rn):
-
-                    a.arr.p_data[block * size + (c0 + jj * cs) * nrows + r0 + ii * rs] = (
-                        real_value if block == 0 else 0.0)
-
-                # end for
-
-            # end for
-
-        # end for
-
-        return 0
-
-    # end if
-
-    if isinstance(value, otinum):
-
-        scalar = value
-        _check_growth(a, scalar.num.nact, scalar.num.trc_order)
-        _raise_soa_order(a, scalar.num.trc_order)
-        _status("setitem", oarr_add_bases(scalar.num.nact, &a.arr))
-        nblocks = 1 + sshelp_ndir_total(a.arr.nact, a.arr.trc_order)
-        buffer = <coeff_t *>malloc(nblocks * sizeof(coeff_t))
-
-        if buffer == NULL:
-
-            raise MemoryError("setitem: allocation failed")
-
-        # end if
-
-        try:
-
-            buffer[0] = scalar.num.re
-
-            if nblocks > 1:
-
-                oti_kernel_expand(&scalar.num, a.arr.nact, a.arr.trc_order, buffer + 1)
-
-            # end if
-
-            for block in range(nblocks):
-
-                for jj in range(cn):
-
-                    for ii in range(rn):
-
-                        a.arr.p_data[block * size + (c0 + jj * cs) * nrows + r0 + ii * rs] = (
-                            buffer[block])
-
-                    # end for
-
-                # end for
-
-            # end for
-
-        finally:
-
-            free(buffer)
-
-        # end try
-
-        top = scalar.num.act_order if scalar.num.act_order < a.arr.trc_order else a.arr.trc_order
-
-        if top > a.arr.act_order:
-
-            a.arr.act_order = top
-
-        # end if
-
-        return 0
-
-    # end if
-
-    _check_growth(a, source.arr.nact, source.arr.trc_order)
-    _raise_soa_order(a, source.arr.trc_order)
-    _status("setitem", oarr_add_bases(source.arr.nact, &a.arr))
-    nblocks = 1 + sshelp_ndir_total(a.arr.nact, a.arr.trc_order)
-    size = a.arr.size
-
-    same_layout = source.arr.nact == a.arr.nact and source.arr.trc_order == a.arr.trc_order
-
-    if same_layout:
-
-        table = source.arr.p_data
-
-    else:
-
-        buffer = <coeff_t *>malloc(nblocks * source.arr.size * sizeof(coeff_t))
-
-        if buffer == NULL:
-
-            raise MemoryError("setitem: allocation failed")
-
-        # end if
-
-        oarr_kernel_expand(&source.arr, a.arr.nact, a.arr.trc_order, buffer)
-        table = buffer
-
-    # end if
-
-    try:
-
-        for block in range(nblocks):
-
-            _copy_strided(a.arr.p_data + block * size, nrows, r0, rs, c0, cs,
-                          table + block * source.arr.size, rn, 0, 1, 0, 1, rn, cn)
-
-        # end for
-
-    finally:
-
-        free(buffer)
-
-    # end try
-
-    top = source.arr.act_order if source.arr.act_order < a.arr.trc_order else a.arr.trc_order
-
-    if top > a.arr.act_order:
-
-        a.arr.act_order = top
-
-    # end if
-
-    return 0
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef object _aos_getitem(arro a, object key):
-    """
-    Read an element or a block of an AoS array with the semantics of ``pyoti.sparse.matso``.
-
-    Parameters
-    ----------
-    a : arro
-        Source array.
-    key : int or slice or tuple
-        Matrix key.
-
-    Returns
-    -------
-    otinum or arro
-        Element copy for an (int, int) key, otherwise a new array holding copies of the block.
-    """
-
-    cdef Py_ssize_t r0, rs, rn, c0, cs, cn, ii, jj
-    cdef otinum element
-    cdef arro_t native
-    cdef arro result
-
-    if _parse_key_c(key, a.arr.nrows, a.arr.ncols, &r0, &rs, &rn, &c0, &cs, &cn):
-
-        element = otinum.__new__(otinum)
-        _status("getitem", oti_copy_to(arro_get_item_ptr(r0, c0, &a.arr), &element.num))
-        return element
-
-    # end if
-
-    native = arro_init()
-    _aos_ok("getitem", arro_zeros_to(rn, cn, 0, &native), &native)
-    result = arro.wrap(native)
-
-    for ii in range(rn):
-
-        for jj in range(cn):
-
-            _status("getitem", arro_set_item(arro_get_item_ptr(r0 + ii * rs, c0 + jj * cs, &a.arr),
-                                            ii, jj, &result.arr))
-
-        # end for
-
-    # end for
-
-    return result
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef int _aos_setitem(arro a, object key, object value) except -1:
-    """
-    Assign an element or a block of an AoS array with the semantics of ``pyoti.sparse.matso``.
-
-    Every assigned element becomes a copy of the value, with the value's truncation order.
-
-    Parameters
-    ----------
-    a : arro
-        Target array; must own its buffers.
-    key : int or slice or tuple
-        Matrix key.
-    value : object
-        Real, scalar, array of OTI numbers or real NumPy array. Arrays must have the slice's shape.
-    """
-
-    cdef Py_ssize_t r0, rs, rn, c0, cs, cn, ii, jj
-    cdef bint is_item
-    cdef otinum scalar
-    cdef arro source
-    cdef type kind = type(value)
-
-    if not a.FLAGS & 1:
-
-        raise ValueError("this array is a view of another object and cannot be modified")
-
-    # end if
-
-    is_item = _parse_key_c(key, a.arr.nrows, a.arr.ncols, &r0, &rs, &rn, &c0, &cs, &cn)
-
-    if is_item and kind is otinum:
-
-        scalar = value
-        _status("setitem", arro_set_item(&scalar.num, r0, c0, &a.arr))
-        return 0
-
-    # end if
-
-    value = _normalize_value(value, rn, cn, False)
-
-    if isinstance(value, arro):
-
-        source = value
-
-        if source.arr.nrows != rn or source.arr.ncols != cn:
-
-            raise ValueError("slice assignment: value has shape {}, the slice has shape {}.".format(
-                (source.arr.nrows, source.arr.ncols), (rn, cn)))
-
-        # end if
-
-        for ii in range(rn):
-
-            for jj in range(cn):
-
-                _status("setitem", arro_set_item(arro_get_item_ptr(ii, jj, &source.arr),
-                                                r0 + ii * rs, c0 + jj * cs, &a.arr))
-
-            # end for
-
-        # end for
-
-    elif isinstance(value, Real):
-
-        for ii in range(rn):
-
-            for jj in range(cn):
-
-                _status("setitem", arro_set_item_r(value, r0 + ii * rs, c0 + jj * cs, &a.arr))
-
-            # end for
-
-        # end for
-
-    else:
-
-        scalar = value
-
-        for ii in range(rn):
-
-            for jj in range(cn):
-
-                _status("setitem", arro_set_item(&scalar.num, r0 + ii * rs, c0 + jj * cs, &a.arr))
-
-            # end for
-
-        # end for
-
-    # end if
-
-    return 0
 
 # end function
 # --------------------------------------------------------------------------------------------------------

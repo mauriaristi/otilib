@@ -45,32 +45,6 @@ void arrso_abs_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
 
 
 
-#ifdef _OPENMP
-
-// Parallel implementation
-#define _SOTI_CHUNCK_SIZE 8
-int nthrds_global;
-
-void setup_global_omp_dist(void){
-    
-    nthrds_global=omp_get_max_threads();
-    omp_set_num_threads(nthrds_global/2);
-
-}
-
-int setup_omp_parallel_elementwise( int totalnIter ){
-
-    int nthrds_prev=omp_get_max_threads();
-    int N = totalnIter, nthrds_toset;
-    int estThrds_performance = (N/_SOTI_CHUNCK_SIZE)+1;
-    
-
-    nthrds_toset = MIN(nthrds_prev,estThrds_performance);
-    omp_set_num_threads(nthrds_toset);
-    return nthrds_prev;
-}
-#endif
-
 // 1.2. Addition.
 // ****************************************************************************************************
 void arrso_sum_OO_to(arrso_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
@@ -81,14 +55,6 @@ void arrso_sum_OO_to(arrso_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
     arrso_dimCheck_OO_elementwise(arr1,arr2,res);
 
     
-    // int nthrds_prev = setup_omp_parallel_elementwise(arr1->size);
-
-    // printf("Received size: %d\n",N);
-    // printf("Nthrds: %d\n",nthrds_prev);
-    // printf("Nthrds estimated: %d\n",estThrds_performance);
-    // printf("Setting up with:  %d\n",nthrds_toset);
-
-
     // Loop for every element and add real to the oti number.
     #ifdef _OPENMP
     #pragma omp parallel
@@ -120,42 +86,30 @@ void arrso_sum_OO_to(arrso_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
 
     }
 
-    // omp_set_num_threads(nthrds_prev);
-    // nthrds_toset = omp_get_max_threads();
-
-    // printf("Reset nthreads to: %d\n",nthrds_toset);
-
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void arrso_sum_RO_to(darr_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
+void arrso_sum_RO_to(const ndarr_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
     
     // Perform R + O.
+    uint64_t i;
+    coeff_t* snap = NULL;
 
     // Check inputs:
     arrso_dimCheck_RO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    // #ifdef _OPENMP
-    // #pragma omp parallel
-    // #endif
-    // {
-    uint64_t i;
-    
-    // #ifdef _OPENMP
-    // int id = omp_get_thread_num();
-    // int nThrds = omp_get_num_threads();
-    // #else
-    int id = 0;
-    int nThrds = 1;
-    // #endif
+    if (arrso_nd_overlaps_arrso(arr1, res)){
+        snap = arrso_nd_snapshot(arr1, arr2->size);
+    }
 
     // Loop for every element and add real to the oti number.
-    for ( i = id; i < arr1->size; i+=nThrds){
-        soti_sum_ro_to(arr1->p_data[i], &arr2->p_data[i], &res->p_data[i],dhl);        
+    for ( i = 0; i < arr2->size; i++){
+        coeff_t rv = snap ? snap[i] : arrso_nd_get_i(arr1, i);
+        soti_sum_ro_to(rv, &arr2->p_data[i], &res->p_data[i], dhl);
     }
-    // }
+
+    free(snap);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -270,32 +224,48 @@ void arrso_sub_OO_to( arrso_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void arrso_sub_OR_to( arrso_t* arr1, darr_t* arr2, arrso_t* res, dhelpl_t dhl){
+void arrso_sub_OR_to(arrso_t* arr1, const ndarr_t* arr2, arrso_t* res, dhelpl_t dhl){
     // Perform O - R
     uint64_t i;
+    coeff_t* snap = NULL;
 
     // Check inputs:
     arrso_dimCheck_RO_elementwise(arr2,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        soti_sub_or_to(&arr1->p_data[i], arr2->p_data[i], &res->p_data[i], dhl);
+    if (arrso_nd_overlaps_arrso(arr2, res)){
+        snap = arrso_nd_snapshot(arr2, arr1->size);
     }
+
+    // Loop for every element and subtract real from the oti number.
+    for ( i = 0; i < arr1->size; i++){
+        coeff_t rv = snap ? snap[i] : arrso_nd_get_i(arr2, i);
+        soti_sub_or_to(&arr1->p_data[i], rv, &res->p_data[i], dhl);
+    }
+
+    free(snap);
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void arrso_sub_RO_to( darr_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
+void arrso_sub_RO_to(const ndarr_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
     // Perform R - O
     uint64_t i;
+    coeff_t* snap = NULL;
 
     // Check inputs:
     arrso_dimCheck_RO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        soti_sub_ro_to( arr1->p_data[i], &arr2->p_data[i], &res->p_data[i], dhl);
+    if (arrso_nd_overlaps_arrso(arr1, res)){
+        snap = arrso_nd_snapshot(arr1, arr2->size);
     }
+
+    // Loop for every element and subtract oti from real.
+    for ( i = 0; i < arr2->size; i++){
+        coeff_t rv = snap ? snap[i] : arrso_nd_get_i(arr1, i);
+        soti_sub_ro_to(rv, &arr2->p_data[i], &res->p_data[i], dhl);
+    }
+
+    free(snap);
 }
 // ----------------------------------------------------------------------------------------------------
 
@@ -432,17 +402,25 @@ void arrso_mul_OO_to(arrso_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void arrso_mul_RO_to(darr_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
+void arrso_mul_RO_to(const ndarr_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
     // Perform R * O
     uint64_t i;
+    coeff_t* snap = NULL;
 
     // Check inputs:
     arrso_dimCheck_RO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        soti_mul_ro_to(arr1->p_data[i], &arr2->p_data[i], &res->p_data[i], dhl);
+    if (arrso_nd_overlaps_arrso(arr1, res)){
+        snap = arrso_nd_snapshot(arr1, arr2->size);
     }
+
+    // Loop for every element and multiply real by oti.
+    for ( i = 0; i < arr2->size; i++){
+        coeff_t rv = snap ? snap[i] : arrso_nd_get_i(arr1, i);
+        soti_mul_ro_to(rv, &arr2->p_data[i], &res->p_data[i], dhl);
+    }
+
+    free(snap);
 }
 // ----------------------------------------------------------------------------------------------------
 
@@ -541,33 +519,48 @@ void arrso_div_OO_to(arrso_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void arrso_div_OR_to(arrso_t* arr1, darr_t* arr2, arrso_t* res, dhelpl_t dhl){
+void arrso_div_OR_to(arrso_t* arr1, const ndarr_t* arr2, arrso_t* res, dhelpl_t dhl){
     // Perform O/R
     uint64_t i;
+    coeff_t* snap = NULL;
 
     // Check inputs:
     arrso_dimCheck_RO_elementwise(arr2,arr1,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr1->size; i++){
-        soti_div_or_to(&arr1->p_data[i], arr2->p_data[i], &res->p_data[i], dhl);
+    if (arrso_nd_overlaps_arrso(arr2, res)){
+        snap = arrso_nd_snapshot(arr2, arr1->size);
     }
+
+    // Loop for every element and divide oti by real.
+    for ( i = 0; i < arr1->size; i++){
+        coeff_t rv = snap ? snap[i] : arrso_nd_get_i(arr2, i);
+        soti_div_or_to(&arr1->p_data[i], rv, &res->p_data[i], dhl);
+    }
+
+    free(snap);
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void arrso_div_RO_to(darr_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
+void arrso_div_RO_to(const ndarr_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
     // Perform R/O
-
     uint64_t i;
+    coeff_t* snap = NULL;
 
     // Check inputs:
     arrso_dimCheck_RO_elementwise(arr1,arr2,res);
 
-    // Loop for every element and add real to the oti number.
-    for ( i = 0; i < arr2->size; i++){
-        soti_div_ro_to( arr1->p_data[i], &arr2->p_data[i], &res->p_data[i], dhl);
+    if (arrso_nd_overlaps_arrso(arr1, res)){
+        snap = arrso_nd_snapshot(arr1, arr2->size);
     }
+
+    // Loop for every element and divide real by oti.
+    for ( i = 0; i < arr2->size; i++){
+        coeff_t rv = snap ? snap[i] : arrso_nd_get_i(arr1, i);
+        soti_div_ro_to(rv, &arr2->p_data[i], &res->p_data[i], dhl);
+    }
+
+    free(snap);
 }
 // ----------------------------------------------------------------------------------------------------
 

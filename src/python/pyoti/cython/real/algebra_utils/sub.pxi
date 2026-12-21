@@ -51,9 +51,9 @@ cdef object __sub__FX__(dmatfe Flhs, object rhs, object out = None):
     Rrhs = rhs
     if res_flag:
       Fres = out
-      fedarr_sub_FR_to( &Flhs.arr, &Rrhs.arr, &Fres.arr )
+      fedarr_sub_FR_to( &Flhs.arr, &Rrhs.nd, &Fres.arr )
     else:
-      cFres = fedarr_sub_FR( &Flhs.arr, &Rrhs.arr )
+      cFres = fedarr_sub_FR( &Flhs.arr, &Rrhs.nd )
       res = dmatfe.create( &cFres )
     # end if
   elif trhs in number_types:
@@ -73,6 +73,8 @@ cdef object __sub__FX__(dmatfe Flhs, object rhs, object out = None):
     return res
   # end if
 
+  return out
+
 #-----------------------------------------------------------------------------------------------------
 
 
@@ -82,6 +84,7 @@ cdef object __sub__RX__(dmat Rlhs, object rhs, object out = None):
   PORPUSE: Subtraction between dmat and object.
 
   """
+  Rlhs._sync()
   #***************************************************************************************************
 
   # Scalar types:
@@ -111,28 +114,37 @@ cdef object __sub__RX__(dmat Rlhs, object rhs, object out = None):
     Frhs = rhs
     if res_flag:
       Fres = out
-      fedarr_sub_RF_to( &Rlhs.arr, &Frhs.arr, &Fres.arr )
+      fedarr_sub_RF_to( &Rlhs.nd, &Frhs.arr, &Fres.arr )
     else:
-      cFres = fedarr_sub_RF( &Rlhs.arr, &Frhs.arr )
+      cFres = fedarr_sub_RF( &Rlhs.nd, &Frhs.arr )
       res = dmatfe.create( &cFres )
     # end if
   elif trhs == dmat:
     Rrhs = rhs
+    Rrhs._sync()
+    if not _dmat_same_shape(Rlhs, Rrhs):
+      if res_flag:
+        raise ValueError("out= requires operands of equal shapes")
+      # end if
+      return _dmat_mixed(_op.sub, Rlhs, Rrhs)
+    # end if
     if res_flag:
-      Rres = out
+      Rres = _dmat_out(out, Rlhs)
+      Rres._check_out()
       darr_sub_RR_to( &Rlhs.arr, &Rrhs.arr, &Rres.arr )
     else:
       cRres = darr_sub_RR( &Rlhs.arr, &Rrhs.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create( &cRres ), Rlhs._lk)
     # end if
   elif trhs in number_types:
     rrhs = rhs
     if res_flag:
-      Rres = out
+      Rres = _dmat_out(out, Rlhs)
+      Rres._check_out()
       darr_sub_Rr_to( &Rlhs.arr, rrhs, &Rres.arr )
     else:
       cRres = darr_sub_Rr( &Rlhs.arr, rrhs )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create( &cRres ), Rlhs._lk)
     # end if
   else:
     raise TypeError("Unsupported sub operation between {0} and {1}.".format(type(Rlhs),trhs))
@@ -141,6 +153,8 @@ cdef object __sub__RX__(dmat Rlhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -211,6 +225,8 @@ cdef object __sub__fX__(dnumfe flhs, object rhs, object out = None):
     return res
   # end if
 
+  return out
+
 #-----------------------------------------------------------------------------------------------------
 
 
@@ -265,12 +281,14 @@ cdef object __sub__rX__(coeff_t rlhs, object rhs, object out = None):
     # end if
   elif trhs == dmat:
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
-      Rres = out
+      Rres = _dmat_out(out, Rrhs)
+      Rres._check_out()
       darr_sub_rR_to( rlhs, &Rrhs.arr, &Rres.arr )
     else:
       cRres = darr_sub_rR( rlhs, &Rrhs.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create( &cRres ), Rrhs._lk)
     # end if
   elif trhs in number_types:
     rrhs = rhs
@@ -282,6 +300,8 @@ cdef object __sub__rX__(coeff_t rlhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 

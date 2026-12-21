@@ -53,8 +53,8 @@ void      fearrso_sum_fF_to( fesoti_t* lhs, fearrso_t* rhs, fearrso_t* res, dhel
 fearrso_t fearrso_sum_OF(     arrso_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
 void      fearrso_sum_OF_to(  arrso_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
-fearrso_t fearrso_sum_RF(      darr_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
-void      fearrso_sum_RF_to(   darr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
+fearrso_t fearrso_sum_RF(    const ndarr_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
+void      fearrso_sum_RF_to( const ndarr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
 fearrso_t fearrso_sum_oF(   sotinum_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
 void      fearrso_sum_oF_to(sotinum_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
@@ -93,11 +93,11 @@ void      fearrso_sub_OF_to(   arrso_t* lhs, fearrso_t* rhs, fearrso_t* res, dhe
 fearrso_t fearrso_sub_FO(    fearrso_t* lhs,   arrso_t* rhs,                 dhelpl_t dhl);
 void      fearrso_sub_FO_to( fearrso_t* lhs,   arrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
-fearrso_t fearrso_sub_RF(       darr_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
-void      fearrso_sub_RF_to(    darr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
+fearrso_t fearrso_sub_RF(    const ndarr_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
+void      fearrso_sub_RF_to( const ndarr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
-fearrso_t fearrso_sub_FR(    fearrso_t* lhs,    darr_t* rhs,                 dhelpl_t dhl);
-void      fearrso_sub_FR_to( fearrso_t* lhs,    darr_t* rhs, fearrso_t* res, dhelpl_t dhl);
+fearrso_t fearrso_sub_FR(    fearrso_t* lhs, const ndarr_t* rhs,                 dhelpl_t dhl);
+void      fearrso_sub_FR_to( fearrso_t* lhs, const ndarr_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
 fearrso_t fearrso_sub_oF(    sotinum_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
 void      fearrso_sub_oF_to( sotinum_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
@@ -133,8 +133,8 @@ void      fearrso_mul_fF_to( fesoti_t* lhs, fearrso_t* rhs, fearrso_t* res, dhel
 fearrso_t fearrso_mul_OF(     arrso_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
 void      fearrso_mul_OF_to(  arrso_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
-fearrso_t fearrso_mul_RF(      darr_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
-void      fearrso_mul_RF_to(   darr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
+fearrso_t fearrso_mul_RF(    const ndarr_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
+void      fearrso_mul_RF_to( const ndarr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
 fearrso_t fearrso_mul_oF(   sotinum_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
 void      fearrso_mul_oF_to(sotinum_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
@@ -171,11 +171,11 @@ void      fearrso_div_OF_to(   arrso_t* lhs, fearrso_t* rhs, fearrso_t* res, dhe
 fearrso_t fearrso_div_FO(    fearrso_t* lhs,   arrso_t* rhs,                 dhelpl_t dhl);
 void      fearrso_div_FO_to( fearrso_t* lhs,   arrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
-fearrso_t fearrso_div_RF(       darr_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
-void      fearrso_div_RF_to(    darr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
+fearrso_t fearrso_div_RF(    const ndarr_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
+void      fearrso_div_RF_to( const ndarr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
-fearrso_t fearrso_div_FR(    fearrso_t* lhs,    darr_t* rhs,                 dhelpl_t dhl);
-void      fearrso_div_FR_to( fearrso_t* lhs,    darr_t* rhs, fearrso_t* res, dhelpl_t dhl);
+fearrso_t fearrso_div_FR(    fearrso_t* lhs, const ndarr_t* rhs,                 dhelpl_t dhl);
+void      fearrso_div_FR_to( fearrso_t* lhs, const ndarr_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
 fearrso_t fearrso_div_oF(    sotinum_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
 void      fearrso_div_oF_to( sotinum_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
@@ -235,8 +235,8 @@ void     fearrso_dotproduct_FF_to( fearrso_t* lhs, fearrso_t* rhs, fesoti_t* res
 fesoti_t fearrso_dotproduct_OF(      arrso_t* lhs, fearrso_t* rhs,                dhelpl_t dhl);
 void     fearrso_dotproduct_OF_to(   arrso_t* lhs, fearrso_t* rhs, fesoti_t* res, dhelpl_t dhl);
 
-fesoti_t fearrso_dotproduct_RF(       darr_t* lhs, fearrso_t* rhs,                dhelpl_t dhl);
-void     fearrso_dotproduct_RF_to(    darr_t* lhs, fearrso_t* rhs, fesoti_t* res, dhelpl_t dhl);
+fesoti_t fearrso_dotproduct_RF(    const ndarr_t* lhs, fearrso_t* rhs,                dhelpl_t dhl);
+void     fearrso_dotproduct_RF_to( const ndarr_t* lhs, fearrso_t* rhs, fesoti_t* res, dhelpl_t dhl);
 // ----------------------------------------------------------------------------------------------------
 
 
@@ -262,11 +262,11 @@ void      fearrso_matmul_OF_to( arrso_t*   lhs, fearrso_t* rhs, fearrso_t* res, 
 fearrso_t fearrso_matmul_FO(    fearrso_t* lhs, arrso_t*   rhs,                 dhelpl_t dhl);
 void      fearrso_matmul_FO_to( fearrso_t* lhs, arrso_t*   rhs, fearrso_t* res, dhelpl_t dhl);
 
-fearrso_t fearrso_matmul_RF(    darr_t*    lhs, fearrso_t* rhs,                 dhelpl_t dhl);
-void      fearrso_matmul_RF_to( darr_t*    lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
+fearrso_t fearrso_matmul_RF(    const ndarr_t* lhs, fearrso_t* rhs,                 dhelpl_t dhl);
+void      fearrso_matmul_RF_to( const ndarr_t* lhs, fearrso_t* rhs, fearrso_t* res, dhelpl_t dhl);
 
-fearrso_t fearrso_matmul_FR(    fearrso_t* lhs, darr_t*    rhs,                 dhelpl_t dhl);
-void      fearrso_matmul_FR_to( fearrso_t* lhs, darr_t*    rhs, fearrso_t* res, dhelpl_t dhl);
+fearrso_t fearrso_matmul_FR(    fearrso_t* lhs, const ndarr_t* rhs,                 dhelpl_t dhl);
+void      fearrso_matmul_FR_to( fearrso_t* lhs, const ndarr_t* rhs, fearrso_t* res, dhelpl_t dhl);
 // ----------------------------------------------------------------------------------------------------
 
 /**************************************************************************************************//**

@@ -5,6 +5,7 @@ cpdef matsofe fezeros( shape, uint64_t nip, bases_t nbases = 0, ord_t order = 0 
   """
   global dhl
   
+  _chk_order(order)
   cdef fearrso_t res 
   cdef uint64_t nrows, ncols, ZERO = 0, ONE = 1
 

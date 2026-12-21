@@ -119,7 +119,7 @@ def pytorch_agraph_eval_matso( graph, x_in, c):
     nvars        = x.shape[1] # 
     nconst = c.size
 
-    nthreads = omp_get_num_procs()
+    nthreads = 1
     w_all = <arrso_t *>malloc(nthreads*sizeof(arrso_t))
 
     active_temp_arrs = []

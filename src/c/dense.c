@@ -1,5 +1,12 @@
 #include "oti/dense.h"
 
+#ifdef OTI_ND_DEBUG
+#include <assert.h>
+#define DN_ASSERT_NN(p) assert((p) != NULL)
+#else
+#define DN_ASSERT_NN(p) ((void)0)
+#endif
+
 // Dense OTI numbers (PLAN-dense-update.md): dense over the global bases 1..nact, per-number truncation
 // order, semi-sparse order rules. One translation unit: every file below shares the statics of the
 // files before it, so static helpers carry a file-specific prefix.
@@ -39,6 +46,9 @@
 
 // Linear algebra: LU, solve, inverse, determinant.
 #include "dense/soa/linalg.c"
+
+// Residual-based Tier-2 linear algebra (2025_IJNME.pdf) and OTI tensor contractions.
+#include "dense/soa/linalg_tier2.c"
 
 // Order and derivative plumbing, truncated products, rom_eval, interp1d.
 #include "dense/soa/utils.c"

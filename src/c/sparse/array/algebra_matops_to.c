@@ -80,14 +80,17 @@ void arrso_dotproduct_OO_to(arrso_t* arr1, arrso_t* arr2, sotinum_t* res, dhelpl
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void arrso_dotproduct_RO_to(darr_t* arr1, arrso_t* arr2, sotinum_t* res, dhelpl_t dhl){
+void arrso_dotproduct_RO_to(const ndarr_t* arr1, arrso_t* arr2, sotinum_t* res, dhelpl_t dhl){
 
     uint64_t i;
+    uint64_t size;
     ord_t order;
     sotinum_t tmp;
 
     // check for dimensions.
     arrso_dimCheck_RO_samesize( arr1, arr2 );
+
+    size = arrso_nd_size(arr1);
 
     // Extract temporal 5.
     order =  arrso_get_order( arr2 );
@@ -95,9 +98,9 @@ void arrso_dotproduct_RO_to(darr_t* arr1, arrso_t* arr2, sotinum_t* res, dhelpl_
 
     soti_set_r( 0.0, &tmp, dhl);
 
-    for ( i = 0; i < arr1->size; i++){
+    for ( i = 0; i < size; i++){
 
-        soti_gem_ro_to( arr1->p_data[ i ], &arr2->p_data[ i ], &tmp, &tmp, dhl);
+        soti_gem_ro_to( arrso_nd_get_i(arr1, i), &arr2->p_data[ i ], &tmp, &tmp, dhl);
                    
     }
 
@@ -181,15 +184,17 @@ void arrso_matmul_OO_to(arrso_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl
 
 // 2.1.2. OTI Array   - Real Array.
 // ****************************************************************************************************
-void arrso_matmul_OR_to(arrso_t* arr1, darr_t* arr2, arrso_t* res, dhelpl_t dhl){
+void arrso_matmul_OR_to(arrso_t* arr1, const ndarr_t* arr2, arrso_t* res, dhelpl_t dhl){
         
     uint64_t i, j, k;
+    uint64_t rcols;
     ord_t order;
     sotinum_t tmp;
 
     // check for dimensions.
     arrso_dimCheck_OR_matmul(arr1, arr2, res);
 
+    rcols = arrso_nd_ncols(arr2);
     order = arrso_get_order( arr1 );
     
     // Extract temporal 5.
@@ -197,13 +202,13 @@ void arrso_matmul_OR_to(arrso_t* arr1, darr_t* arr2, arrso_t* res, dhelpl_t dhl)
 
     for ( i = 0; i < arr1->nrows; i++){
         
-        for( j = 0; j < arr2->ncols; j++){
+        for( j = 0; j < rcols; j++){
 
             soti_set_r( 0.0, &tmp, dhl);
 
             for( k = 0; k < arr1->ncols; k++){
 
-                soti_gem_ro_to(  arr2->p_data[ j + k * arr2->ncols ],
+                soti_gem_ro_to(  arrso_nd_get(arr2, k, j),
                                 &arr1->p_data[ k + i * arr1->ncols ],
                                 &tmp ,&tmp, dhl);
                    
@@ -221,29 +226,32 @@ void arrso_matmul_OR_to(arrso_t* arr1, darr_t* arr2, arrso_t* res, dhelpl_t dhl)
 
 // 2.1.3. Real Array  - OTI Array.
 // ****************************************************************************************************
-void arrso_matmul_RO_to(darr_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
+void arrso_matmul_RO_to(const ndarr_t* arr1, arrso_t* arr2, arrso_t* res, dhelpl_t dhl){
         
     uint64_t i, j, k;
+    uint64_t lrows, lcols;
     ord_t order;
     sotinum_t tmp;
 
     // check for dimensions.
     arrso_dimCheck_RO_matmul(arr1, arr2, res);
 
+    lrows = arrso_nd_nrows(arr1);
+    lcols = arrso_nd_ncols(arr1);
     order = arrso_get_order( arr2 );
 
     // Extract temporal 5.
     tmp = soti_get_tmp( 5, order, dhl);
 
-    for ( i = 0; i < arr1->nrows; i++){
+    for ( i = 0; i < lrows; i++){
         
         for( j = 0; j < arr2->ncols; j++){
 
             soti_set_r( 0.0, &tmp, dhl);
 
-            for( k = 0; k < arr1->ncols; k++){
+            for( k = 0; k < lcols; k++){
 
-                soti_gem_ro_to(  arr1->p_data[ k + i * arr1->ncols ],
+                soti_gem_ro_to(  arrso_nd_get(arr1, i, k),
                                 &arr2->p_data[ j + k * arr2->ncols ],
                                 &tmp ,&tmp, dhl);
                    

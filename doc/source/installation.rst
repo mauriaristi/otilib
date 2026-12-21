@@ -188,11 +188,24 @@ If you want to compile with a different compiler, e.g. the Intel OneApi compiler
 
     If you had previously compiled the library and want to change the compiler, you **need** to remove the contents of the build/ directory.
 
-Additional CMake compilation options include disabling ``OpenMP`` compilation. For that, use a command line as follows:
+Additional CMake compilation options:
 
 .. code-block:: bash
 
-    cmake -D USE_OPENMP=OFF ..
+    # Select parallel backend: openmp (default), pthreads (no OpenMP runtime required), or serial
+    cmake -DOTI_PARALLEL=pthreads ..
+    cmake -DOTI_PARALLEL=serial ..
+    # Legacy alias when OTI_PARALLEL is unset:
+    cmake -DUSE_OPENMP=OFF ..
+
+    # Build shared liboti.{dylib,so} into build/pyoti/ (default ON; OFF builds static liboti.a)
+    cmake -DOTI_SHARED_LIB=ON ..
+
+    # Toggle Python extensions and native examples (both default ON)
+    cmake -DOTI_BUILD_PYTHON=OFF -DOTI_BUILD_EXAMPLES=OFF ..
+
+On macOS, ``-DOTI_PARALLEL=pthreads`` enables multi-threaded elementwise kernels without needing
+Homebrew ``libomp``.
 
 
 

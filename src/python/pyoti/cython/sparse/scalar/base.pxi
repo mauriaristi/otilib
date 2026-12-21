@@ -5,6 +5,9 @@
 # ::::::::::::::::::::::::::::::::     CLASS  SPR_OTINUM   :::::::::::::::::::::::::::::::::::::::::::
 # ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 cdef class sotinum:
+  # Opt out of NumPy ufunc dispatch so ndarray (op) sotinum reaches our binary slots.
+  __array_ufunc__ = None
+
   """
   This is the base class that supports sparse OTI numbers (scalars). 
   This class provides operator overloads to must arithmetic operations and elementary functions
@@ -131,6 +134,9 @@ cdef class sotinum:
     
 
     # Add warning for higher orders and orders that are not required
+    _chk_order(order)
+    if nnz is not None:
+      _chk_order(len(nnz))
     self.FLAGS = FLAGS
     cdef ndir_t* p_nnz # Static allocation of this array.
     cdef ord_t orderdef, i, size
@@ -627,6 +633,7 @@ cdef class sotinum:
 
     cdef imdir_t idx = index[ZERO]
     cdef ord_t order = index[ONE]
+    _chk_order(order)
     return soti_get_item( idx, order, &self.num, dhl)
 
   #---------------------------------------------------------------------------------------------------  
@@ -646,6 +653,7 @@ cdef class sotinum:
     cdef imdir_t index = item[i]
     cdef ord_t   order = item[j]
 
+    _chk_order(order)
     soti_set_item( value, index, order, &self.num, dhl)
 
   #---------------------------------------------------------------------------------------------------  
@@ -689,6 +697,16 @@ cdef class sotinum:
     # type1 = self.__class__     # takes ~50 ns ... 
     # type2 = other_in.__class__ # takes ~50 ns ...
     
+    if _is_real_ndarray(self):
+
+      return _sp_from_real_ndarray(self) + other_in
+
+    elif _is_real_ndarray(other_in):
+
+      return self + _sp_from_real_ndarray(other_in)
+
+    # end if
+
     if ( type1 is type2) : # Case Sum between OTIs.
       tmp1 = self
       tmp2 = other_in
@@ -780,6 +798,16 @@ cdef class sotinum:
     # type1 = self.__class__     # takes ~50 ns ... 
     # type2 = other_in.__class__ # takes ~50 ns ...
     
+    if _is_real_ndarray(self):
+
+      return _sp_from_real_ndarray(self) - other_in
+
+    elif _is_real_ndarray(other_in):
+
+      return self - _sp_from_real_ndarray(other_in)
+
+    # end if
+
     if ( type1 is type2) : # Case Sum between OTIs.
       tmp1 = self
       tmp2 = other_in
@@ -885,6 +913,16 @@ cdef class sotinum:
     # type2 = other_in.__class__ # takes ~50 ns ...
 
 
+    if _is_real_ndarray(self):
+
+      return _sp_from_real_ndarray(self) * other_in
+
+    elif _is_real_ndarray(other_in):
+
+      return self * _sp_from_real_ndarray(other_in)
+
+    # end if
+
     if ( type1 is type2) : # Case Sum between OTIs.
 
       tmp1 = self
@@ -958,6 +996,16 @@ cdef class sotinum:
 
     type1 = type(self)     # takes 100 ns ... 
     type2 = type(other_in) # takes 100 ns ...
+
+    if _is_real_ndarray(self):
+
+      return _sp_from_real_ndarray(self) / other_in
+
+    elif _is_real_ndarray(other_in):
+
+      return self / _sp_from_real_ndarray(other_in)
+
+    # end if
 
     if type1 == type2:  
       
@@ -1088,7 +1136,7 @@ cdef class sotinum:
     cdef ord_t  order
     cdef sotinum oval
     cdef coeff_t rval
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     tval = type(val)
 
     if tval is sotinum:
@@ -1124,7 +1172,7 @@ cdef class sotinum:
     cdef ord_t  order
     cdef sotinum oval
     cdef coeff_t rval
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     tval = type(val)
 
     if tval is sotinum:
@@ -1157,7 +1205,7 @@ cdef class sotinum:
     cdef ord_t  order
     cdef sotinum_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     
     res = soti_truncate_im( indx, order, &self.num, dhl) 
 
@@ -1221,7 +1269,7 @@ cdef class sotinum:
     cdef imdir_t indx
     cdef ord_t  order
 
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     return soti_get_deriv(indx,order, &self.num, dhl) 
 
   #--------------------------------------------------------------------------------------------------- 
@@ -1240,7 +1288,7 @@ cdef class sotinum:
     cdef imdir_t indx
     cdef ord_t  order
 
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
     return soti_get_item(indx,order, &self.num, dhl) 
 
   #---------------------------------------------------------------------------------------------------
@@ -1262,7 +1310,7 @@ cdef class sotinum:
     cdef ord_t  order
     cdef sotinum_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
 
     res = soti_extract_im(indx,order, &self.num, dhl) 
 
@@ -1287,7 +1335,7 @@ cdef class sotinum:
     cdef ord_t  order
     cdef sotinum_t res
     
-    indx, order = imdir(humdir)
+    indx, order = _chk_dir(imdir(humdir))
 
     res = soti_extract_deriv(indx,order, &self.num, dhl)
 

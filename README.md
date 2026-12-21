@@ -54,22 +54,22 @@ Key conventions:
 
 ## Capabilities & Languages
 
-OTIlib implements the OTI algebra in a **C core** and exposes it to **Python** via Cython as `pyoti` (with NumPy and SciPy integration). **Fortran** support provides generated fixed-size OTI types, a limited first-order sparse type, and the BLAS/LAPACK wrappers used by the C core; it does not yet expose the full dynamic C API to Fortran applications.
+OTIlib implements the OTI algebra in a **C core** and exposes it to **Python** via Cython as `pyoti` (with NumPy and SciPy integration). **Fortran** support provides generated fixed-size OTI types, a limited first-order sparse type, layout-mirrored static `cwrap` arrays, and the `oti_real_ndarray` module; it does not yet expose the full dynamic C API to Fortran applications. The C core calls BLAS/LAPACK directly through C wrappers (`src/c/core/lapack.c`, supporting OpenBLAS, Accelerate `$NEWLAPACK`, MKL, and BLIS).
 
 Across the dynamic implementations (`dense`, `semisparse`, and `sparse`), `pyoti` provides:
 
 * **Scalars**: arithmetic (`+`, `-`, `*`, `/`, powers) between OTI numbers and real numbers.
 * **Elementary functions**: `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `exp`, `log`, `log10`, `logb`, `sqrt`, `cbrt`, `pow`, `erf`, `abs`.
-* **Arrays and matrices**: elementwise operations and functions, matrix product, dot product, transpose, norm, indexing, and slicing.
+* **Arrays and matrices**: n-D arrays (up to 31 element dimensions in `dense`, `semisparse`, and `static`), NumPy indexing and broadcasting, elementwise operations and functions, matrix product, dot product, transpose, norm, and slicing.
 * **Dense linear algebra**: `solve`, `inv`, `det`, `lu_factor`, `lu_solve`. These routines factor the real part once with LAPACK and reuse that factorization for every derivative direction.
 * **Derivative access**: read and write individual imaginary coefficients and derivatives (`get_im`, `get_deriv`, `set_im`, `extract_im`, `extract_deriv`, `get_all_derivs`, ...), and truncate or raise order.
 * **Utilities**: Taylor series evaluation (`rom_eval`), `interp1d`, `moving_average`, and truncated products/subtractions.
-* **Binary I/O**: `save` and `read` for OTI arrays (and scalars in `dense` and `semisparse`).
+* **Binary I/O**: `save` and `read` for OTI arrays (and scalars in `dense` and `semisparse`). Version 2.0 writes v2 files and still reads v1 files.
 * **Finite elements**: Gauss-point OTI types, OTI sparse matrices (`lil_matrix`, `csr_matrix`) with a sparse linear solver (SciPy SuperLU by default; `spilu`, UMFPACK, and CHOLMOD optionally), and `pyoti.fem` (meshes via GMSH, 1D/2D/3D Lagrange elements, numerical integration, and assembly) for computing derivatives of FEM solutions with respect to material, load, or geometry parameters.
 
-The `static` modules provide a fixed-size subset of these features (scalars, arrays, Gauss-point types, sparse matrices, basic `det`/`inv`/`solve`, and core elementary functions) optimized for compile-time-known `(m, n)`.
+The `static` array classes (`omatmXnY`) subclass `pyoti.dense.omat`, sharing its n-D shapes, NumPy indexing, views, read-only exports, broadcasting, linear algebra, and `'OTD'` v2 `save`/`read` over compile-time-known `(m, n)`.
 
-Selected CPU operations use **OpenMP**, while matrix multiplication and dense linear algebra use **BLAS/LAPACK** (whose threading depends on the linked library). Avoid assigning all CPU cores to both OpenMP and BLAS at the same time (see [Configuration & Performance Tuning](#configuration--performance-tuning)).
+Selected CPU operations support **OpenMP** (default) or a **pthreads** worker-pool backend (`-DOTI_PARALLEL=openmp|pthreads|serial`; `pthreads` and `serial` builds require no OpenMP runtime), while matrix multiplication and dense linear algebra use **BLAS/LAPACK** (whose threading depends on the linked library). Avoid assigning all CPU cores to both the parallel backend and BLAS at the same time (see [Configuration & Performance Tuning](#configuration--performance-tuning)).
 
 The current release does not provide Julia, MATLAB, or Rust bindings, MPI execution, or CUDA, HIP, or Metal backends.
 
@@ -201,7 +201,7 @@ pytest tests/python -q
 
 #### C and Fortran Core
 
-* C99 compiler (`stdlib.h`, `math.h`) and Fortran compiler (the C core calls LAPACK through Fortran wrappers)
+* C99 compiler (`stdlib.h`, `math.h`) and Fortran compiler (`gfortran` for the Fortran modules `otistatic`, `otifsparse`, and `oti_real_ndarray`; C BLAS/LAPACK calls go through C wrappers directly)
 * CMake >= 3.22
 * LP64 (32-bit integer) BLAS / LAPACK library:
   * **Conda**: `libblas` and `liblapack` (included in `environment.yml` and `environment-win.yml`; on Windows, CMake generates MinGW import libraries automatically).
@@ -213,7 +213,7 @@ pytest tests/python -q
 * Python 3.13
 * `numpy >= 2.1, < 3`
 * `scipy`
-* `cython >= 3.0`, `setuptools`, `cmake >= 3.22`, and BLAS/LAPACK (compilation only)
+* `cython >= 3.0`, `cmake >= 3.22`, and BLAS/LAPACK (compilation only)
 
 Optional packages for full Finite Element (`pyoti.fem`) and sparse-solver support:
 
@@ -231,10 +231,13 @@ Optional packages for full Finite Element (`pyoti.fem`) and sparse-solver suppor
 | Option | Default | Description |
 |---|---|---|
 | `-DOTI_BLA_VENDOR=<vendor>` | `""` (auto) | Passed to `FindLAPACK` as `BLA_VENDOR` (e.g., `Apple`, `OpenBLAS`, `Generic`, `Intel10_64lp`). |
-| `-DUSE_OPENMP=ON\|OFF` | `ON` | Enable or disable OpenMP compilation. |
-| `-DGENERATE_CYTHON_OTI=ON\|OFF` | `ON` | Build the `pyoti` Cython extensions. |
+| `-DOTI_PARALLEL=openmp\|pthreads\|serial` | `""` (auto from `USE_OPENMP`) | Parallel execution backend. `pthreads` and `serial` require no OpenMP runtime. |
+| `-DUSE_OPENMP=ON\|OFF` | `ON` | Enable or disable OpenMP when `OTI_PARALLEL` is unset. |
+| `-DOTI_SHARED_LIB=ON\|OFF` | `ON` | Build `liboti` as a shared library (required for shared Python extension state). |
+| `-DOTI_BUILD_PYTHON=ON\|OFF` | `ON` | Build the `pyoti` Cython extensions (`GENERATE_CYTHON_OTI` still honored as a fallback default). |
+| `-DOTI_BUILD_EXAMPLES=ON\|OFF` | `ON` | Build C and Fortran example binaries. |
 | `-DBUILD_TESTING=ON\|OFF` | `ON` | Build the native C/Fortran/C++ test suite. |
-| `-DOTI_BUILD_BENCH=ON\|OFF` | `OFF` | Build C semi-sparse benchmarks in `tools/bench`. |
+| `-DOTI_BUILD_BENCH=ON\|OFF` | `OFF` | Build C benchmarks in `tools/bench`. |
 
 ### Runtime Environment Variables
 
@@ -270,23 +273,23 @@ Querying the version from each language:
 printf("%s\n", oti_version());        /* version of the linked library */
 printf("%s\n", OTI_VERSION_STRING);   /* version of the headers compiled against */
 
-#if OTI_VERSION_NUMBER >= OTI_VERSION_ENCODE(1, 4, 0)
-    /* feature available since 1.4.0 */
+#if OTI_VERSION_NUMBER >= OTI_VERSION_ENCODE(2, 0, 0)
+    /* feature available since 2.0.0 */
 #endif
 ```
 
 ```fortran
 USE oti_version
 
-WRITE(*,*) OTI_VERSION_STRING     ! e.g., "1.4.0"
-WRITE(*,*) OTI_VERSION_NUMBER     ! e.g., 10400
+WRITE(*,*) OTI_VERSION_STRING     ! "2.0.0"
+WRITE(*,*) OTI_VERSION_NUMBER     ! 20000
 ```
 
 ```python
 import pyoti
 
-pyoti.__version__          # e.g., '1.4.0'
-pyoti.__version_info__     # e.g., (1, 4, 0)
+pyoti.__version__          # '2.0.0'
+pyoti.__version_info__     # (2, 0, 0)
 pyoti.core.c_version()     # version of the linked C library
 ```
 

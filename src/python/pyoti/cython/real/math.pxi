@@ -34,6 +34,12 @@ cpdef cos(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, cos(val))
+    return out
+  # end if
   #
   if tval is dnumfe:
     f = val
@@ -63,15 +69,17 @@ cpdef cos(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_cos_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_cos( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -90,6 +98,8 @@ cpdef cos(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -133,6 +143,12 @@ cpdef sin(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, sin(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -162,15 +178,17 @@ cpdef sin(object val, object out = None):
     # end if   
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_sin_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_sin( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -190,6 +208,8 @@ cpdef sin(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -235,6 +255,12 @@ cpdef tan(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, tan(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -264,15 +290,17 @@ cpdef tan(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_tan_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_tan( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -292,6 +320,8 @@ cpdef tan(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -339,6 +369,12 @@ cpdef acos(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, acos(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -368,15 +404,17 @@ cpdef acos(object val, object out = None):
     # end if   
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_acos_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_acos( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -396,6 +434,8 @@ cpdef acos(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -443,6 +483,12 @@ cpdef asin(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, asin(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -472,15 +518,17 @@ cpdef asin(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_asin_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_asin( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -500,6 +548,8 @@ cpdef asin(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -544,6 +594,12 @@ cpdef atan(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, atan(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -573,15 +629,17 @@ cpdef atan(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_atan_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_atan( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -601,6 +659,8 @@ cpdef atan(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -677,6 +737,12 @@ cpdef sinh(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, sinh(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -706,15 +772,17 @@ cpdef sinh(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_sinh_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_sinh( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -734,6 +802,8 @@ cpdef sinh(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -779,6 +849,12 @@ cpdef cosh(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, cosh(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -808,15 +884,17 @@ cpdef cosh(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_cosh_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_cosh( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -836,6 +914,8 @@ cpdef cosh(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -883,6 +963,12 @@ cpdef tanh(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, tanh(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -912,15 +998,17 @@ cpdef tanh(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_tanh_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_tanh( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -940,6 +1028,8 @@ cpdef tanh(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -986,6 +1076,12 @@ cpdef acosh(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, acosh(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1015,15 +1111,17 @@ cpdef acosh(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_acosh_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_acosh( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -1043,6 +1141,8 @@ cpdef acosh(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1088,6 +1188,12 @@ cpdef asinh(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, asinh(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1117,15 +1223,17 @@ cpdef asinh(object val, object out = None):
     # end if  
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_asinh_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_asinh( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -1145,6 +1253,8 @@ cpdef asinh(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1189,6 +1299,12 @@ cpdef atanh(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, atanh(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1218,15 +1334,17 @@ cpdef atanh(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_atanh_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_atanh( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -1246,6 +1364,8 @@ cpdef atanh(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1317,6 +1437,12 @@ cpdef exp(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, exp(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1346,15 +1472,17 @@ cpdef exp(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_exp_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_exp( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -1374,6 +1502,8 @@ cpdef exp(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1426,6 +1556,12 @@ cpdef log(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, log(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1455,15 +1591,17 @@ cpdef log(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_log_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_log( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -1483,6 +1621,8 @@ cpdef log(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1535,6 +1675,12 @@ cpdef log10(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, log10(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1564,15 +1710,17 @@ cpdef log10(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_log10_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_log10( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -1592,6 +1740,8 @@ cpdef log10(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1645,6 +1795,12 @@ cpdef logb(object val, coeff_t b, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, logb(val, b))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1674,21 +1830,23 @@ cpdef logb(object val, coeff_t b, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_logb_to( &R.arr, b, &Rres.arr)
 
     else:
 
       cRres = darr_logb( &R.arr , b)
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
     import math    
     r    = val
-    rres = math.logb(r,b)
+    rres = math.log(r,b)
     if res_flag:      
       out = rres
     else:
@@ -1702,6 +1860,8 @@ cpdef logb(object val, coeff_t b, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1758,6 +1918,12 @@ cpdef sqrt(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, sqrt(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1787,15 +1953,17 @@ cpdef sqrt(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_sqrt_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_sqrt( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -1814,6 +1982,8 @@ cpdef sqrt(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1870,6 +2040,12 @@ cpdef cbrt(object val, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, cbrt(val))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -1899,15 +2075,17 @@ cpdef cbrt(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_cbrt_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_cbrt( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -1927,6 +2105,8 @@ cpdef cbrt(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -1986,6 +2166,12 @@ cpdef pow(object val, coeff_t e, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, pow(val, e))
+    return out
+  # end if
+
   #
   if tval is dnumfe:
     f = val
@@ -2015,15 +2201,17 @@ cpdef pow(object val, coeff_t e, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_pow_to( &R.arr, e, &Rres.arr)
 
     else:
 
       cRres = darr_pow( &R.arr , e)
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -2043,6 +2231,8 @@ cpdef pow(object val, coeff_t e, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -2110,12 +2300,12 @@ cpdef gauss_integrate(object val, dnumfe w, object out = None ):
     if res_flag:
 
       Rres = out
-      fedarr_integrate_to( &F.arr, &w.num, &Rres.arr)
+      Rres._check_out()
+      fedarr_integrate_to( &F.arr, &w.num, &Rres.nd)
 
     else:
 
-      cRres = fedarr_integrate( &F.arr, &w.num)
-      res   = dmat.create(&cRres)
+      res = F.gauss_integrate(w)
 
     # end if 
   else:
@@ -2143,6 +2333,8 @@ cpdef gauss_integrate(object val, dnumfe w, object out = None ):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 
@@ -2183,6 +2375,12 @@ cpdef neg(object val, object out = None):
   if out is None:
     res_flag = 0
   # end if 
+
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, val, None, 1):
+    _out_store(out, neg(val))
+    return out
+  # end if
   #
   if tval is dnumfe:
     f = val
@@ -2212,15 +2410,17 @@ cpdef neg(object val, object out = None):
     # end if 
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
-      Rres = out
+      Rres = _dmat_out(out, R)
+      Rres._check_out()
       darr_neg_to( &R.arr, &Rres.arr)
 
     else:
 
       cRres = darr_neg( &R.arr )
-      res = dmat.create( &cRres )
+      res = _dmat_k(dmat.create(&cRres), R._lk)
 
     # end if 
   elif tval in number_types:
@@ -2239,6 +2439,59 @@ cpdef neg(object val, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
+
+#-----------------------------------------------------------------------------------------------------
+
+
+
+#*****************************************************************************************************
+cpdef abs(object val, object out = None):
+  """
+  PURPOSE:  Absolute value, elementwise (a real number or a dmat). It shadows the builtin inside this
+            module: use comparisons, not abs(), in the code of pyoti.real.
+  """
+  #***************************************************************************************************
+
+  cdef object res
+
+  if type(val) is dmat:
+
+    res = val.__abs__()
+
+  elif type(val) in number_types:
+
+    res = val if val >= 0 else -val
+
+  else:
+
+    raise TypeError("Unsupported types at abs operation.")
+
+  # end if
+
+  if out is None:
+
+    return res
+
+  # end if
+
+  if type(val) is not dmat:
+
+    raise TypeError("abs: the result for a real input is a float; out= is not supported.")
+
+  # end if
+
+  if type(out) is not dmat:
+
+    raise TypeError(_ndmsg("out_type", "dmat", type(out).__name__))
+
+  # end if
+
+  (<dmat>out)._check_out()
+  (<dmat>out).set(res)
+
+  return out
 
 #-----------------------------------------------------------------------------------------------------
 

@@ -17,6 +17,29 @@ cdef extern from "oti/comm.h":
 
 
 # ********************************************************************************************************
+cdef inline bint _is_real_ndarray(object obj):
+    """
+    Return True for a real numeric numpy.ndarray (floating, integer or bool).
+    """
+
+    cdef object dt
+
+    if not isinstance(obj, np.ndarray):
+
+        return False
+
+    # end if
+
+    dt = (<np.ndarray>obj).dtype
+    return (np.issubdtype(dt, np.floating)
+            or np.issubdtype(dt, np.integer)
+            or np.issubdtype(dt, np.bool_))
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
 def _unrank(index, order):
     """
     Return the sorted global base labels of a global direction (index, order).
@@ -456,6 +479,10 @@ cdef int _check_order(object order) except -1:
 # --------------------------------------------------------------------------------------------------------
 
 
+# Every growth refusal (contracts 11.6 G2): the phrase "live block views" stays (matched by the tests).
+_GROWTH_MESSAGE = _ndmsg("grow_live", "nbases=..., order=...")
+
+
 # ********************************************************************************************************
 cdef void _status(str operation, int status) except *:
     """
@@ -466,7 +493,7 @@ cdef void _status(str operation, int status) except *:
     operation : str
         Name of the failing operation.
     status : int
-        Native ``DN_*`` code, or a positive LAPACK ``info``.
+        Native ``DN_*`` / ``OTI_ERR_*`` code, or a positive LAPACK ``info``.
     """
 
     if status == DN_OK:
@@ -475,8 +502,7 @@ cdef void _status(str operation, int status) except *:
 
     elif status > 0:
 
-        raise np.linalg.LinAlgError("{}: singular real part at pivot {}".format(
-            operation, status))
+        raise np.linalg.LinAlgError(_ndmsg("linalg_singular"))
 
     elif status == DN_ERR_SIZE:
 
@@ -497,6 +523,22 @@ cdef void _status(str operation, int status) except *:
     elif status == DN_ERR_ARGUMENT:
 
         raise ValueError("{}: invalid argument".format(operation))
+
+    elif status == OTI_ERR_BUSY:
+
+        raise BufferError(_GROWTH_MESSAGE)
+
+    elif status == OTI_ERR_SHAPE or status == OTI_ERR_LAYOUT or status == OTI_ERR_READONLY:
+
+        raise ValueError("{}: {}".format(operation, oti_status_string(status).decode()))
+
+    elif status == OTI_ERR_DTYPE:
+
+        raise TypeError("{}: {}".format(operation, oti_status_string(status).decode()))
+
+    elif status == OTI_ERR_CONVERGE or status == OTI_ERR_NOTPD:
+
+        raise np.linalg.LinAlgError("{}: {}".format(operation, oti_status_string(status).decode()))
 
     # end if
 
@@ -633,10 +675,11 @@ cdef double _deriv_factor(uint64_t index, ord_t order):
 # ********************************************************************************************************
 cdef np.ndarray _soa_blocks(omat value):
     """
-    Return all coefficient blocks of a SoA array as one writable (nblocks, size) NumPy view.
+    All coefficient blocks of a SoA array as one writable (nblocks, size) NumPy array: the internal
+    writable path (contracts 11.11) for library code, never returned to users.
 
-    The view keeps the array alive. Growing the array afterwards may reallocate its buffer and
-    invalidates outstanding views.
+    For a compact array (every root) it is a view that pins the buffer while it lives; for a strided
+    view it is a copy (read it only).
 
     Parameters
     ----------
@@ -646,77 +689,20 @@ cdef np.ndarray _soa_blocks(omat value):
     Returns
     -------
     numpy.ndarray
-        Shape (1 + number of imaginary directions, nrows * ncols), sharing native memory.
+        Shape (1 + number of imaginary directions, size), elements in column-major order.
     """
 
-    cdef np.npy_intp dims[2]
-    cdef np.ndarray flat
-    cdef uint64_t nblocks = 1 + sshelp_ndir_total(value.arr.nact, value.arr.trc_order)
+    cdef uint64_t nblocks = 1 + sshelp_ndir_total(oarr_nact(&value.arr), oarr_trc_order(&value.arr))
+    cdef object full
 
-    if value.arr.size == 0 or value.arr.p_data == NULL:
+    if oarr_size(&value.arr) == 0 or oarr_data(&value.arr) == NULL:
 
-        return np.zeros((nblocks, value.arr.size), dtype=np.float64)
+        return np.zeros((nblocks, oarr_size(&value.arr)), dtype=np.float64)
 
     # end if
 
-    dims[0] = nblocks
-    dims[1] = value.arr.size
-    flat = np.PyArray_SimpleNewFromData(2, dims, np.NPY_DOUBLE, <void *>value.arr.p_data)
-    np.set_array_base(flat, value)
-    return flat
-
-# end function
-# --------------------------------------------------------------------------------------------------------
-
-
-# ********************************************************************************************************
-cdef class _BlockExport:
-    """
-    Base object of a NumPy view returned by ``omat.get_block``.
-
-    It keeps the exporting array alive and is registered (weakly) in ``_BLOCK_EXPORTS``, so an
-    operation that would replace the array's native buffer can tell that views are alive.
-    """
-
-    cdef object owner
-    cdef object __weakref__
-
-    def __cinit__(self, owner):
-        self.owner = owner
-
-# end class
-# --------------------------------------------------------------------------------------------------------
-
-
-# Live block exports of each omat: {omat: WeakSet of _BlockExport} (both weak, so nothing is kept alive
-# beyond the views themselves).
-_BLOCK_EXPORTS = _weakref.WeakKeyDictionary()
-
-
-# ********************************************************************************************************
-cdef int _register_block_export(omat owner, _BlockExport export) except -1:
-    """
-    Record a block view of an array so that layout changes can be refused while it lives.
-
-    Parameters
-    ----------
-    owner : omat
-        Exporting array.
-    export : _BlockExport
-        Base object of the view; forgotten automatically when the last view is released.
-    """
-
-    exports = _BLOCK_EXPORTS.get(owner)
-
-    if exports is None:
-
-        exports = _weakref.WeakSet()
-        _BLOCK_EXPORTS[owner] = exports
-
-    # end if
-
-    exports.add(export)
-    return 0
+    full = nd_to_numpy(oarr_blocks(&value.arr), 1)
+    return full.reshape((nblocks, oarr_size(&value.arr)), order="F")
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -725,11 +711,7 @@ cdef int _register_block_export(omat owner, _BlockExport export) except -1:
 # ********************************************************************************************************
 cdef int _check_no_block_views(omat value) except -1:
     """
-    Refuse to replace or reshape the buffer of an array that has live block views.
-
-    Views made by ``get_block`` point into the array's native buffer; an operation that grows nact or
-    the truncation order, or swaps in a new buffer (``out=``), would leave them dangling (or pointing at
-    other blocks), as NumPy's ``resize`` refuses when references exist.
+    Refuse to replace or relayout an array whose layout is pinned by live views or exports.
 
     Parameters
     ----------
@@ -739,14 +721,12 @@ cdef int _check_no_block_views(omat value) except -1:
     Raises
     ------
     BufferError
-        If a view returned by ``get_block`` is still alive.
+        If the array is a view, or views or exports of it are alive (contracts 11.6 G2).
     """
 
-    exports = _BLOCK_EXPORTS.get(value)
+    if oarr_is_shared(&value.arr):
 
-    if exports is not None and len(exports) > 0:
-
-        raise BufferError("cannot grow an array with live block views")
+        raise BufferError(_GROWTH_MESSAGE)
 
     # end if
 
@@ -759,7 +739,7 @@ cdef int _check_no_block_views(omat value) except -1:
 # ********************************************************************************************************
 cdef int _check_growth(omat value, bases_t nact, ord_t order) except -1:
     """
-    Refuse a layout change (larger nact or truncation order) while block views are alive.
+    Refuse a layout change (larger nact or truncation order) of a pinned array.
 
     Parameters
     ----------
@@ -773,10 +753,10 @@ cdef int _check_growth(omat value, bases_t nact, ord_t order) except -1:
     Raises
     ------
     BufferError
-        If the layout would change and a view returned by ``get_block`` is still alive.
+        If the layout would change while it is pinned (contracts 11.6 G1, G2).
     """
 
-    if nact > value.arr.nact or order > value.arr.trc_order:
+    if nact > oarr_nact(&value.arr) or order > oarr_trc_order(&value.arr):
 
         _check_no_block_views(value)
 
@@ -807,11 +787,17 @@ cdef void _raise_soa_order(omat value, ord_t order) except *:
 
     # end if
 
-    if order > value.arr.trc_order:
+    cdef int status
 
-        _check_no_block_views(value)
-        _status("raise order", oarr_reserve(&value.arr, value.arr.nact, value.arr.nrows,
-                                            value.arr.ncols, order))
+    if order > oarr_trc_order(&value.arr):
+
+        with nogil:
+
+            status = oarr_grow_layout(&value.arr, oarr_nact(&value.arr), order)
+
+        # end with
+
+        _status("raise order", status)
 
     # end if
 
@@ -871,28 +857,7 @@ cdef object _assign_out(object out, object result):
 
     if isinstance(out, omat) and isinstance(result, omat):
 
-        if not (<omat>out).FLAGS & 1:
-
-            raise ValueError("out is a view of another object and cannot receive a result")
-
-        # end if
-
-        if (<omat>out).arr.nrows != (<omat>result).arr.nrows or (
-            (<omat>out).arr.ncols != (<omat>result).arr.ncols
-        ):
-
-            raise ValueError("out has shape {}, expected {}".format(
-                ((<omat>out).arr.nrows, (<omat>out).arr.ncols),
-                ((<omat>result).arr.nrows, (<omat>result).arr.ncols)))
-
-        # end if
-
-        # The swap replaces the buffer of out: block views of it would dangle.
-        _check_no_block_views(<omat>out)
-
-        atmp = (<omat>out).arr
-        (<omat>out).arr = (<omat>result).arr
-        (<omat>result).arr = atmp
+        _soa_store_out(<omat>out, <omat>result)
         return out
 
     # end if
@@ -905,13 +870,13 @@ cdef object _assign_out(object out, object result):
 
         # end if
 
-        if (<arro>out).arr.nrows != (<arro>result).arr.nrows or (
-            (<arro>out).arr.ncols != (<arro>result).arr.ncols
+        if arro_nrows(&(<arro>out).arr) != arro_nrows(&(<arro>result).arr) or (
+            arro_ncols(&(<arro>out).arr) != arro_ncols(&(<arro>result).arr)
         ):
 
-            raise ValueError("out has shape {}, expected {}".format(
-                ((<arro>out).arr.nrows, (<arro>out).arr.ncols),
-                ((<arro>result).arr.nrows, (<arro>result).arr.ncols)))
+            raise ValueError(_ndmsg("out_shape",
+                (arro_nrows(&(<arro>out).arr), arro_ncols(&(<arro>out).arr)),
+                (arro_nrows(&(<arro>result).arr), arro_ncols(&(<arro>result).arr))))
 
         # end if
 
@@ -923,6 +888,83 @@ cdef object _assign_out(object out, object result):
     # end if
 
     raise TypeError("out must be a dense holder of the same kind as the result")
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef omat _soa_out_target(omat out, tuple rshape):
+    """
+    Validate a SoA ``out=`` holder against a result shape (rule S1b) and return the write target.
+
+    A root or writable view of the exact shape is returned as itself; extra leading axes of extent 1
+    are peeled off by a view so the C ``_to`` call writes directly into ``out``'s buffer without
+    allocating or swapping.
+
+    Parameters
+    ----------
+    out : omat
+        Caller-provided output holder.
+    rshape : tuple of int
+        Expected result shape.
+
+    Returns
+    -------
+    omat
+        ``out`` itself, or a view without extra leading unit axes.
+    """
+
+    cdef tuple oshape = out.shape
+    cdef int32_t extra = len(oshape) - len(rshape)
+
+    if not out.FLAGS & 1:
+
+        raise ValueError("out is a view of another object and cannot receive a result")
+
+    # end if
+
+    if extra < 0 or oshape[extra:] != rshape or any(x != 1 for x in oshape[:extra]):
+
+        raise ValueError(_ndmsg("out_shape", tuple(oshape), tuple(rshape)))
+
+    # end if
+
+    return out if extra == 0 else out[(0,) * extra + (Ellipsis,)]
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef int _soa_store_out(omat out, omat result) except -1:
+    """
+    Store a result into ``out=`` in place via ``oarr_assign_to`` (contracts 7.3, 11.5 S1b, 11.6 G1.3).
+
+    Never swaps buffers: when ``out`` matches the shape and fits ``result``'s ``(nact, trc)`` it keeps
+    its buffer pointer, capacity, layout and reservation. A smaller unshared root grows; a shared root
+    or view that would need to grow raises ``BufferError``. ``out`` may have extra leading axes of
+    extent 1 (rule S1b).
+
+    Parameters
+    ----------
+    out : omat
+        Holder.
+    result : omat
+        Computed result.
+    """
+
+    cdef omat target = _soa_out_target(out, result.shape)
+    cdef int status
+
+    with nogil:
+
+        status = oarr_assign_to(&result.arr, &target.arr)
+
+    # end with
+
+    _status("out", status)
+    return 0
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -943,7 +985,8 @@ cdef object _finish(object result, object out):
     Returns
     -------
     object
-        ``result`` when ``out`` is None, otherwise None (the result went into ``out``).
+        ``result`` when ``out`` is None, otherwise ``out`` itself, holding the result (contracts 11.5
+        S1b, NumPy's ``out=``).
     """
 
     if out is None:
@@ -955,12 +998,12 @@ cdef object _finish(object result, object out):
     if isinstance(out, _dnfe) or isinstance(result, _dnfe):
 
         _fe_store(result, out)
-        return None
+        return out
 
     # end if
 
     _assign_out(out, result)
-    return None
+    return out
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -1063,9 +1106,9 @@ cdef otinum _soa_sum_all(omat value):
     cdef np.ndarray[np.float64_t, ndim=1] sums = _soa_blocks(value).sum(axis=1)
     cdef otinum total = otinum.__new__(otinum)
     cdef ndir_t i
-    cdef ndir_t nimag = sshelp_ndir_total(value.arr.nact, value.arr.trc_order)
+    cdef ndir_t nimag = sshelp_ndir_total(oarr_nact(&value.arr), oarr_trc_order(&value.arr))
 
-    _status("sum", oti_create_empty_to(value.arr.nact, value.arr.trc_order, &total.num))
+    _status("sum", oti_create_empty_to(oarr_nact(&value.arr), oarr_trc_order(&value.arr), &total.num))
     total.num.re = sums[0]
 
     for i in range(nimag):
@@ -1074,7 +1117,7 @@ cdef otinum _soa_sum_all(omat value):
 
     # end for
 
-    total.num.act_order = value.arr.act_order
+    total.num.act_order = oarr_act_order(&value.arr)
     return total
 
 # end function
@@ -1109,21 +1152,40 @@ cdef otinum _extract_scalar(otinum value, uint64_t index, ord_t order, bint deri
     """
 
     cdef otinum result = otinum.__new__(otinum)
+    cdef int status
 
     if order == 0:
 
-        _status("extract", oti_copy_to(&value.num, &result.num))
+        with nogil:
+
+            status = oti_copy_to(&value.num, &result.num)
+
+        # end with
+
+        _status("extract", status)
         return result
 
     # end if
 
     if deriv:
 
-        _status("extract_deriv", oti_extract_deriv_to(index, order, &value.num, &result.num))
+        with nogil:
+
+            status = oti_extract_deriv_to(index, order, &value.num, &result.num)
+
+        # end with
+
+        _status("extract_deriv", status)
 
     else:
 
-        _status("extract_im", oti_extract_im_to(index, order, &value.num, &result.num))
+        with nogil:
+
+            status = oti_extract_im_to(index, order, &value.num, &result.num)
+
+        # end with
+
+        _status("extract_im", status)
 
     # end if
 
@@ -1314,7 +1376,8 @@ cdef str _scalar_text(otinum value):
 # ********************************************************************************************************
 cdef str _array_text(object value):
     """
-    Format an array the way ``str(pyoti.sparse.matso)`` does: one line per element, by columns.
+    Format an array the way ``str(pyoti.sparse.matso)`` does: one line per element, by columns,
+    under a header with the array's own type name (F14: ``omat<`` / ``arro<``, not ``matso<``).
 
     Parameters
     ----------
@@ -1324,13 +1387,29 @@ cdef str _array_text(object value):
     Returns
     -------
     str
-        Text with the header ``matso< shape: (r, c),`` and ``(i,j) element`` lines.
+        Text with the header ``omat< shape: (r, c),`` (or ``arro<``) and ``(i,j) element`` lines.
     """
 
-    cdef uint64_t nrows = value.shape[0]
-    cdef uint64_t ncols = value.shape[1]
+    cdef tuple shape = value.shape
+    cdef uint64_t nrows, ncols
     cdef uint64_t i, j
-    cdef str out = "matso< shape: " + str(value.shape) + ", \n"
+    cdef str out = ("omat" if isinstance(value, omat) else "arro") + "< shape: " + str(shape) + ", \n"
+
+    if len(shape) != 2:
+
+        # Any other rank: one line per element, in C index order.
+        for index in np.ndindex(shape):
+
+            out += str(index) + " " + str(value[index]) + "\n"
+
+        # end for
+
+        return out + ">"
+
+    # end if
+
+    nrows = shape[0]
+    ncols = shape[1]
 
     for j in range(ncols):
 
@@ -1345,6 +1424,186 @@ cdef str _array_text(object value):
     # end for
 
     return out + ">"
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _get_order_blocks(omat arr, int order):
+    """
+    Return a copy of all order-``order`` coefficient blocks as a float64 array of shape
+    ``(N_p, *arr.shape)``.
+
+    Parameters
+    ----------
+    arr : omat
+        Source array (SoA).
+    order : int
+        Derivative order, ``0 <= order <= arr.order``.
+
+    Returns
+    -------
+    numpy.ndarray
+        Fresh copy of shape ``(N_p, *arr.shape)`` (float64).
+    """
+
+    cdef bases_t nact = oarr_nact(&arr.arr)
+    cdef ord_t trc = oarr_trc_order(&arr.arr)
+    cdef ord_t act = oarr_act_order(&arr.arr)
+    cdef uint64_t np_dirs, start, size
+    cdef tuple shape = arr.shape
+    cdef omat work
+    cdef oarr_t copied
+    cdef np.ndarray blocks, out_arr
+    cdef uint64_t d
+    cdef int status
+
+    if order < 0 or order > <int>trc:
+
+        raise ValueError("_get_order_blocks: order {} out of range [0, {}]".format(order, trc))
+
+    # end if
+
+    np_dirs = 1 if order == 0 else sshelp_ndir_order(nact, <ord_t>order)
+    size = oarr_size(&arr.arr)
+
+    if order > <int>act or size == 0 or oarr_data(&arr.arr) == NULL:
+
+        return np.zeros((np_dirs,) + shape, dtype=np.float64)
+
+    # end if
+
+    if oarr_is_view(&arr.arr):
+
+        oarr_init_empty(&copied)
+
+        with nogil:
+
+            status = oarr_copy_to(&arr.arr, &copied)
+
+        # end with
+
+        _soa_ok("_get_order_blocks", status, &copied)
+        work = omat.wrap(copied)
+
+    else:
+
+        work = arr
+
+    # end if
+
+    start = 0 if order == 0 else 1 + sshelp_order_offset(nact, <ord_t>order)
+    blocks = _soa_blocks(work)
+    out_arr = np.empty((np_dirs,) + shape, dtype=np.float64)
+
+    if len(shape) == 0:
+
+        out_arr[...] = blocks[start:start + np_dirs, 0]
+
+    elif len(shape) == 1:
+
+        out_arr[...] = blocks[start:start + np_dirs, :]
+
+    else:
+
+        for d in range(np_dirs):
+
+            out_arr[d] = blocks[start + d].reshape(shape, order="F")
+
+        # end for
+
+    # end if
+
+    del blocks
+    return out_arr
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _set_order_blocks(omat arr, int order, object values):
+    """
+    Write all order-``order`` coefficient blocks from a float64 array of shape
+    ``(N_p, *arr.shape)`` and advance ``act_order`` if needed.
+
+    Parameters
+    ----------
+    arr : omat
+        Target owning SoA array (must not be a view).
+    order : int
+        Derivative order, ``0 <= order <= arr.order``.
+    values : array_like
+        Real coefficient blocks of shape ``(N_p, *arr.shape)``.
+    """
+
+    cdef bases_t nact = oarr_nact(&arr.arr)
+    cdef ord_t trc = oarr_trc_order(&arr.arr)
+    cdef uint64_t np_dirs, start, size
+    cdef tuple shape = arr.shape
+    cdef object vals
+    cdef np.ndarray blocks
+    cdef uint64_t d
+
+    if order < 0 or order > <int>trc:
+
+        raise ValueError("_set_order_blocks: order {} out of range [0, {}]".format(order, trc))
+
+    # end if
+
+    if oarr_is_view(&arr.arr):
+
+        raise ValueError("_set_order_blocks: cannot write into a view")
+
+    # end if
+
+    np_dirs = 1 if order == 0 else sshelp_ndir_order(nact, <ord_t>order)
+    vals = np.asarray(values, dtype=np.float64)
+
+    if vals.shape != (np_dirs,) + shape:
+
+        raise ValueError("_set_order_blocks: expected shape {}, got {}".format(
+            (np_dirs,) + shape, vals.shape))
+
+    # end if
+
+    size = oarr_size(&arr.arr)
+
+    if size == 0 or oarr_data(&arr.arr) == NULL:
+
+        return
+
+    # end if
+
+    start = 0 if order == 0 else 1 + sshelp_order_offset(nact, <ord_t>order)
+    blocks = _soa_blocks(arr)
+
+    if len(shape) == 0:
+
+        blocks[start:start + np_dirs, 0] = vals
+
+    elif len(shape) == 1:
+
+        blocks[start:start + np_dirs, :] = vals
+
+    else:
+
+        for d in range(np_dirs):
+
+            blocks[start + d, :] = np.ravel(vals[d], order="F")
+
+        # end for
+
+    # end if
+
+    del blocks
+
+    if order > <int>oarr_act_order(&arr.arr):
+
+        oarr_set_act_order(&arr.arr, <ord_t>order)
+
+    # end if
 
 # end function
 # --------------------------------------------------------------------------------------------------------

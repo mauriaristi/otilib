@@ -8,6 +8,68 @@ import pyoti.sparse as _sparse_module
 from pyoti.sparse import set_printoptions as _sparse_set_printoptions
 
 
+# The C stack tuples hold _MAXORDER_OTI + 1 orders: the limit of every order and direction order.
+cdef extern from "oti/comm.h":
+
+    cdef enum:
+        _MAXORDER_OTI
+
+
+# ********************************************************************************************************
+cdef inline bint _is_real_ndarray(object obj):
+    """
+    Return True for a real numeric numpy.ndarray (floating, integer or bool).
+    """
+
+    cdef object dt
+
+    if not isinstance(obj, np.ndarray):
+
+        return False
+
+    # end if
+
+    dt = (<np.ndarray>obj).dtype
+    return (np.issubdtype(dt, np.floating)
+            or np.issubdtype(dt, np.integer)
+            or np.issubdtype(dt, np.bool_))
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef int64_t _local_block_idx(const oarrss_t *a, uint64_t index, ord_t order):
+    """
+    Return the local block index of a global direction in ``a``, or -1 if absent.
+    """
+
+    cdef ndir_t local
+
+    if order == 0:
+
+        return 0 if index == 0 else -1
+
+    # end if
+
+    if order > oarrss_trc_order(a):
+
+        return -1
+
+    # end if
+
+    if sshelp_global_to_local(index, order, oarrss_bases(a), oarrss_nbases(a), &local) != 1:
+
+        return -1
+
+    # end if
+
+    return 1 + <int64_t>sshelp_order_offset(oarrss_nbases(a), order) + <int64_t>local
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
 # ********************************************************************************************************
 def _unrank(index, order):
     """
@@ -84,7 +146,7 @@ class rawdir:
     index : int
         Global direction index within its order (the numbering of ``sotinum`` and ``ssotinum``).
     order : int
-        Direction order, 0 to 255. Order 0 is the real part and needs index 0.
+        Direction order, 0 to 150 (_MAXORDER_OTI). Order 0 is the real part and needs index 0.
 
     Examples
     --------
@@ -118,9 +180,9 @@ class rawdir:
 
         index, order = int(index), int(order)
 
-        if not 0 <= order <= 255:
+        if not 0 <= order <= _MAXORDER_OTI:
 
-            raise ValueError("rawdir order must be between 0 and 255")
+            raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
         # end if
 
@@ -342,7 +404,7 @@ cdef tuple _direction(object direction):
 
     expanded = _expand_direction(direction)
 
-    if len(expanded) > 255 or any(base < 1 or base > 65535 for base in expanded):
+    if len(expanded) > _MAXORDER_OTI or any(base < 1 or base > 65535 for base in expanded):
 
         raise ValueError("direction order or basis label out of range")
 
@@ -403,14 +465,14 @@ cdef list _bases(object bases):
 # ********************************************************************************************************
 cdef void _status(str operation, int status) except *:
     """
-    Translate native linear algebra statuses into Python exceptions.
+    Translate native statuses into Python exceptions.
 
     Parameters
     ----------
     operation : str
         Name of the failing operation.
     status : int
-        Native LAPACK or OTI error code.
+        Native ``OTI_ERR_*`` / ``OTI_LINALG_ERR_*`` error code, or a positive LAPACK ``info``.
     """
 
     if status == 0:
@@ -419,24 +481,102 @@ cdef void _status(str operation, int status) except *:
 
     elif status > 0:
 
-        raise np.linalg.LinAlgError("{}: singular real part at pivot {}".format(
-            operation, status))
+        raise np.linalg.LinAlgError(_ndmsg("linalg_singular"))
 
-    elif status == OTI_LINALG_ERR_SIZE:
+    elif status == OTI_ERR_SIZE:
 
         raise ValueError("{}: incompatible shape or LAPACK dimension overflow".format(operation))
 
-    elif status == OTI_LINALG_ERR_MEMORY:
+    elif status == OTI_ERR_MEMORY:
 
-        raise MemoryError("{}: allocation failed".format(operation))
+        raise MemoryError("{}: allocation failed or the size is too large".format(operation))
 
-    elif status == OTI_LINALG_ERR_PIVOT:
+    elif status == OTI_ERR_PIVOT:
 
         raise ValueError("{}: invalid pivot index".format(operation))
+
+    elif status == OTI_ERR_INDEX:
+
+        raise IndexError("{}: index, direction or order out of range".format(operation))
+
+    elif status == OTI_ERR_ARGUMENT:
+
+        raise ValueError("{}: invalid argument".format(operation))
+
+    elif status == OTI_ERR_BUSY:
+
+        raise BufferError(_GROWTH_ERROR)
+
+    elif status == OTI_ERR_READONLY:
+
+        raise ValueError(_ndmsg("read_only"))
+
+    elif status == OTI_ERR_SHAPE or status == OTI_ERR_LAYOUT:
+
+        raise ValueError("{}: {}".format(operation, oti_status_string(status).decode()))
+
+    elif status == OTI_ERR_DTYPE:
+
+        raise TypeError("{}: {}".format(operation, oti_status_string(status).decode()))
+
+    elif status == OTI_ERR_CONVERGE or status == OTI_ERR_NOTPD:
+
+        raise np.linalg.LinAlgError("{}: {}".format(operation, oti_status_string(status).decode()))
 
     # end if
 
     raise RuntimeError("{}: native status {}".format(operation, status))
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef void _soa_ok(str operation, int status, oarrss_t *result) except *:
+    """
+    Release a temporary SoA result and raise when a native call failed.
+    """
+
+    if status != 0:
+
+        oarrss_free(result)
+        _status(operation, status)
+
+    # end if
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef void _aos_ok(str operation, int status, arrss_t *result) except *:
+    """
+    Release a temporary AoS result and raise when a native call failed.
+    """
+
+    if status != 0:
+
+        arrss_free(result)
+        _status(operation, status)
+
+    # end if
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef void _ss_ok(str operation, int status, ssotinum_t *result) except *:
+    """
+    Release a temporary scalar result and raise when a native call failed.
+    """
+
+    if status != 0:
+
+        ssoti_free(result)
+        _status(operation, status)
+
+    # end if
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -531,17 +671,18 @@ cdef np.ndarray _soa_blocks(oarrss value):
 
     cdef np.npy_intp dims[2]
     cdef np.ndarray flat
-    cdef uint64_t nblocks = 1 + sshelp_ndir_total(value.arr.nbases, value.arr.trc_order)
+    cdef uint64_t nblocks = 1 + sshelp_ndir_total(oarrss_nbases(&value.arr),
+                                                  oarrss_trc_order(&value.arr))
 
-    if value.arr.size == 0 or value.arr.p_data == NULL:
+    if oarrss_size(&value.arr) == 0 or oarrss_data(&value.arr) == NULL:
 
-        return np.zeros((nblocks, value.arr.size), dtype=np.float64)
+        return np.zeros((nblocks, oarrss_size(&value.arr)), dtype=np.float64)
 
     # end if
 
     dims[0] = nblocks
-    dims[1] = value.arr.size
-    flat = np.PyArray_SimpleNewFromData(2, dims, np.NPY_DOUBLE, <void *>value.arr.p_data)
+    dims[1] = oarrss_size(&value.arr)
+    flat = np.PyArray_SimpleNewFromData(2, dims, np.NPY_DOUBLE, <void *>oarrss_data(&value.arr))
     np.set_array_base(flat, value)
     return flat
 
@@ -605,9 +746,18 @@ cdef void _raise_soa_order(oarrss value, ord_t order) except *:
         Requested truncation order; nothing happens when the array already has it.
     """
 
-    if order > value.arr.trc_order:
+    cdef int status
 
-        oarrss_reserve(&value.arr, value.arr.cap_bases, value.arr.nrows, value.arr.ncols, order)
+    if order > oarrss_trc_order(&value.arr):
+
+        with nogil:
+
+            status = oarrss_grow_layout(&value.arr, oarrss_bases(&value.arr),
+                                        oarrss_nbases(&value.arr), order)
+
+        # end with
+
+        _status("reserve", status)
 
     # end if
 
@@ -616,29 +766,379 @@ cdef void _raise_soa_order(oarrss value, ord_t order) except *:
 
 
 # ********************************************************************************************************
-cdef object _assign_out(object out, object result):
+cdef bint _out_fits(tuple out_shape, tuple shape):
     """
-    Move a freshly computed result into a caller-provided ``out`` holder.
-
-    The native structures of both objects are swapped, so ``out`` keeps its identity and takes the
-    result; the temporary result releases the old buffers.
+    Whether an ``out`` of a shape may receive a result of another shape (exact, or rule S1b).
 
     Parameters
     ----------
-    out : ssotinum or oarrss or arrss
-        Result holder. Views of its old buffers become invalid.
-    result : ssotinum or oarrss or arrss
-        Computed result.
+    out_shape : tuple
+        Logical shape of ``out``.
+    shape : tuple
+        Logical shape of the result.
 
     Returns
     -------
-    ssotinum or oarrss or arrss
-        The holder ``out``.
+    bool
+        True for equal shapes, or when ``out_shape`` is ``shape`` with extra leading extent-1 axes.
+    """
+
+    cdef Py_ssize_t extra = len(out_shape) - len(shape)
+
+    return extra >= 0 and out_shape[extra:] == shape and all(n == 1 for n in out_shape[:extra])
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef bint _soa_is_f_compact(oarrss_t *a):
+    """
+    Whether a SoA array's blocks are contiguous Fortran-ordered (blocks slowest, rows fastest).
+    """
+
+    cdef ndarr_t *b = oarrss_blocks(a)
+    cdef uint64_t nr = oarrss_nrows(a)
+    cdef uint64_t nc = oarrss_ncols(a)
+    cdef uint64_t m = nr * nc
+
+    if m == 0:
+
+        return True
+
+    # end if
+
+    if (nr > 1 and b.strides[1] != 1) or (nc > 1 and b.strides[2] != <int64_t>nr):
+
+        return False
+
+    # end if
+
+    if b.shape[0] > 1 and b.strides[0] != <int64_t>m:
+
+        return False
+
+    # end if
+
+    return True
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef bint _soa_has_extra_bases(oarrss out, const oarrss_t *a, const oarrss_t *b):
+    """
+    Whether ``out`` holds active bases not present in operand(s) ``a`` (and optional ``b``).
+    """
+
+    cdef const bases_t *ob = oarrss_bases(&out.arr)
+    cdef bases_t ok = oarrss_nbases(&out.arr)
+    cdef const bases_t *ab = oarrss_bases(a)
+    cdef bases_t ak = oarrss_nbases(a)
+    cdef const bases_t *bb = oarrss_bases(b) if b != NULL else NULL
+    cdef bases_t bk = oarrss_nbases(b) if b != NULL else 0
+    cdef bases_t i, j = 0, l = 0
+    cdef bases_t lbl
+
+    for i in range(ok):
+
+        lbl = ob[i]
+
+        while j < ak and ab[j] < lbl:
+
+            j += 1
+
+        # end while
+
+        if j < ak and ab[j] == lbl:
+
+            continue
+
+        # end if
+
+        if bb != NULL:
+
+            while l < bk and bb[l] < lbl:
+
+                l += 1
+
+            # end while
+
+            if l < bk and bb[l] == lbl:
+
+                continue
+
+            # end if
+
+        # end if
+
+        return True
+
+    # end for
+
+    return False
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef oarrss _soa_out_target(oarrss out, tuple rshape):
+    """
+    Validate a SoA ``out=`` holder against a result shape (rule S1b) and return the write target.
+    """
+
+    cdef tuple oshape = out.shape
+    cdef int32_t extra = len(oshape) - len(rshape)
+
+    if extra < 0 or oshape[extra:] != rshape or any(x != 1 for x in oshape[:extra]):
+
+        raise ValueError(_ndmsg("out_shape", tuple(oshape), tuple(rshape)))
+
+    # end if
+
+    if not (oarrss_blocks(&out.arr).flags & ND_WRITEABLE):
+
+        raise ValueError(_ndmsg("read_only"))
+
+    # end if
+
+    return out if extra == 0 else out[(0,) * extra + (Ellipsis,)]
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef int _bases_to_buf(object bases, bases_t *buf, int cap) except -1:
+    """
+    Validate a small tuple or list of int base labels straight into ``buf`` without Python
+    temporaries. Returns ``-2`` when the caller should fall back to ``_bases``.
+    """
+
+    cdef Py_ssize_t i, n
+    cdef object item
+    cdef long v, prev = 0
+
+    if type(bases) is tuple:
+
+        n = len(<tuple>bases)
+
+    elif type(bases) is list:
+
+        n = len(<list>bases)
+
+    else:
+
+        return -2
+
+    # end if
+
+    if n == 0:
+
+        return 0
+
+    # end if
+
+    if n > cap:
+
+        return -2
+
+    # end if
+
+    for i in range(n):
+
+        item = bases[i]
+
+        if type(item) is not int:
+
+            return -2
+
+        # end if
+
+        if item < 1 or item > 65535:
+
+            raise ValueError("bases must contain labels from 1 through 65535")
+
+        # end if
+
+        v = <long>item
+
+        if i > 0 and v <= prev:
+
+            raise ValueError("bases must be strictly increasing and unique")
+
+        # end if
+
+        buf[i] = <bases_t>v
+        prev = v
+
+    # end for
+
+    return <int>n
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef inline bint _soa_same_shape(const oarrss_t *a, const oarrss_t *b) noexcept nogil:
+    """
+    Whether two SoA arrays have identical element shapes (zero Python allocation).
+    """
+
+    cdef int32_t d, nd = oarrss_ndim(a)
+
+    if nd != oarrss_ndim(b):
+
+        return False
+
+    # end if
+
+    for d in range(nd):
+
+        if oarrss_shape(a, d) != oarrss_shape(b, d):
+
+            return False
+
+        # end if
+
+    # end for
+
+    return True
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef inline bint _soa_direct_ok_c(object out, const oarrss_t *ref, const oarrss_t *a,
+                                  const oarrss_t *b):
+    """
+    Whether a C ``_to`` function can write directly into ``out`` (matching ``ref``'s shape in C).
+    """
+
+    cdef oarrss soa_out
+
+    if not isinstance(out, oarrss):
+
+        return False
+
+    # end if
+
+    soa_out = <oarrss>out
+
+    if not _soa_same_shape(&soa_out.arr, ref):
+
+        return False
+
+    # end if
+
+    if not (oarrss_blocks(&soa_out.arr).flags & ND_WRITEABLE):
+
+        return False
+
+    # end if
+
+    if oarrss_is_shared(&soa_out.arr):
+
+        return False
+
+    # end if
+
+    if _soa_has_extra_bases(soa_out, a, b):
+
+        return False
+
+    # end if
+
+    return True
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef bint _soa_direct_ok(object out, tuple rshape, const oarrss_t *a, const oarrss_t *b):
+    """
+    Whether a C ``_to`` function can write directly into ``out`` without losing reservations.
+    """
+
+    cdef oarrss soa_out
+
+    if not isinstance(out, oarrss):
+
+        return False
+
+    # end if
+
+    soa_out = <oarrss>out
+
+    if soa_out.shape != rshape:
+
+        return False
+
+    # end if
+
+    if not (oarrss_blocks(&soa_out.arr).flags & ND_WRITEABLE):
+
+        return False
+
+    # end if
+
+    if oarrss_is_shared(&soa_out.arr):
+
+        return False
+
+    # end if
+
+    if _soa_has_extra_bases(soa_out, a, b):
+
+        return False
+
+    # end if
+
+    return True
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef int _soa_store_out(oarrss out, oarrss result) except -1:
+    """
+    Write ``result`` into ``out`` in place via ``oarrss_assign_to``.
+    """
+
+    cdef oarrss target = _soa_out_target(out, result.shape)
+    cdef int status
+
+    with nogil:
+
+        status = oarrss_assign_to(&result.arr, &target.arr)
+
+    # end with
+
+    _status("out", status)
+    return 0
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+cdef object _assign_out(object out, object result):
+    """
+    Store a freshly computed result into a caller-provided ``out`` holder.
     """
 
     cdef ssotinum_t stmp
-    cdef oarrss_t atmp
     cdef arrss_t btmp
+    cdef arrss aos_out, aos_res
+    cdef int64_t dims[OTI_ND_MAXDIM]
+    cdef int32_t d, ndim
+    cdef tuple oshape
 
     if isinstance(out, ssotinum) and isinstance(result, ssotinum):
 
@@ -661,30 +1161,47 @@ cdef object _assign_out(object out, object result):
 
     if isinstance(out, oarrss) and isinstance(result, oarrss):
 
-        if out.shape != result.shape:
-
-            raise ValueError("out has shape {}, expected {}".format(out.shape, result.shape))
-
-        # end if
-
-        atmp = (<oarrss>out).arr
-        (<oarrss>out).arr = (<oarrss>result).arr
-        (<oarrss>result).arr = atmp
+        _soa_store_out(<oarrss>out, <oarrss>result)
         return out
 
     # end if
 
     if isinstance(out, arrss) and isinstance(result, arrss):
 
-        if out.shape != result.shape:
+        oshape = out.shape
 
-            raise ValueError("out has shape {}, expected {}".format(out.shape, result.shape))
+        if not _out_fits(oshape, result.shape):
+
+            raise ValueError(_ndmsg("out_shape", oshape, result.shape))
 
         # end if
 
-        btmp = (<arrss>out).arr
-        (<arrss>out).arr = (<arrss>result).arr
-        (<arrss>result).arr = btmp
+        aos_out = out
+        aos_res = result
+
+        if not (arrss_elems(&aos_out.arr).flags & ND_WRITEABLE):
+
+            raise ValueError(_ndmsg("read_only"))
+
+        # end if
+
+        ndim = len(oshape)
+
+        for d in range(ndim):
+
+            dims[d] = oshape[d]
+
+        # end for
+
+        if arrss_ndim(&aos_res.arr) != ndim or aos_res.shape != oshape:
+
+            _status("out", arrss_reshape(ndim, dims, &aos_res.arr))
+
+        # end if
+
+        btmp = aos_out.arr
+        aos_out.arr = aos_res.arr
+        aos_res.arr = btmp
         return out
 
     # end if
@@ -710,7 +1227,8 @@ cdef object _finish(object result, object out):
     Returns
     -------
     object
-        ``result`` when ``out`` is None, otherwise None (the result went into ``out``).
+        ``result`` when ``out`` is None, otherwise ``out`` itself (rule S1b and C4: the holder,
+        never None).
     """
 
     if out is None:
@@ -722,12 +1240,12 @@ cdef object _finish(object result, object out):
     if isinstance(out, _ssfe) or isinstance(result, _ssfe):
 
         _fe_store(result, out)
-        return None
+        return out
 
     # end if
 
     _assign_out(out, result)
-    return None
+    return out
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -828,20 +1346,32 @@ cdef ssotinum _soa_sum_all(oarrss value):
     """
 
     cdef np.ndarray[np.float64_t, ndim=1] sums = _soa_blocks(value).sum(axis=1)
-    cdef ssotinum_t total = ssoti_create_empty(value.arr.p_bases, value.arr.nbases,
-                                               value.arr.trc_order)
+    cdef ssotinum_t total = ssoti_create_empty(oarrss_bases(&value.arr), oarrss_nbases(&value.arr),
+                                               oarrss_trc_order(&value.arr))
     cdef ndir_t i
-    cdef ndir_t nimag = sshelp_ndir_total(value.arr.nbases, value.arr.trc_order)
+    cdef ndir_t nimag = sshelp_ndir_total(oarrss_nbases(&value.arr), oarrss_trc_order(&value.arr))
+    cdef double *sptr = <double *>sums.data
 
-    total.re = sums[0]
+    if total.flag == 0:
 
-    for i in range(nimag):
+        _status("sum", OTI_ERR_MEMORY)
 
-        total.p_im[i] = sums[i + 1]
+    # end if
 
-    # end for
+    with nogil:
 
-    total.act_order = value.arr.act_order
+        total.re = sptr[0]
+
+        for i in range(nimag):
+
+            total.p_im[i] = sptr[i + 1]
+
+        # end for
+
+        total.act_order = oarrss_act_order(&value.arr)
+
+    # end with
+
     return ssotinum.wrap(total)
 
 # end function
@@ -905,6 +1435,13 @@ cdef ssotinum _extract_scalar(ssotinum value, uint64_t index, ord_t order, bint 
     # end if
 
     res = ssoti_create_empty(num.p_bases, k, num.trc_order - order)
+
+    if res.flag == 0:
+
+        _status("extract", OTI_ERR_MEMORY)
+
+    # end if
+
     res.act_order = num.act_order - order
     dcounts = <int *>calloc(k + 1, sizeof(int))
     counts = <int *>calloc(k + 1, sizeof(int))
@@ -912,6 +1449,17 @@ cdef ssotinum _extract_scalar(ssotinum value, uint64_t index, ord_t order, bint 
     tab.p_c = NULL
     tab.k = 0
     tab.n = 0
+
+    if dcounts == NULL or counts == NULL or residual == NULL:
+
+        free(dcounts)
+        free(counts)
+        free(residual)
+        ssoti_free(&res)
+        _status("extract", OTI_ERR_MEMORY)
+
+    # end if
+
     found = True
     labels = _unrank(index, order)
 
@@ -1245,7 +1793,8 @@ cdef str _scalar_text(ssotinum value):
 # ********************************************************************************************************
 cdef str _array_text(object value):
     """
-    Format an array the way ``str(pyoti.sparse.matso)`` does: one line per element, by columns.
+    Format an array the way ``str(pyoti.sparse.matso)`` does: one line per element, by columns,
+    under a header with the array's own type name (``oarrss<`` / ``arrss<``, not ``matso<``).
 
     Parameters
     ----------
@@ -1255,27 +1804,128 @@ cdef str _array_text(object value):
     Returns
     -------
     str
-        Text with the header ``matso< shape: (r, c),`` and ``(i,j) element`` lines.
+        Text with the header ``oarrss< shape: (r, c),`` (or ``arrss<``) and ``(i,j) element`` lines.
     """
 
-    cdef uint64_t nrows = value.shape[0]
-    cdef uint64_t ncols = value.shape[1]
+    cdef tuple shape = value.shape
+    cdef uint64_t nrows = shape[0] if len(shape) > 0 else 1
+    cdef uint64_t ncols = shape[1] if len(shape) > 1 else 1
     cdef uint64_t i, j
-    cdef str out = "matso< shape: " + str(value.shape) + ", \n"
+    cdef str out = type(value).__name__ + "< shape: " + str(value.shape) + ", \n"
 
-    for j in range(ncols):
+    # An empty array has no entries and so no "Column" headers either.
+    for j in range(ncols if nrows > 0 else 0):
 
         out += " - Column " + str(j) + "\n"
 
         for i in range(nrows):
 
-            out += "({0:d},{1:d}) ".format(i, j) + str(value[i, j]) + "\n"
+            out += "({0:d},{1:d}) ".format(i, j) + str(
+                value[i, j] if len(shape) == 2 else (value[i] if len(shape) == 1 else value[()])) + "\n"
 
         # end for
 
     # end for
 
     return out + ">"
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _get_order_blocks(oarrss arr, int order):
+    """
+    Return a copy of all order-``order`` coefficient blocks as a float64 array of shape
+    ``(N_p, *arr.shape)``.
+    """
+
+    cdef bases_t nb = oarrss_nbases(&arr.arr)
+    cdef ord_t trc = oarrss_trc_order(&arr.arr)
+    cdef ord_t act = oarrss_act_order(&arr.arr)
+    cdef uint64_t np_dirs, start, size
+    cdef tuple shape = arr.shape
+    cdef object full, out_arr
+
+    if order < 0 or order > <int>trc:
+
+        raise ValueError("_get_order_blocks: order {} out of range [0, {}]".format(order, trc))
+
+    # end if
+
+    np_dirs = 1 if order == 0 else sshelp_ndir_order(nb, <ord_t>order)
+    size = oarrss_size(&arr.arr)
+
+    if order > <int>act or size == 0 or oarrss_data(&arr.arr) == NULL:
+
+        return np.zeros((np_dirs,) + shape, dtype=np.float64)
+
+    # end if
+
+    start = 0 if order == 0 else 1 + sshelp_order_offset(nb, <ord_t>order)
+    full = nd_to_numpy(oarrss_blocks(&arr.arr), 1)
+    out_arr = np.array(full[start:start + np_dirs], dtype=np.float64, copy=True)
+    del full
+    return out_arr
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _set_order_blocks(oarrss arr, int order, object values):
+    """
+    Write all order-``order`` coefficient blocks from a float64 array of shape
+    ``(N_p, *arr.shape)`` and advance ``act_order`` if needed.
+    """
+
+    cdef bases_t nb = oarrss_nbases(&arr.arr)
+    cdef ord_t trc = oarrss_trc_order(&arr.arr)
+    cdef uint64_t np_dirs, start, size
+    cdef tuple shape = arr.shape
+    cdef object vals
+    cdef object full
+
+    if order < 0 or order > <int>trc:
+
+        raise ValueError("_set_order_blocks: order {} out of range [0, {}]".format(order, trc))
+
+    # end if
+
+    if oarrss_is_view(&arr.arr):
+
+        raise ValueError("_set_order_blocks: cannot write into a view")
+
+    # end if
+
+    np_dirs = 1 if order == 0 else sshelp_ndir_order(nb, <ord_t>order)
+    vals = np.asarray(values, dtype=np.float64)
+
+    if vals.shape != (np_dirs,) + shape:
+
+        raise ValueError("_set_order_blocks: expected shape {}, got {}".format(
+            (np_dirs,) + shape, vals.shape))
+
+    # end if
+
+    size = oarrss_size(&arr.arr)
+
+    if size == 0 or oarrss_data(&arr.arr) == NULL:
+
+        return
+
+    # end if
+
+    start = 0 if order == 0 else 1 + sshelp_order_offset(nb, <ord_t>order)
+    full = nd_to_numpy(oarrss_blocks(&arr.arr), 1)
+    full[start:start + np_dirs] = vals
+    del full
+
+    if order > <int>oarrss_act_order(&arr.arr):
+
+        oarrss_set_act_order(&arr.arr, <ord_t>order)
+
+    # end if
 
 # end function
 # --------------------------------------------------------------------------------------------------------

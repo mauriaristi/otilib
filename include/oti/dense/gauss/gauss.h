@@ -5,9 +5,12 @@
 // layout of src/c/semisparse/gauss/gauss.c).
 //
 // A feoarr_t is an nrows x ncols OTI matrix evaluated at nip integration points. All points share
-// one nact and one truncation order. The coefficients are one oarr_t of shape
-// nip x (nrows * ncols): entry (i, j) of point ip is element (ip, i + j * nrows) of it, so in every
-// direction block the values are column-major over (ip, i, j), points fastest. Consequences:
+// one nact and one truncation order. The coefficients are one oarr_t whose blocks descriptor is
+// (nblocks, nip, nrows, ncols) in F order inside a block (PLAN-ndarray.md "Gauss types"): entry (i, j)
+// of point ip is element ip + nip * (i + nrows * j) of every direction block, points fastest. Its
+// matricized shape (oarr_nrows() x oarr_ncols()) is nip x (nrows * ncols), so the oarr_t functions
+// apply to it directly; their results are 3-D and are relabelled with fearr_set_shape().
+// Consequences:
 //
 // - Elementwise operations and elementary functions between Gauss values of the same shape are the
 //   oarr_t operations applied to the embedded arrays, one batched kernel per call.
@@ -18,19 +21,70 @@
 // A Gauss scalar (feotinum_t) is a 1 x 1 feoarr_t. Every function that can fail returns a status and
 // never exits: DN_OK, info > 0 from dgetrf when the real part of a point's matrix is singular, or a
 // DN_ERR_* code (< 0; DN_ERR_SIZE for incompatible shapes).
+//
+// The res of a `_to` function (contracts 3.4, 7.3, 11.6): a res nobody shares takes the result whatever
+// it held (its buffer is replaced, as in 1.x); a read-only res (ND_WRITEABLE clear) is OTI_ERR_READONLY;
+// a res with live views or exports (an nd_export() of its blocks, a Python .real) receives the values in
+// place when the result has its shape and fits its layout (nact, truncation order), else OTI_ERR_BUSY.
+// In every refusal res is unchanged. fearr_move() is an explicit move and replaces res in every case.
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     STRUCTURE     ---------------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
+/**
+ * @brief Dense OTI matrix at Gauss integration points ("fearr").
+ *
+ * One oarr_t; its blocks descriptor is (nblocks, nip, nrows, ncols) with strides (nip*nrows*ncols, 1,
+ * nip, nip*nrows). The shape is read with fearr_nrows(), fearr_ncols() and fearr_nip().
+ */
 typedef struct {
-    oarr_t     arr; ///< nip x (nrows * ncols) coefficients; entry (i, j) at ip is (ip, i + j*nrows).
-    uint64_t nrows; ///< Rows of the matrix at each point.
-    uint64_t ncols; ///< Columns of the matrix at each point.
-    uint64_t   nip; ///< Number of integration points.
+    oarr_t     arr; ///< Blocks (nblocks, nip, nrows, ncols), F order inside a block, points fastest.
 } feoarr_t;         ///< Dense OTI matrix at Gauss integration points ("fearr").
 
 typedef feoarr_t feotinum_t; ///< Dense OTI scalar at Gauss integration points ("fenum"): 1 x 1.
+
+
+/**
+ * @name Gauss shape accessors
+ * @{
+ */
+
+/**
+ * @brief Rows of the matrix at each point.
+ *
+ * @param[in] fe Gauss array.
+ *
+ * @return blocks.shape[2].
+ */
+static inline uint64_t fearr_nrows(const feoarr_t* fe){
+    return (uint64_t)fe->arr.blocks.shape[2];
+}
+
+/**
+ * @brief Columns of the matrix at each point.
+ *
+ * @param[in] fe Gauss array.
+ *
+ * @return blocks.shape[3].
+ */
+static inline uint64_t fearr_ncols(const feoarr_t* fe){
+    return (uint64_t)fe->arr.blocks.shape[3];
+}
+
+/**
+ * @brief Number of integration points.
+ *
+ * @param[in] fe Gauss array.
+ *
+ * @return blocks.shape[1].
+ */
+static inline uint64_t fearr_nip(const feoarr_t* fe){
+    return (uint64_t)fe->arr.blocks.shape[1];
+}
+
+/** @} */
+// -------------------------------------------------------------------------------------------------------
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     MEMORY     ------------------------------------------------
@@ -47,6 +101,28 @@ feoarr_t fearr_init(void);
 
 
 /**
+ * @brief Initializes a Gauss array in place to the state of fearr_init() (no struct copy).
+ *
+ * Nothing is released: use it on storage that holds no array, or after fearr_free().
+ *
+ * @param[out] fe Gauss array to initialize.
+ */
+void fearr_init_empty(feoarr_t* fe);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Moves a Gauss array into another: @p res releases what it held and takes @p src's buffers
+ *        (only the descriptor fields an array reads are copied), and @p src is reset to fearr_init().
+ *
+ * @param[in,out] src Gauss array to move; empty afterwards.
+ * @param[in,out] res Destination; its previous buffers are released (fearr_free()).
+ */
+void fearr_move(feoarr_t* src, feoarr_t* res);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
  * @brief Makes a Gauss array a zero nrows x ncols array at nip points over bases 1..nact.
  *
  * @param[in]     nact      Number of active bases.
@@ -57,7 +133,8 @@ feoarr_t fearr_init(void);
  * @param[in,out] res       Gauss array; its buffer is reused when large enough. Caller releases it
  *                          with fearr_free().
  *
- * @return DN_OK, DN_ERR_INDEX (trc above _MAXORDER_OTI), or DN_ERR_MEMORY.
+ * @return DN_OK, DN_ERR_INDEX (trc above _MAXORDER_OTI), or DN_ERR_MEMORY; a read-only or shared
+ *         @p res follows the `res` rule of the file notes (OTI_ERR_READONLY, in place or OTI_ERR_BUSY).
  */
 int fearr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, uint64_t nip, ord_t trc_order,
                    feoarr_t* res);
@@ -95,7 +172,8 @@ int fearr_copy_to(const feoarr_t* fe, feoarr_t* res);
  * @param[in]     trc_order Minimum truncation order.
  * @param[in,out] fe        Gauss array to grow.
  *
- * @return DN_OK, DN_ERR_INDEX (trc above _MAXORDER_OTI), or DN_ERR_MEMORY.
+ * @return DN_OK, DN_ERR_INDEX (trc above _MAXORDER_OTI), DN_ERR_MEMORY, OTI_ERR_READONLY (a growth of a
+ *         read-only array; a request it already satisfies is DN_OK) or OTI_ERR_BUSY (shared).
  */
 int fearr_grow(bases_t nact, ord_t trc_order, feoarr_t* fe);
 // -------------------------------------------------------------------------------------------------------
@@ -380,26 +458,52 @@ int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhel
 
 
 /**
- * @brief Determinant at every point.
+ * @name Gauss determinant
+ * @{
+ */
+
+/**
+ * @brief Determinant at every point, with the singular= rule of oarr_det_ex_to().
  *
- * Closed forms for n <= 3 (batched over the points); LU per point for larger n.
+ * Closed forms for n <= 3 (batched over the points; exact whatever the real part, both modes): with
+ * OARR_DET_ERROR a point whose real determinant is exactly 0 takes the LU's test, so an exactly singular
+ * real part (an exactly zero pivot) gives dgetrf's info > 0 and @p res untouched, and an underflowed
+ * determinant keeps its value; with OARR_DET_EXACT the value. For n >= 4 the batched determinant
+ * over the points (oarr_det_nd_to(), no per-point copies): the LU path with OARR_DET_ERROR (info > 0
+ * for the first point, in order, whose real part is singular), Bird's algorithm with OARR_DET_EXACT.
+ * n = 0 gives 1 at every point.
+ *
+ * @param[in]  fe       Gauss array n x n.
+ * @param[in]  singular OARR_DET_ERROR or OARR_DET_EXACT.
+ * @param[out] res      Gauss scalar (may alias @p fe).
+ * @param[in]  dhl      Direction helper.
+ *
+ * @return Status (DN_ERR_ARGUMENT for another @p singular).
+ */
+int fearr_det_ex_to(const feoarr_t* fe, int32_t singular, feoarr_t* res, dhelpl_t dhl);
+
+/**
+ * @brief fearr_det_ex_to() with OARR_DET_ERROR (the default).
  *
  * @param[in]  fe  Gauss array n x n.
  * @param[out] res Gauss scalar (may alias @p fe).
  * @param[in]  dhl Direction helper.
  *
- * @return Status (n > 3: singular real part of some point, or a size error).
+ * @return Status (info > 0: an exactly singular real part at some point; or a size error).
  */
 int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl);
+
+/** @} */
 // -------------------------------------------------------------------------------------------------------
 
 
 /**
  * @brief Inverse at every point.
  *
- * Closed forms for n <= 3 (batched); LU per point for larger n. The real part of every point's
- * matrix must be nonsingular (for n <= 3, a zero real determinant gives inf/nan coefficients, as
- * the real division does; for n > 3 the status reports it).
+ * Closed forms for n <= 3 (batched); for larger n the batched inverse over the points (oarr_inv_to()
+ * on the (nip, n, n) stack, no per-point copies). The real part of every point's matrix must be
+ * nonsingular (for n <= 3, a zero real determinant gives inf/nan coefficients, as the real division
+ * does; for n > 3 the status reports the first such point).
  *
  * @param[in]  fe  Gauss array n x n.
  * @param[out] res Gauss array n x n (may alias @p fe).
@@ -408,6 +512,22 @@ int fearr_det_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl);
  * @return Status.
  */
 int fearr_inv_to(const feoarr_t* fe, feoarr_t* res, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Solves K X = B at every point (7c): the batched solve over the points (oarr_solve_to() on the
+ *        (nip, n, n) and (nip, n, m) stacks).
+ *
+ * @param[in]  K   Gauss array n x n.
+ * @param[in]  b   Gauss array n x m at the same number of points.
+ * @param[out] x   Gauss array n x m (may alias @p K or @p b).
+ * @param[in]  dhl Direction helper.
+ *
+ * @return DN_OK, DN_ERR_SIZE, DN_ERR_MEMORY, or info > 0 (the first point, in order, whose real part
+ *         is singular).
+ */
+int fearr_solve_to(const feoarr_t* K, const feoarr_t* b, feoarr_t* x, dhelpl_t dhl);
 // -------------------------------------------------------------------------------------------------------
 
 

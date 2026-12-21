@@ -69,42 +69,52 @@ cdef object _scalar_binary(otinum left, object other, int op, bint reverse):
 
         val = other
 
-        if op == 0:
+        with nogil:
 
-            status = oti_sum_or_to(&left.num, val, &res.num, _dhl)
+            if op == 0:
 
-        elif op == 1:
+                status = oti_sum_or_to(&left.num, val, &res.num, _dhl)
 
-            if reverse:
+            elif op == 1:
 
-                status = oti_sub_ro_to(val, &left.num, &res.num, _dhl)
+                if reverse:
 
-            else:
+                    status = oti_sub_ro_to(val, &left.num, &res.num, _dhl)
 
-                status = oti_sub_or_to(&left.num, val, &res.num, _dhl)
+                else:
 
-            # end if
+                    status = oti_sub_or_to(&left.num, val, &res.num, _dhl)
 
-        elif op == 2:
+                # end if
 
-            status = oti_mul_or_to(&left.num, val, &res.num, _dhl)
+            elif op == 2:
 
-        else:
-
-            if reverse:
-
-                status = oti_div_ro_to(val, &left.num, &res.num, _dhl)
+                status = oti_mul_or_to(&left.num, val, &res.num, _dhl)
 
             else:
 
-                status = oti_div_or_to(&left.num, val, &res.num, _dhl)
+                if reverse:
+
+                    status = oti_div_ro_to(val, &left.num, &res.num, _dhl)
+
+                else:
+
+                    status = oti_div_or_to(&left.num, val, &res.num, _dhl)
+
+                # end if
 
             # end if
 
-        # end if
+        # end with
 
         _status(_OP_NAMES[op], status)
         return res
+
+    # end if
+
+    if _is_real_ndarray(other):
+
+        return _array_binary(_soa_from_numpy(other, 0), left, _OP_NAMES[op], not reverse)
 
     # end if
 
@@ -122,23 +132,27 @@ cdef object _scalar_binary(otinum left, object other, int op, bint reverse):
 
     # end if
 
-    if op == 0:
+    with nogil:
 
-        status = oti_sum_oo_to(&left.num, &rhs.num, &res.num, _dhl)
+        if op == 0:
 
-    elif op == 1:
+            status = oti_sum_oo_to(&left.num, &rhs.num, &res.num, _dhl)
 
-        status = oti_sub_oo_to(&left.num, &rhs.num, &res.num, _dhl)
+        elif op == 1:
 
-    elif op == 2:
+            status = oti_sub_oo_to(&left.num, &rhs.num, &res.num, _dhl)
 
-        status = oti_mul_oo_to(&left.num, &rhs.num, &res.num, _dhl)
+        elif op == 2:
 
-    else:
+            status = oti_mul_oo_to(&left.num, &rhs.num, &res.num, _dhl)
 
-        status = oti_div_oo_to(&left.num, &rhs.num, &res.num, _dhl)
+        else:
 
-    # end if
+            status = oti_div_oo_to(&left.num, &rhs.num, &res.num, _dhl)
+
+        # end if
+
+    # end with
 
     _status(_OP_NAMES[op], status)
     return res
@@ -166,17 +180,23 @@ cdef otinum _scalar_log_exp(otinum value, bint take_log):
     """
 
     cdef otinum res = otinum.__new__(otinum)
+    cdef int status
 
-    if take_log:
+    with nogil:
 
-        _status("log", oti_log_to(&value.num, &res.num, _dhl))
+        if take_log:
 
-    else:
+            status = oti_log_to(&value.num, &res.num, _dhl)
 
-        _status("exp", oti_exp_to(&value.num, &res.num, _dhl))
+        else:
 
-    # end if
+            status = oti_exp_to(&value.num, &res.num, _dhl)
 
+        # end if
+
+    # end with
+
+    _status("log" if take_log else "exp", status)
     return res
 
 # end function
@@ -244,21 +264,50 @@ cdef class otinum:
             Truncation order for real inputs.
         """
 
+        cdef otinum o_val
+        cdef sotinum s_val
+        cdef coeff_t r_val
+        cdef ord_t p
+        cdef int status
+
         _require_owner(self)
 
         if isinstance(value, otinum):
 
-            _status("otinum", oti_copy_to(&(<otinum>value).num, &self.num))
+            o_val = value
+
+            with nogil:
+
+                status = oti_copy_to(&o_val.num, &self.num)
+
+            # end with
+
+            _status("otinum", status)
 
         elif isinstance(value, sotinum):
 
-            _status("otinum", oti_from_soti_to(&(<sotinum>value).num, &self.num, _dhl))
+            s_val = value
+
+            with nogil:
+
+                status = oti_from_soti_to(&s_val.num, &self.num, _dhl)
+
+            # end with
+
+            _status("otinum", status)
 
         elif isinstance(value, Real):
 
             _check_order(order)
-            oti_free(&self.num)
-            self.num = oti_create_r(value, order)
+            r_val = value
+            p = order
+
+            with nogil:
+
+                oti_free(&self.num)
+                self.num = oti_create_r(r_val, p)
+
+            # end with
 
         else:
 
@@ -323,7 +372,14 @@ cdef class otinum:
             Newly allocated sparse scalar.
         """
 
-        cdef sotinum_t result = oti_to_soti(&self.num, _dhl)
+        cdef sotinum_t result
+
+        with nogil:
+
+            result = oti_to_soti(&self.num, _dhl)
+
+        # end with
+
         return sotinum.create(&result)
 
     # end function
@@ -515,9 +571,18 @@ cdef class otinum:
         """
 
         cdef tuple pair = _direction(humdir)
+        cdef imdir_t idx = pair[0]
+        cdef ord_t d_ord = pair[1]
         cdef otinum res = otinum.__new__(otinum)
+        cdef int status
 
-        _status("truncate", oti_truncate_im_to(pair[0], pair[1], &self.num, &res.num))
+        with nogil:
+
+            status = oti_truncate_im_to(idx, d_ord, &self.num, &res.num)
+
+        # end with
+
+        _status("truncate", status)
         return res
 
     # end function
@@ -540,9 +605,19 @@ cdef class otinum:
         """
 
         cdef otinum res = otinum.__new__(otinum)
+        cdef ord_t p
+        cdef int status
 
         _check_order(order)
-        _status("truncate_order", oti_truncate_order_to(order, &self.num, &res.num))
+        p = order
+
+        with nogil:
+
+            status = oti_truncate_order_to(p, &self.num, &res.num)
+
+        # end with
+
+        _status("truncate_order", status)
         return res
 
     # end function
@@ -565,9 +640,19 @@ cdef class otinum:
         """
 
         cdef otinum res = otinum.__new__(otinum)
+        cdef ord_t p
+        cdef int status
 
         _check_order(order)
-        _status("get_order_im", oti_get_order_im_to(order, &self.num, &res.num))
+        p = order
+
+        with nogil:
+
+            status = oti_get_order_im_to(p, &self.num, &res.num)
+
+        # end with
+
+        _status("get_order_im", status)
         return res
 
     # end function
@@ -585,8 +670,15 @@ cdef class otinum:
         """
 
         cdef otinum res = otinum.__new__(otinum)
+        cdef int status
 
-        _status("compact", oti_compact_to(&self.num, &res.num))
+        with nogil:
+
+            status = oti_compact_to(&self.num, &res.num)
+
+        # end with
+
+        _status("compact", status)
         return res
 
     # end function
@@ -646,15 +738,19 @@ cdef class otinum:
         cdef ndir_t i
         cdef uint64_t count = 1
 
-        for i in range(total):
+        with nogil:
 
-            if self.num.p_im[i] != 0.0:
+            for i in range(total):
 
-                count += 1
+                if self.num.p_im[i] != 0.0:
 
-            # end if
+                    count += 1
 
-        # end for
+                # end if
+
+            # end for
+
+        # end with
 
         return count
 
@@ -738,8 +834,15 @@ cdef class otinum:
         """
 
         cdef otinum res = otinum.__new__(otinum)
+        cdef int status
 
-        _status("copy", oti_copy_to(&self.num, &res.num))
+        with nogil:
+
+            status = oti_copy_to(&self.num, &res.num)
+
+        # end with
+
+        _status("copy", status)
         return res
 
     # end function
@@ -759,17 +862,32 @@ cdef class otinum:
         """
 
         cdef otinum source
+        cdef coeff_t r_val
+        cdef int status
 
         _require_owner(self)
 
         if isinstance(rhs, Real):
 
-            oti_set_r(rhs, &self.num)
+            r_val = rhs
+
+            with nogil:
+
+                oti_set_r(r_val, &self.num)
+
+            # end with
 
         elif isinstance(rhs, (otinum, sotinum)):
 
             source = _as_scalar(rhs, 0)
-            _status("set", oti_copy_to(&source.num, &self.num))
+
+            with nogil:
+
+                status = oti_copy_to(&source.num, &self.num)
+
+            # end with
+
+            _status("set", status)
 
         else:
 
@@ -957,17 +1075,23 @@ cdef class otinum:
         """
 
         cdef otinum res = otinum.__new__(otinum)
+        cdef int status
 
-        if self.num.re < 0:
+        with nogil:
 
-            _status("abs", oti_neg_to(&self.num, &res.num, _dhl))
+            if self.num.re < 0:
 
-        else:
+                status = oti_neg_to(&self.num, &res.num, _dhl)
 
-            _status("abs", oti_copy_to(&self.num, &res.num))
+            else:
 
-        # end if
+                status = oti_copy_to(&self.num, &res.num)
 
+            # end if
+
+        # end with
+
+        _status("abs", status)
         return res
 
     # end function
@@ -1142,8 +1266,15 @@ cdef class otinum:
         """
 
         cdef otinum res = otinum.__new__(otinum)
+        cdef int status
 
-        _status("neg", oti_neg_to(&self.num, &res.num, _dhl))
+        with nogil:
+
+            status = oti_neg_to(&self.num, &res.num, _dhl)
+
+        # end with
+
+        _status("neg", status)
         return res
 
     # end function
@@ -1336,6 +1467,8 @@ cdef class otinum:
         """
 
         cdef otinum res
+        cdef coeff_t exp_val
+        cdef int status
 
         if modulus is not None:
 
@@ -1355,8 +1488,16 @@ cdef class otinum:
 
         # end if
 
+        exp_val = exponent
         res = otinum.__new__(otinum)
-        _status("pow", oti_pow_to(&self.num, exponent, &res.num, _dhl))
+
+        with nogil:
+
+            status = oti_pow_to(&self.num, exp_val, &res.num, _dhl)
+
+        # end with
+
+        _status("pow", status)
         return res
 
     # end function

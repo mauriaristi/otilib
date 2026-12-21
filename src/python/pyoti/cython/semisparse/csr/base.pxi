@@ -75,7 +75,7 @@ cdef void _csr_status(str operation, int status) except *:
 
     # end if
 
-    raise RuntimeError("{}: native status {}".format(operation, status))
+    _status(operation, status)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -155,6 +155,43 @@ cdef csr_matrix _csr_new(oarrss val, object indices, object indptr, uint64_t nro
 
 
 # ********************************************************************************************************
+cdef bint _csr_sorted(object indices, object indptr):
+    """
+    Whether every row of a CSR pattern has strictly increasing column indices (so no duplicates).
+
+    Parameters
+    ----------
+    indices : numpy.ndarray
+        Column indices, int64.
+    indptr : numpy.ndarray
+        Row pointers, int64.
+
+    Returns
+    -------
+    bool
+        True for a canonical pattern (sorted, no duplicates).
+    """
+
+    cdef Py_ssize_t nnz = indices.shape[0]
+    cdef object mask, starts
+
+    if nnz <= 1:
+
+        return True
+
+    # end if
+
+    mask = np.ones(nnz - 1, dtype=bool)
+    starts = np.asarray(indptr[1:-1])
+    starts = starts[(starts > 0) & (starts < nnz)]
+    mask[starts - 1] = False
+    return bool(np.all(np.diff(indices)[mask] > 0))
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
 cdef csr_matrix _csr_like(csr_matrix K, object val):
     """
     Build a CSR matrix with the pattern of another one and new values.
@@ -194,9 +231,17 @@ cdef void _csr_fill_from_lil(csr_matrix K, lil_matrix lil):
     cdef oarrss val = oarrss.__new__(oarrss)
     cdef np.ndarray indices = np.empty(lil.lil.nnz, dtype=np.int64)
     cdef np.ndarray indptr = np.empty(lil.lil.nrows + 1, dtype=np.int64)
+    cdef int64_t *p_idx = <int64_t *>np.PyArray_DATA(indices)
+    cdef int64_t *p_ptr = <int64_t *>np.PyArray_DATA(indptr)
+    cdef int status
 
-    lilss_to_csr(&lil.lil, &val.arr, <int64_t *>np.PyArray_DATA(indices),
-                 <int64_t *>np.PyArray_DATA(indptr))
+    with nogil:
+
+        status = lilss_to_csr(&lil.lil, &val.arr, p_idx, p_ptr)
+
+    # end with
+
+    _csr_status("tocsr", status)
 
     indices.flags.writeable = False
     indptr.flags.writeable = False
@@ -290,12 +335,12 @@ cdef oarrss _csr_values(object data, uint64_t nnz):
 # ********************************************************************************************************
 cdef oarrss _csr_operand(object value, str operation):
     """
-    Convert the dense operand of a CSR product or solve into a SoA array.
+    Convert the dense operand of a CSR product or solve into a SoA array (logical shape kept).
 
     Parameters
     ----------
     value : oarrss or arrss or matso or array_like
-        Operand; a real one-dimensional array becomes a column.
+        Operand; a 1-D operand stays 1-D (stored as a column).
     operation : str
         Name of the calling operation, for error messages.
 
@@ -322,13 +367,6 @@ cdef oarrss _csr_operand(object value, str operation):
     elif isinstance(value, (np.ndarray, list, tuple)):
 
         real = np.asarray(value, dtype=np.float64)
-
-        if real.ndim == 1:
-
-            real = real.reshape(-1, 1)
-
-        # end if
-
         return oarrss.from_real(real)
 
     # end if
@@ -360,8 +398,28 @@ cdef oarrss _csr_matmul(csr_matrix K, object other):
     cdef oarrss x = _csr_operand(other, "matmul")
     cdef oarrss result = oarrss.__new__(oarrss)
     cdef csrss_t view = _csr_view(K)
+    cdef int status
 
-    _csr_status("matmul", csrss_matmul_to(&view, &x.arr, &result.arr, _dhl))
+    if oarrss_ndim(&x.arr) == 0:
+
+        raise ValueError(_ndmsg("matmul_zero_d", 1))
+
+    # end if
+
+    with nogil:
+
+        status = csrss_matmul_to(&view, &x.arr, &result.arr, _dhl)
+
+    # end with
+
+    _csr_status("matmul", status)
+
+    if oarrss_ndim(&x.arr) == 1:
+
+        _soa_relabel(result, (oarrss_nrows(&result.arr),))
+
+    # end if
+
     return result
 
 # end function
@@ -392,8 +450,9 @@ cdef csr_matrix _csr_combine(csr_matrix lhs, csr_matrix rhs):
     cdef csr_matrix term
     cdef const int64_t *ptr
     cdef const int64_t *idx
-    cdef uint64_t r
+    cdef uint64_t r, nrows_t
     cdef int64_t t
+    cdef int status = 0
 
     if lhs.shape != rhs.shape:
 
@@ -415,17 +474,48 @@ cdef csr_matrix _csr_combine(csr_matrix lhs, csr_matrix rhs):
 
         ptr = <const int64_t *>np.PyArray_DATA(<np.ndarray>term._indptr)
         idx = <const int64_t *>np.PyArray_DATA(<np.ndarray>term._indices)
+        nrows_t = term._nrows
 
-        for r in range(term._nrows):
+        with nogil:
 
-            for t in range(ptr[r], ptr[r + 1]):
+            for r in range(nrows_t):
 
-                oarrss_get_item_to(<uint64_t>t, 0, &term._val.arr, &tmp)
-                lilss_add(&lil.lil, r, <uint64_t>idx[t], &tmp, _dhl)
+                for t in range(ptr[r], ptr[r + 1]):
+
+                    status = oarrss_get_item_to(<uint64_t>t, 0, &term._val.arr, &tmp)
+
+                    if status != 0:
+
+                        break
+
+                    # end if
+
+                    status = lilss_add(&lil.lil, r, <uint64_t>idx[t], &tmp, _dhl)
+
+                    if status != 0:
+
+                        break
+
+                    # end if
+
+                # end for
+
+                if status != 0:
+
+                    break
+
+                # end if
 
             # end for
 
-        # end for
+        # end with
+
+        if status != 0:
+
+            ssoti_free(&tmp)
+            _status("add", status)
+
+        # end if
 
     # end for
 
@@ -555,7 +645,7 @@ def _csr_solve(csr_matrix K, rhs, out=None, solver='SuperLU', solver_args=None):
     Returns
     -------
     oarrss
-        Solution, or None when ``out`` is given.
+        Solution; ``out`` itself when it is given.
     """
 
     cdef oarrss b = _csr_operand(rhs, "solve")
@@ -564,6 +654,7 @@ def _csr_solve(csr_matrix K, rhs, out=None, solver='SuperLU', solver_args=None):
     cdef ord_t n
     cdef uint64_t start, count
     cdef object solve_fn, blocks
+    cdef int status
 
     if K._nrows != K._ncols:
 
@@ -571,30 +662,51 @@ def _csr_solve(csr_matrix K, rhs, out=None, solver='SuperLU', solver_args=None):
 
     # end if
 
-    if b.arr.nrows != K._nrows:
+    if oarrss_nrows(&b.arr) != K._nrows:
 
-        raise ValueError("solve: right-hand side has {} rows, expected {}".format(b.arr.nrows,
+        raise ValueError("solve: right-hand side has {} rows, expected {}".format(
+            oarrss_nrows(&b.arr),
                                                                                   K._nrows))
 
     # end if
 
     solve_fn = _csr_factor(K, solver, {} if solver_args is None else dict(solver_args))
     u = oarrss.__new__(oarrss)
-    _csr_status("solve", csrss_solve_init(&view, &b.arr, &u.arr))
 
-    if u.arr.size > 0:
+    with nogil:
+
+        status = csrss_solve_init(&view, &b.arr, &u.arr)
+
+    # end with
+
+    _csr_status("solve", status)
+
+    if oarrss_size(&u.arr) > 0:
 
         blocks = _soa_blocks(u)
-        _csr_solve_blocks(solve_fn, blocks[0:1], u.arr.nrows, u.arr.ncols)
+        _csr_solve_blocks(solve_fn, blocks[0:1], oarrss_nrows(&u.arr), oarrss_ncols(&u.arr))
 
-        for n in range(1, u.arr.trc_order + 1):
+        for n in range(1, oarrss_trc_order(&u.arr) + 1):
 
-            _csr_status("solve", csrss_solve_rhs(&view, &u.arr, n, _dhl))
-            start = 1 + sshelp_order_offset(u.arr.nbases, n)
-            count = sshelp_ndir_order(u.arr.nbases, n)
-            _csr_solve_blocks(solve_fn, blocks[start:start + count], u.arr.nrows, u.arr.ncols)
+            with nogil:
+
+                status = csrss_solve_rhs(&view, &u.arr, n, _dhl)
+
+            # end with
+
+            _csr_status("solve", status)
+            start = 1 + sshelp_order_offset(oarrss_nbases(&u.arr), n)
+            count = sshelp_ndir_order(oarrss_nbases(&u.arr), n)
+            _csr_solve_blocks(solve_fn, blocks[start:start + count], oarrss_nrows(&u.arr),
+                              oarrss_ncols(&u.arr))
 
         # end for
+
+    # end if
+
+    if len(b.shape) == 1:
+
+        _soa_relabel(u, b.shape)
 
     # end if
 
@@ -606,6 +718,9 @@ def _csr_solve(csr_matrix K, rhs, out=None, solver='SuperLU', solver_args=None):
 
 # ********************************************************************************************************
 cdef class csr_matrix:
+    # Opt out of NumPy ufunc dispatch so NumPy defers to our operators.
+    __array_ufunc__ = None
+
     """
     Compressed sparse row matrix of semi-sparse OTI numbers, like ``pyoti.sparse.csr_matrix``.
 
@@ -739,8 +854,17 @@ cdef class csr_matrix:
 
         # end if
 
+        cdef int status
+
         view = _csr_view(self)
-        _csr_status("csr_matrix", csrss_check(&view))
+
+        with nogil:
+
+            status = csrss_check(&view)
+
+        # end with
+
+        _csr_status("csr_matrix", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -842,7 +966,7 @@ cdef class csr_matrix:
             Truncation order of the values.
         """
 
-        return self._val.arr.trc_order
+        return oarrss_trc_order(&self._val.arr)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -868,10 +992,11 @@ cdef class csr_matrix:
     @property
     def real(self):
         """
-        Return the real part as a SciPy CSR matrix sharing memory with this matrix.
+        Return the real part as a SciPy CSR matrix over a read-only view of the real block.
 
-        Writing into its ``data`` changes the real part of this matrix; the index arrays are
-        read-only. The SciPy matrix keeps this one alive.
+        Same as ``get_real()``. Its ``data``, ``indices`` and ``indptr`` are read-only, so SciPy calls
+        that would change the matrix in place (``sort_indices``, ``sum_duplicates``,
+        ``eliminate_zeros``, writes into ``data``) raise; ``K.real.copy()`` is a writable SciPy copy.
 
         Returns
         -------
@@ -879,10 +1004,40 @@ cdef class csr_matrix:
             Real part, no copy.
         """
 
+        return self.get_real()
+
+    # end function
+    # ----------------------------------------------------------------------------------------------------
+
+    # ****************************************************************************************************
+    def get_real(self, writeable=False):
+        """
+        Return the real part as a SciPy CSR matrix sharing memory with this matrix.
+
+        The canonical-format flags are computed from the pattern (an OTI CSR may hold unsorted or
+        duplicate column indices), never set unconditionally.
+
+        Parameters
+        ----------
+        writeable : bool, optional
+            Make ``data`` a writable view of the real block: writes into it change this matrix.
+
+        Returns
+        -------
+        scipy.sparse.csr_matrix
+            Real part, no copy. The index arrays are read-only int64 in both cases.
+        """
+
+        cdef object data = _soa_export(self._val, 0, writeable).reshape(-1)
+        cdef object ordered
+
         real = _sci_spr.csr_matrix((self._nrows, self._ncols), dtype=np.float64)
-        real.data = _soa_blocks(self._val)[0]
+        real.data = data
         real.indices = self._indices
         real.indptr = self._indptr
+        ordered = _csr_sorted(self._indices, self._indptr)
+        real.has_sorted_indices = ordered
+        real.has_canonical_format = ordered
         return real
 
     # end function
@@ -953,8 +1108,15 @@ cdef class csr_matrix:
 
         cdef oarrss result = oarrss.__new__(oarrss)
         cdef csrss_t view = _csr_view(self)
+        cdef int status
 
-        csrss_to_dense(&view, &result.arr)
+        with nogil:
+
+            status = csrss_to_dense(&view, &result.arr)
+
+        # end with
+
+        _status("toarray", status)
         return result
 
     # end function
@@ -1025,19 +1187,45 @@ cdef class csr_matrix:
         cdef int64_t t
         cdef const int64_t *ptr = <const int64_t *>np.PyArray_DATA(<np.ndarray>self._indptr)
         cdef const int64_t *idx = <const int64_t *>np.PyArray_DATA(<np.ndarray>self._indices)
+        cdef uint64_t nrows_self = self._nrows
+        cdef int status = 0
 
-        for r in range(self._nrows):
+        with nogil:
 
-            for t in range(ptr[r], ptr[r + 1]):
+            for r in range(nrows_self):
 
-                oarrss_get_item_to(<uint64_t>t, 0, &self._val.arr, &tmp)
-                lilss_set(&result.lil, r, <uint64_t>idx[t], &tmp)
+                for t in range(ptr[r], ptr[r + 1]):
+
+                    status = oarrss_get_item_to(<uint64_t>t, 0, &self._val.arr, &tmp)
+
+                    if status != 0:
+
+                        break
+
+                    # end if
+
+                    status = lilss_set(&result.lil, r, <uint64_t>idx[t], &tmp)
+
+                    if status != 0:
+
+                        break
+
+                    # end if
+
+                # end for
+
+                if status != 0:
+
+                    break
+
+                # end if
 
             # end for
 
-        # end for
+        # end with
 
         ssoti_free(&tmp)
+        _status("tolil", status)
         return result
 
     # end function
@@ -1278,7 +1466,7 @@ cdef class csr_matrix:
         Returns
         -------
         oarrss
-            Product, or None when ``out`` is given.
+            Product; ``out`` itself when it is given.
         """
 
         return _finish(_csr_matmul(self, other), out)
@@ -1621,7 +1809,15 @@ cdef class lil_matrix:
         cdef int64_t t
         cdef list row
 
-        lilss_sorted(&self.lil, p_perm, p_ptr)
+        cdef int status
+
+        with nogil:
+
+            status = lilss_sorted(&self.lil, p_perm, p_ptr)
+
+        # end with
+
+        _csr_status("rows", status)
 
         for r in range(self.lil.nrows):
 
@@ -1810,18 +2006,23 @@ cdef class lil_matrix:
 
         # end if
 
+        cdef int status
+
         if type(value) is ssotinum:
 
-            lilss_set(&self.lil, <uint64_t>i, <uint64_t>j, &(<ssotinum>value).num)
+            status = lilss_set(&self.lil, <uint64_t>i, <uint64_t>j, &(<ssotinum>value).num)
+            _status("setitem", status)
 
         elif type(value) is float or type(value) is int or isinstance(value, Real):
 
-            lilss_set_r(&self.lil, <uint64_t>i, <uint64_t>j, <coeff_t>value)
+            status = lilss_set_r(&self.lil, <uint64_t>i, <uint64_t>j, <coeff_t>value)
+            _status("setitem", status)
 
         elif isinstance(value, (ssotinum, sotinum)):
 
             num = ssotinum(value)
-            lilss_set(&self.lil, <uint64_t>i, <uint64_t>j, &num.num)
+            status = lilss_set(&self.lil, <uint64_t>i, <uint64_t>j, &num.num)
+            _status("setitem", status)
 
         else:
 
@@ -1851,6 +2052,7 @@ cdef class lil_matrix:
 
         cdef Py_ssize_t ii = i, jj = j
         cdef ssotinum num
+        cdef int status
 
         if ii < 0 or jj < 0 or <uint64_t>ii >= self.lil.nrows or <uint64_t>jj >= self.lil.ncols:
 
@@ -1859,7 +2061,8 @@ cdef class lil_matrix:
         # end if
 
         num = value if type(value) is ssotinum else ssotinum(value)
-        lilss_add(&self.lil, <uint64_t>ii, <uint64_t>jj, &num.num, _dhl)
+        status = lilss_add(&self.lil, <uint64_t>ii, <uint64_t>jj, &num.num, _dhl)
+        _status("add", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1895,6 +2098,10 @@ cdef class lil_matrix:
         cdef np.ndarray r = np.ascontiguousarray(rows, dtype=np.int64).reshape(-1)
         cdef np.ndarray c = np.ascontiguousarray(cols, dtype=np.int64).reshape(-1)
         cdef oarrss blk = _csr_operand(block, "lil_matrix.add_block")
+        cdef const uint64_t *r_ptr
+        cdef const uint64_t *c_ptr
+        cdef uint64_t r_sz, c_sz
+        cdef int status
 
         if (r.size and r.min() < 0) or (c.size and c.min() < 0):
 
@@ -1903,8 +2110,16 @@ cdef class lil_matrix:
         # end if
 
         # Nonnegative int64 indices read as uint64 unchanged.
-        status = lilss_add_block(&self.lil, <const uint64_t *>np.PyArray_DATA(r), r.size,
-                                 <const uint64_t *>np.PyArray_DATA(c), c.size, &blk.arr, _dhl)
+        r_ptr = <const uint64_t *>np.PyArray_DATA(r)
+        c_ptr = <const uint64_t *>np.PyArray_DATA(c)
+        r_sz = <uint64_t>r.size
+        c_sz = <uint64_t>c.size
+
+        with nogil:
+
+            status = lilss_add_block(&self.lil, r_ptr, r_sz, c_ptr, c_sz, &blk.arr, _dhl)
+
+        # end with
 
         if status == CSRSS_ERR_INDEX:
 
@@ -1917,6 +2132,8 @@ cdef class lil_matrix:
                 blk.shape, r.size, c.size))
 
         # end if
+
+        _csr_status("add_block", status)
 
     # end function
     # ----------------------------------------------------------------------------------------------------
@@ -1933,8 +2150,15 @@ cdef class lil_matrix:
         """
 
         cdef lil_matrix result = lil_matrix(self.shape)
+        cdef int status
 
-        lilss_copy_to(&self.lil, &result.lil)
+        with nogil:
+
+            status = lilss_copy_to(&self.lil, &result.lil)
+
+        # end with
+
+        _status("copy", status)
         return result
 
     # end function
@@ -1953,13 +2177,25 @@ cdef class lil_matrix:
 
         cdef lil_matrix result = lil_matrix(self.shape)
         cdef uint64_t e
+        cdef int status = 0
 
-        for e in range(self.lil.nnz):
+        with nogil:
 
-            lilss_set_r(&result.lil, self.lil.p_row[e], self.lil.p_col[e], 0.0)
+            for e in range(self.lil.nnz):
 
-        # end for
+                status = lilss_set_r(&result.lil, self.lil.p_row[e], self.lil.p_col[e], 0.0)
 
+                if status != 0:
+
+                    break
+
+                # end if
+
+            # end for
+
+        # end with
+
+        _status("zeros_like", status)
         return result
 
     # end function

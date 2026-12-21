@@ -1,8 +1,90 @@
 # Creators: e, zero, one, number, zeros, ones, eye, array.
 #
-# Calls follow pyoti.sparse. The nbases argument is a capacity hint of the sparse types: it is
-# accepted and has no effect, since semi-sparse numbers grow their active set on demand. A positive
-# nip builds a Gauss-point type through the hooks _fe_zeros / _fe_scalar (semisparse/gauss/base.pxi).
+# Calls follow pyoti.sparse; shapes follow NumPy (rule C1, 7b): an int or a 1-tuple gives a 1-D array,
+# 1-D data a 1-D array, a scalar or () a 0-D array (ndim <= 2 until Phase 8). ``zeros(bases=)``
+# reserves the labels (the view-stable layout) and ``nbases=K`` is capacity only: room for K labels is
+# allocated but no label is reserved (decision A1). Scalar creators accept nbases and ignore it. A
+# positive nip builds a Gauss-point type through the hooks _fe_zeros / _fe_scalar
+# (semisparse/gauss/base.pxi), whose shapes keep the 1.x matrix rule (11.8).
+
+
+# ********************************************************************************************************
+cdef object _reserve_creation(object result, object nbases, object bases):
+    """
+    Apply the ``bases=`` labels and the ``nbases=`` capacity of an array creator.
+
+    Parameters
+    ----------
+    result : oarrss
+        Freshly created array (no view can exist yet).
+    nbases : int
+        Base capacity to allocate (no label is reserved).
+    bases : iterable of int
+        Labels to add to the active set.
+
+    Returns
+    -------
+    oarrss
+        ``result``.
+    """
+
+    cdef oarrss soa = result
+    cdef list active = _bases(bases)
+    cdef np.ndarray[np.uint16_t, ndim=1] labels
+    cdef bases_t *lbl_ptr
+    cdef bases_t nlbl
+    cdef int status
+    cdef bases_t cap_b
+    cdef uint64_t nr, nc
+    cdef ord_t trc
+
+    if active:
+
+        labels = np.asarray(active, dtype=np.uint16)
+        _check_alloc(comb(len(set(active).union(soa.active_bases)) + oarrss_trc_order(&soa.arr),
+                          oarrss_trc_order(&soa.arr)) * oarrss_size(&soa.arr) * 8)
+        lbl_ptr = <bases_t *>labels.data
+        nlbl = <bases_t>len(active)
+
+        with nogil:
+
+            status = oarrss_add_bases(lbl_ptr, nlbl, &soa.arr)
+
+        # end with
+
+        _status("add_bases", status)
+
+    # end if
+
+    if nbases > oarrss_cap_bases(&soa.arr):
+
+        if nbases > 65535:
+
+            raise ValueError("nbases must be at most 65535")
+
+        # end if
+
+        _check_alloc(comb(nbases + oarrss_trc_order(&soa.arr), oarrss_trc_order(&soa.arr))
+                     * oarrss_size(&soa.arr) * 8)
+        cap_b = <bases_t>nbases
+        nr = oarrss_nrows(&soa.arr)
+        nc = oarrss_ncols(&soa.arr)
+        trc = oarrss_trc_order(&soa.arr)
+
+        with nogil:
+
+            status = oarrss_reserve(&soa.arr, cap_b, nr, nc, trc)
+
+        # end with
+
+        _status("reserve", status)
+
+    # end if
+
+    return result
+
+# end function
+# --------------------------------------------------------------------------------------------------------
 
 
 # ********************************************************************************************************
@@ -15,7 +97,7 @@ cdef void _check_creation(object nbases, object order, object nip) except *:
     nbases : int
         Capacity hint of the sparse API; must be nonnegative.
     order : int
-        Truncation order, 0 to 255.
+        Truncation order, 0 to 150 (_MAXORDER_OTI).
     nip : int
         Number of integration points, nonnegative.
     """
@@ -26,9 +108,9 @@ cdef void _check_creation(object nbases, object order, object nip) except *:
 
     # end if
 
-    if order < 0 or order > 255:
+    if order < 0 or order > _MAXORDER_OTI:
 
-        raise ValueError("order must be between 0 and 255")
+        raise ValueError(_ndmsg("order_limit", _MAXORDER_OTI))
 
     # end if
 
@@ -72,11 +154,27 @@ def e(hum_dir, nbases=0, order=0, nip=0):
     """
 
     cdef tuple pair
+    cdef ssotinum_t raw_unit
     cdef ssotinum unit
+    cdef imdir_t d_idx
+    cdef ord_t d_ord, d_trc
+    cdef int status
 
     _check_creation(nbases, order, nip)
     pair = _direction(hum_dir)
-    unit = ssotinum.wrap(ssoti_e(pair[0], pair[1], order))
+    d_idx = <imdir_t>pair[0]
+    d_ord = <ord_t>pair[1]
+    d_trc = <ord_t>order
+    raw_unit = ssoti_init()
+
+    with nogil:
+
+        status = ssoti_e_to(d_idx, d_ord, d_trc, &raw_unit)
+
+    # end with
+
+    _ss_ok("e", status, &raw_unit)
+    unit = ssotinum.wrap(raw_unit)
 
     if nip != 0:
 
@@ -179,94 +277,135 @@ def one(nbases=0, order=0, nip=0):
 
 
 # ********************************************************************************************************
-def zeros(shape_in, nbases=0, order=0, nip=0, bases=()):
+def zeros(shape_in, nbases=0, order=0, nip=0, bases=(), layout="F"):
     """
-    Create a zero SoA matrix, optionally over a given active basis set.
+    Create a zero SoA array, optionally over a given active basis set.
 
-    The argument order matches ``pyoti.sparse.zeros``; ``bases`` is the semi-sparse extra.
+    The argument order matches ``pyoti.sparse.zeros``; ``bases`` and ``layout`` are semi-sparse
+    extras.
 
     Parameters
     ----------
     shape_in : int or tuple of int
-        An int or a 1-tuple is a column vector; otherwise (rows, columns).
+        NumPy shape (0 to 31 dimensions). With ``nip > 0``, matrix shape of a Gauss array.
     nbases : int
-        Capacity hint of the sparse API; no effect here.
+        Base capacity (no label is reserved; use ``bases`` for that).
     order : int
         Truncation order.
     nip : int
         Number of integration points; a positive value builds a Gauss-point array.
     bases : iterable of int
-        Strictly increasing global basis labels of the initial active set.
+        Strictly increasing global basis labels of the initial active set (reserved).
+    layout : str
+        ``'F'`` (default) or ``'C'``: memory order inside each coefficient block.
 
     Returns
     -------
     oarrss
-        Zero matrix.
+        Zero array.
     """
 
     cdef tuple dims
+    cdef int32_t lay
+    cdef oarrss result
+    cdef bases_t stack_lbl[64]
+    cdef bases_t *lbl_ptr
+    cdef bases_t nlbl
+    cdef int nlbl_i
+    cdef list active
+    cdef np.ndarray[np.uint16_t, ndim=1] labels
 
     # Fast path: the common (rows, columns) call without a basis set.
-    if nip == 0 and type(shape_in) is tuple and len(<tuple>shape_in) == 2 and (
+    if nip == 0 and nbases == 0 and layout == "F" and type(shape_in) is tuple and (
         type(bases) is tuple and len(<tuple>bases) == 0
     ):
 
         dims = <tuple>shape_in
 
-        if type(dims[0]) is int and type(dims[1]) is int and (
-            dims[0] >= 0 and dims[1] >= 0 and 0 <= order <= 255 and nbases >= 0
+        if len(dims) == 2 and type(dims[0]) is int and type(dims[1]) is int and (
+            dims[0] >= 0 and dims[1] >= 0 and 0 <= order <= _MAXORDER_OTI
         ):
 
-            return oarrss.wrap(oarrss_zeros(NULL, 0, dims[0], dims[1], order))
+            return _soa_zeros_nd(dims, NULL, 0, order, ND_LAYOUT_F)
 
         # end if
 
     # end if
 
-    dims = _process_shape(shape_in)
     _check_creation(nbases, order, nip)
 
     if nip != 0:
 
-        return _fe_zeros(dims, list(bases), order, nip)
+        return _fe_zeros(_process_shape(shape_in), list(bases), order, nip)
 
     # end if
 
-    return oarrss.zeros(dims, bases=bases, order=order)
+    lay = _layout_of(layout)
+    dims = _shape_of(shape_in)
+    nlbl_i = _bases_to_buf(bases, stack_lbl, 64)
+
+    if nlbl_i >= 0:
+
+        lbl_ptr = stack_lbl if nlbl_i > 0 else NULL
+        nlbl = <bases_t>nlbl_i
+        result = _soa_zeros_nd(dims, lbl_ptr, nlbl, <ord_t>order, lay)
+
+    else:
+
+        active = _bases(bases)
+        labels = np.asarray(active, dtype=np.uint16)
+        lbl_ptr = <bases_t *>labels.data if active else NULL
+        nlbl = <bases_t>len(active)
+        result = _soa_zeros_nd(dims, lbl_ptr, nlbl, <ord_t>order, lay)
+
+    # end if
+
+    if nbases > oarrss_cap_bases(&result.arr):
+
+        return _reserve_creation(result, nbases, ())
+
+    # end if
+
+    return result
 
 # end function
 # --------------------------------------------------------------------------------------------------------
 
 
 # ********************************************************************************************************
-def ones(shape_in, nbases=0, order=0, nip=0):
+def ones(shape_in, nbases=0, order=0, nip=0, layout="F"):
     """
-    Create a SoA matrix whose elements are all 1.
+    Create a SoA array whose elements are all 1.
 
     Parameters
     ----------
     shape_in : int or tuple of int
-        An int or a 1-tuple is a column vector; otherwise (rows, columns).
+        Shape as in ``zeros`` (NumPy's rule; Gauss arrays keep the 1.x rule).
     nbases : int
-        Capacity hint of the sparse API; no effect here.
+        Base capacity (no label is reserved).
     order : int
         Truncation order.
     nip : int
         Number of integration points; a positive value builds a Gauss-point array.
+    layout : str
+        ``'F'`` (default) or ``'C'``.
 
     Returns
     -------
     oarrss
-        Matrix of ones.
+        Array of ones.
     """
 
-    cdef tuple dims = _process_shape(shape_in)
+    cdef tuple dims
     cdef object result
     cdef uint64_t i, j
+    cdef int32_t lay
 
     _check_creation(nbases, order, nip)
 
     if nip != 0:
+
+        dims = _process_shape(shape_in)
 
         result = _fe_zeros(dims, [], order, nip)
 
@@ -284,14 +423,19 @@ def ones(shape_in, nbases=0, order=0, nip=0):
 
     # end if
 
-    return oarrss.from_real(np.ones(dims, dtype=np.float64), order=order)
+    lay = _layout_of(layout)
+    dims = _shape_of(shape_in)
+    result = _soa_zeros_nd(dims, NULL, 0, order, lay)
+    if oarrss_size(&(<oarrss>result).arr) > 0:
+        _block_writeable(result, 0, 0)[...] = 1.0
+    return _reserve_creation(result, nbases, ())
 
 # end function
 # --------------------------------------------------------------------------------------------------------
 
 
 # ********************************************************************************************************
-def eye(size, nbases=0, order=0, nip=0):
+def eye(size, nbases=0, order=0, nip=0, layout="F", bases=()):
     """
     Create an identity matrix of shape (size, size).
 
@@ -300,11 +444,15 @@ def eye(size, nbases=0, order=0, nip=0):
     size : int
         Dimension.
     nbases : int
-        Capacity hint of the sparse API; no effect here.
+        Base capacity (no label is reserved).
     order : int
         Truncation order.
     nip : int
         Number of integration points; a positive value builds a Gauss-point array.
+    layout : str
+        ``'F'`` (default) or ``'C'``.
+    bases : iterable of int
+        Strictly increasing global basis labels of the initial active set (reserved).
 
     Returns
     -------
@@ -314,6 +462,7 @@ def eye(size, nbases=0, order=0, nip=0):
 
     cdef object result
     cdef uint64_t i
+    cdef int32_t lay
 
     _check_creation(nbases, order, nip)
 
@@ -325,7 +474,7 @@ def eye(size, nbases=0, order=0, nip=0):
 
     if nip != 0:
 
-        result = _fe_zeros((size, size), [], order, nip)
+        result = _fe_zeros((size, size), list(bases), order, nip)
 
         for i in range(size):
 
@@ -337,69 +486,156 @@ def eye(size, nbases=0, order=0, nip=0):
 
     # end if
 
-    return oarrss.wrap(oarrss_eye(size, order))
+    lay = _layout_of(layout)
+    result = _soa_zeros_nd((size, size), NULL, 0, order, lay)
+    if size > 0:
+        np.fill_diagonal(_block_writeable(result, 0, 0), 1.0)
+    return _reserve_creation(result, nbases, bases)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
 
 
 # ********************************************************************************************************
-def array(arr, nbases=0, order=0, nip=0):
+def empty(shape_in, nbases=0, order=0, bases=(), layout="F"):
     """
-    Create a SoA matrix from a scalar, a list or a NumPy array of reals and OTI scalars.
-
-    A scalar gives a 1 x 1 matrix and a 1-D input gives a column; the truncation order is the
-    larger of ``order`` and the orders of the elements. A 3-D input has integration points on its
-    last axis and needs ``nip`` types (the Gauss-point hooks).
-
-    Parameters
-    ----------
-    arr : object
-        Real or OTI scalar, or nested lists / arrays of them. An existing array is copied.
-    nbases : int
-        Capacity hint of the sparse API; no effect here.
-    order : int
-        Minimum truncation order.
-    nip : int
-        Number of integration points; a positive value builds a Gauss-point array.
-
-    Returns
-    -------
-    oarrss
-        The matrix.
+    Create an uninitialized (zero-filled) semi-sparse SoA array of any shape.
     """
 
-    cdef np.ndarray values
-    cdef object result
-    cdef object dims
+    return zeros(shape_in, nbases=nbases, order=order, nip=0, bases=bases, layout=layout)
+
+
+def full(shape_in, fill_value, nbases=0, order=0, bases=(), layout="F"):
+    """
+    Create a semi-sparse SoA array filled with ``fill_value``.
+    """
+
+    cdef oarrss result = zeros(shape_in, nbases=nbases, order=order, nip=0, bases=bases,
+                               layout=layout)
+    result[...] = fill_value
+    return result
+
+
+def array(arr, nbases=0, order=0, nip=0, layout="F"):
+    """
+    Create a SoA array from a scalar, a (nested) list or a NumPy array of reals and OTI scalars.
+
+    Shapes follow NumPy (contracts 11.2 C1): a scalar gives a 0-D array, 1-D input a 1-D array,
+    nested lists their nesting depth (0 to 31). ``array(x)`` alone never builds a Gauss array.
+    With ``nip > 0`` a Gauss array is built (a 3-D input has shape ``(nip, nrows, ncols)``, with
+    the first axis carrying the integration points; ``nip`` must equal ``shape[0]``).
+    """
+
+    cdef np.ndarray values, reals
+    cdef object result, dims
+    cdef oarrss_t native
+    cdef ssotinum s_res
+    cdef int32_t lay = _layout_of(layout)
+    cdef ord_t top = order
+    cdef oarrss out
     cdef uint64_t i, j, k
+    cdef int status
 
     _check_creation(nbases, order, nip)
 
-    if nip == 0 and nbases >= 0 and 0 <= order <= 255:
+    if nip == 0:
 
-        result = _array_from_lists(arr, order)
+        if nbases >= 0 and 0 <= order <= _MAXORDER_OTI and lay == ND_LAYOUT_F:
 
-        if result is not None:
+            result = _array_from_lists(arr, order)
 
-            return result
+            if result is not None:
+
+                return _reserve_creation(result, nbases, ())
+
+            # end if
 
         # end if
 
+        if isinstance(arr, oarrss):
+
+            out = (<oarrss>arr).copy()
+
+        elif isinstance(arr, arrss):
+
+            return (<arrss>arr).copy()
+
+        elif isinstance(arr, matso):
+
+            out = oarrss.from_sparse(arr)
+
+        elif isinstance(arr, (ssotinum, sotinum)):
+
+            oarrss_init_empty(&native)
+            s_res = arr if isinstance(arr, ssotinum) else ssotinum(arr)
+
+            with nogil:
+
+                status = oarrss_from_ssoti_to(&s_res.num, &native)
+
+            # end with
+
+            _soa_ok("array", status, &native)
+            out = oarrss.wrap(native)
+
+        else:
+
+            try:
+
+                reals = np.asarray(arr, dtype=np.float64)
+
+            except (TypeError, ValueError):
+
+                reals = None
+
+            # end try
+
+            if reals is not None:
+
+                out = _soa_from_numpy(reals, order, lay)
+
+            else:
+
+                values = np.array(arr, dtype=object)
+
+                for item in values.flat:
+
+                    if isinstance(item, ssotinum) and (<ssotinum>item).num.trc_order > top:
+
+                        top = (<ssotinum>item).num.trc_order
+
+                    elif not isinstance(item, (Real, ssotinum, sotinum)):
+
+                        raise TypeError("array: elements must be reals or OTI scalars, not {}".format(
+                            type(item).__name__))
+
+                    # end if
+
+                # end for
+
+                out = _soa_zeros_nd(tuple(np.shape(values)), NULL, 0, top, lay)
+
+                for index in np.ndindex(np.shape(values)):
+
+                    out[index] = values[index]
+
+                # end for
+
+            # end if
+
+        # end if
+
+        if order > oarrss_trc_order(&out.arr):
+
+            _raise_soa_order(out, order)
+
+        # end if
+
+        return _reserve_creation(out, nbases, ())
+
     # end if
 
-    if isinstance(arr, (oarrss, arrss)):
-
-        return arr.copy()
-
-    # end if
-
-    if isinstance(arr, matso):
-
-        return oarrss.from_sparse(arr)
-
-    # end if
-
+    # Gauss arrays (Rule C2): first axis carries integration points for 3-D input.
     values = np.array(arr, dtype=object)
 
     if values.ndim == 0:
@@ -412,9 +648,19 @@ def array(arr, nbases=0, order=0, nip=0):
         dims = (values.shape[0], 1)
         values = values.reshape(values.shape[0], 1)
 
-    elif values.ndim == 2 or (values.ndim == 3 and nip == 0):
+    elif values.ndim == 2:
 
         dims = (values.shape[0], values.shape[1])
+
+    elif values.ndim == 3:
+
+        if nip != values.shape[0]:
+
+            raise ValueError(_ndmsg("array_nip", nip, values.shape[0]))
+
+        # end if
+
+        dims = (values.shape[1], values.shape[2])
 
     else:
 
@@ -422,55 +668,25 @@ def array(arr, nbases=0, order=0, nip=0):
 
     # end if
 
-    if values.ndim == 3:
-
-        nip = values.shape[2]
-
-    # end if
-
-    if nip != 0:
-
-        result = _fe_zeros(dims, [], order, nip)
-
-        for i in range(dims[0]):
-
-            for j in range(dims[1]):
-
-                if values.ndim == 3:
-
-                    for k in range(nip):
-
-                        result.set_ijk(values[i, j, k], i, j, k)
-
-                    # end for
-
-                else:
-
-                    result[i, j] = values[i, j]
-
-                # end if
-
-            # end for
-
-        # end for
-
-        return result
-
-    # end if
-
-    if all(isinstance(item, Real) for item in values.ravel()):
-
-        return oarrss.from_real(values.astype(np.float64), order=order)
-
-    # end if
-
-    result = oarrss.zeros(dims, order=order)
+    result = _fe_zeros(dims, [], order, nip)
 
     for i in range(dims[0]):
 
         for j in range(dims[1]):
 
-            result[i, j] = values[i, j]
+            if values.ndim == 3:
+
+                for k in range(nip):
+
+                    result.set_ijk(values[k, i, j], i, j, k)
+
+                # end for
+
+            else:
+
+                result[i, j] = values[i, j]
+
+            # end if
 
         # end for
 
@@ -490,7 +706,7 @@ cdef object _array_from_lists(object arr, ord_t order):
     Parameters
     ----------
     arr : list or tuple
-        A list of numbers (a column) or a list of equally long lists of numbers (a matrix).
+        A list of numbers (a 1-D array) or a list of equally long lists of numbers (a matrix).
     order : int
         Minimum truncation order.
 
@@ -508,6 +724,7 @@ cdef object _array_from_lists(object arr, ord_t order):
     cdef oarrss result
     cdef ssotinum scalar
     cdef object rows
+    cdef int status
 
     if not isinstance(arr, (list, tuple)) or len(arr) == 0:
 
@@ -587,11 +804,12 @@ cdef object _array_from_lists(object arr, ord_t order):
             if type(item) is ssotinum:
 
                 scalar = item
-                oarrss_set_item(&scalar.num, i, j, &result.arr)
+                status = oarrss_set_item(&scalar.num, i, j, &result.arr)
+                _status("array", status)
 
             else:
 
-                result.arr.p_data[i + j * nr] = item
+                oarrss_data(&result.arr)[i + j * nr] = item
 
             # end if
 
@@ -599,7 +817,7 @@ cdef object _array_from_lists(object arr, ord_t order):
 
     # end for
 
-    return result
+    return result if nested else _nd(result, 1)
 
 # end function
 # --------------------------------------------------------------------------------------------------------

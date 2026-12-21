@@ -19,9 +19,9 @@ _M_NAMES = ("sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh",
             "atanh", "exp", "log", "log10", "sqrt", "cbrt", "erf")
 _M_INDEX = {name: index for index, name in enumerate(_M_NAMES)}
 
-ctypedef int (*_m_scalar_fn)(const otinum_t*, otinum_t*, dhelpl_t) noexcept
-ctypedef int (*_m_soa_fn)(const oarr_t*, oarr_t*, dhelpl_t) noexcept
-ctypedef int (*_m_aos_fn)(const arro_t*, arro_t*, dhelpl_t) noexcept
+ctypedef int (*_m_scalar_fn)(const otinum_t*, otinum_t*, dhelpl_t) noexcept nogil
+ctypedef int (*_m_soa_fn)(const oarr_t*, oarr_t*, dhelpl_t) noexcept nogil
+ctypedef int (*_m_aos_fn)(const arro_t*, arro_t*, dhelpl_t) noexcept nogil
 
 cdef _m_scalar_fn _M_SCALAR[18]
 cdef _m_soa_fn _M_SOA[18]
@@ -114,7 +114,7 @@ _m_init_tables()
 
 
 # ********************************************************************************************************
-cdef object _unary(object value, str name):
+cdef object _unary(object value, str name, object out=None):
     """
     Dispatch a scalar or array mathematical function to its native kernel.
 
@@ -124,11 +124,14 @@ cdef object _unary(object value, str name):
         Argument.
     name : str
         Mathematical function name.
+    out : otinum or omat or arro, optional
+        Output holder. An ``omat`` holder receives the C ``_to`` call directly (no temporary, no
+        buffer swap).
 
     Returns
     -------
     otinum or omat or arro
-        Function result.
+        Function result (``out`` itself when it is given).
 
     Raises
     ------
@@ -142,21 +145,22 @@ cdef object _unary(object value, str name):
     cdef omat soa
     cdef arro aos
     cdef otinum_t result = oti_init()
-    cdef oarr_t soa_result = oarr_init()
+    cdef omat soa_result
     cdef arro_t aos_result = arro_init()
+    cdef bint direct = out is not None and isinstance(out, omat)
     cdef int status
     cdef int index
 
     # Gauss-point values (dense/gauss/base.pxi) run the SoA kernel on their embedded array.
     if isinstance(value, _dnfe):
 
-        return _fe_unary(value, name)
+        return _finish(_fe_unary(value, name), out)
 
     # end if
 
     if isinstance(value, Real):
 
-        return _REAL_FUNCTIONS[name](value)
+        return _finish(_REAL_FUNCTIONS[name](value), out)
 
     # end if
 
@@ -171,7 +175,12 @@ cdef object _unary(object value, str name):
     if isinstance(value, otinum):
 
         scalar = value
-        status = _M_SCALAR[index](&scalar.num, &result, _dhl)
+
+        with nogil:
+
+            status = _M_SCALAR[index](&scalar.num, &result, _dhl)
+
+        # end with
 
         if status != DN_OK:
 
@@ -180,26 +189,53 @@ cdef object _unary(object value, str name):
 
         # end if
 
-        return otinum.wrap(result)
+        return _finish(otinum.wrap(result), out)
 
     elif isinstance(value, omat):
 
         soa = value
-        status = _M_SOA[index](&soa.arr, &soa_result, _dhl)
+
+        if direct:
+
+            soa_result = _soa_out_target(<omat>out, soa.shape)
+
+            with nogil:
+
+                status = _M_SOA[index](&soa.arr, &soa_result.arr, _dhl)
+
+            # end with
+
+            _status(name, status)
+            return out
+
+        # end if
+
+        soa_result = omat.__new__(omat)
+
+        with nogil:
+
+            status = _M_SOA[index](&soa.arr, &soa_result.arr, _dhl)
+
+        # end with
 
         if status != DN_OK:
 
-            oarr_free(&soa_result)
+            oarr_free(&soa_result.arr)
             _status(name, status)
 
         # end if
 
-        return omat.wrap(soa_result)
+        return _finish(soa_result, out)
 
     elif isinstance(value, arro):
 
         aos = value
-        status = _M_AOS[index](&aos.arr, &aos_result, _dhl)
+
+        with nogil:
+
+            status = _M_AOS[index](&aos.arr, &aos_result, _dhl)
+
+        # end with
 
         if status != DN_OK:
 
@@ -208,7 +244,7 @@ cdef object _unary(object value, str name):
 
         # end if
 
-        return arro.wrap(aos_result)
+        return _finish(arro.wrap(aos_result), out)
 
     # end if
 
@@ -233,10 +269,10 @@ def sin(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Sine, or None when ``out`` is given.
+        Sine (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "sin"), out)
+    return _unary(val, "sin", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -257,10 +293,10 @@ def cos(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Cosine, or None when ``out`` is given.
+        Cosine (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "cos"), out)
+    return _unary(val, "cos", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -281,10 +317,10 @@ def tan(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Tangent, or None when ``out`` is given.
+        Tangent (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "tan"), out)
+    return _unary(val, "tan", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -305,10 +341,10 @@ def asin(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Inverse sine, or None when ``out`` is given.
+        Inverse sine (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "asin"), out)
+    return _unary(val, "asin", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -329,10 +365,10 @@ def acos(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Inverse cosine, or None when ``out`` is given.
+        Inverse cosine (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "acos"), out)
+    return _unary(val, "acos", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -353,10 +389,10 @@ def atan(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Inverse tangent, or None when ``out`` is given.
+        Inverse tangent (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "atan"), out)
+    return _unary(val, "atan", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -377,10 +413,10 @@ def sinh(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Hyperbolic sine, or None when ``out`` is given.
+        Hyperbolic sine (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "sinh"), out)
+    return _unary(val, "sinh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -401,10 +437,10 @@ def cosh(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Hyperbolic cosine, or None when ``out`` is given.
+        Hyperbolic cosine (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "cosh"), out)
+    return _unary(val, "cosh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -425,10 +461,10 @@ def tanh(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Hyperbolic tangent, or None when ``out`` is given.
+        Hyperbolic tangent (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "tanh"), out)
+    return _unary(val, "tanh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -449,10 +485,10 @@ def asinh(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Inverse hyperbolic sine, or None when ``out`` is given.
+        Inverse hyperbolic sine (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "asinh"), out)
+    return _unary(val, "asinh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -473,10 +509,10 @@ def acosh(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Inverse hyperbolic cosine, or None when ``out`` is given.
+        Inverse hyperbolic cosine (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "acosh"), out)
+    return _unary(val, "acosh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -497,10 +533,10 @@ def atanh(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Inverse hyperbolic tangent, or None when ``out`` is given.
+        Inverse hyperbolic tangent (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "atanh"), out)
+    return _unary(val, "atanh", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -521,10 +557,10 @@ def exp(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Exponential, or None when ``out`` is given.
+        Exponential (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "exp"), out)
+    return _unary(val, "exp", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -545,10 +581,10 @@ def log(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Natural logarithm, or None when ``out`` is given.
+        Natural logarithm (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "log"), out)
+    return _unary(val, "log", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -569,10 +605,10 @@ def log10(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Base-10 logarithm, or None when ``out`` is given.
+        Base-10 logarithm (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "log10"), out)
+    return _unary(val, "log10", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -593,10 +629,10 @@ def sqrt(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Square root, or None when ``out`` is given.
+        Square root (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "sqrt"), out)
+    return _unary(val, "sqrt", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -617,10 +653,10 @@ def cbrt(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Cube root, or None when ``out`` is given.
+        Cube root (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "cbrt"), out)
+    return _unary(val, "cbrt", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -641,10 +677,10 @@ def erf(val, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Error function, or None when ``out`` is given.
+        Error function (``out`` itself when it is given).
     """
 
-    return _finish(_unary(val, "erf"), out)
+    return _unary(val, "erf", out)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -667,8 +703,29 @@ def pow(val, e, out=None):
     Returns
     -------
     otinum or omat or arro
-        Power, or None when ``out`` is given.
+        Power (``out`` itself when it is given).
     """
+
+    cdef omat soa, target
+    cdef coeff_t exp_val
+    cdef int status
+
+    if out is not None and isinstance(val, omat) and isinstance(out, omat) and isinstance(e, Real):
+
+        soa = val
+        exp_val = e
+        target = _soa_out_target(<omat>out, soa.shape)
+
+        with nogil:
+
+            status = oarr_pow_to(&soa.arr, exp_val, &target.arr, _dhl)
+
+        # end with
+
+        _status("pow", status)
+        return out
+
+    # end if
 
     return _finish(val ** e, out)
 
@@ -693,7 +750,7 @@ def logb(val, b, out=None):
     Returns
     -------
     float or otinum or omat or arro
-        Logarithm in the given base, or None when ``out`` is given.
+        Logarithm in the given base (``out`` itself when it is given).
 
     Raises
     ------
@@ -705,6 +762,8 @@ def logb(val, b, out=None):
 
     cdef otinum scalar
     cdef otinum_t result = oti_init()
+    cdef omat soa, target
+    cdef coeff_t base, log_b
     cdef int status
 
     if isinstance(val, sotinum):
@@ -716,7 +775,13 @@ def logb(val, b, out=None):
     if isinstance(val, otinum):
 
         scalar = val
-        status = oti_logb_to(&scalar.num, b, &result, _dhl)
+        base = b
+
+        with nogil:
+
+            status = oti_logb_to(&scalar.num, base, &result, _dhl)
+
+        # end with
 
         if status != DN_OK:
 
@@ -730,6 +795,34 @@ def logb(val, b, out=None):
     elif isinstance(val, Real):
 
         return _math.log(val) / _math.log(b)
+
+    elif isinstance(val, omat) and out is not None and isinstance(out, omat):
+
+        log_b = _math.log(b)
+
+        if log_b == 0.0:
+
+            raise ZeroDivisionError("float division by zero")
+
+        # end if
+
+        soa = val
+        target = _soa_out_target(<omat>out, soa.shape)
+
+        with nogil:
+
+            status = oarr_log_to(&soa.arr, &target.arr, _dhl)
+
+            if status == DN_OK:
+
+                status = oarr_div_Or_to(&target.arr, log_b, &target.arr, _dhl)
+
+            # end if
+
+        # end with
+
+        _status("logb", status)
+        return out
 
     elif isinstance(val, (omat, arro, _dnfe)):
 

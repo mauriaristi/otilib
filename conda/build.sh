@@ -14,9 +14,9 @@ cd build
 # sysroot, find-root path, deployment target and cross-compilation flags.
 # Generic + $PREFIX: link conda-forge's libblas / liblapack stubs (switchable after install).
 # Without the prefix path, macOS finds the SDK's libblas.tbd (Accelerate) first.
-# Python_EXECUTABLE: the host Python runs the Cython setup.py (CMake could find another one).
+# Python3_EXECUTABLE / Python_EXECUTABLE: use the host Python for Cython builds.
 cmake ${CMAKE_ARGS} -DOTI_BLA_VENDOR=Generic -DCMAKE_PREFIX_PATH="$PREFIX" \
-      -DPython_EXECUTABLE="$PYTHON" ..
+      -DPython3_EXECUTABLE="$PYTHON" -DPython_EXECUTABLE="$PYTHON" ..
 make
 
 # Native (C / Fortran / C++) test suite. This runs in the build environment, where the compilers

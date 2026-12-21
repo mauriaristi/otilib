@@ -745,7 +745,7 @@ static const scen_t SCENS[] = {
 #define N_SCENS (sizeof(SCENS) / sizeof(SCENS[0]))
 
 typedef int (*dn_oo_fn)(const otinum_t*, const otinum_t*, otinum_t*, dhelpl_t);
-typedef void (*ss_oo_fn)(const ssotinum_t*, const ssotinum_t*, ssotinum_t*, dhelpl_t);
+typedef int (*ss_oo_fn)(const ssotinum_t*, const ssotinum_t*, ssotinum_t*, dhelpl_t);
 typedef sotinum_t (*so_oo_fn)(sotinum_t*, sotinum_t*, dhelpl_t);
 
 typedef struct { const char* name; dn_oo_fn dn; ss_oo_fn ss; so_oo_fn so; } oo_op_t;
@@ -1117,7 +1117,7 @@ static void test_kernels(dhelpl_t dhl){
 // -------------------------------------------------------------------------------------------------------
 
 typedef int (*dn_f_fn)(const otinum_t*, otinum_t*, dhelpl_t);
-typedef void (*ss_f_fn)(const ssotinum_t*, ssotinum_t*, dhelpl_t);
+typedef int (*ss_f_fn)(const ssotinum_t*, ssotinum_t*, dhelpl_t);
 typedef void (*so_f_fn)(sotinum_t*, sotinum_t*, dhelpl_t);
 
 typedef struct { const char* name; dn_f_fn dn; ss_f_fn ss; so_f_fn so; coeff_t re; } f_op_t;

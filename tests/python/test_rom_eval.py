@@ -438,6 +438,7 @@ np.savez({str(out_p)!r}, r1=r1, r2_re=r2.real, r3=r3)
         env["OMP_NUM_THREADS"] = nt
         env["OPENBLAS_NUM_THREADS"] = "1"
         env["VECLIB_MAXIMUM_THREADS"] = "1"
+        env["MKL_NUM_THREADS"] = "1"
         subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, check=True)
         z = np.load(out_p)
         outs.append((z["r1"], z["r2_re"], z["r3"]))

@@ -271,6 +271,42 @@ class TestSparseEigsh:
         with pytest.raises(np.linalg.LinAlgError):
             dn.eigsh(I_csr, k=2, sigma=0.0)
 
+    def test_bordered_tangent_badly_scaled_km(self):
+        rng = np.random.default_rng(20)
+        n = 6
+        K0 = np.diag([2.0, 5.0, 9.0, 14.0, 20.0, 27.0]) + 0.3 * np.diag(np.ones(n - 1), 1) + 0.3 * np.diag(np.ones(n - 1), -1)
+        M0 = np.diag([1.5, 2.0, 2.5, 3.0, 3.5, 4.0]) + 0.1 * np.diag(np.ones(n - 1), 1) + 0.1 * np.diag(np.ones(n - 1), -1)
+        K1 = np.diag(rng.normal(scale=0.15, size=n))
+        K2 = 0.1 * (np.diag(np.ones(n - 1), 1) + np.diag(np.ones(n - 1), -1))
+        M1 = np.diag(rng.normal(scale=0.05, size=n))
+        M2 = np.diag(rng.normal(scale=0.05, size=n))
+
+        K_ref = _to_oti_csr(K0, [K1, K2], mod=dn, order=4)
+        M_ref = _to_oti_csr(M0, [M1, M2], mod=dn, order=4)
+        W_ref, _ = dn.eigsh(K_ref, M_ref, k=3, sigma=0.0)
+
+        for sK, sM in [(1e10, 1e-10), (1e-10, 1e10)]:
+            K_s = _to_oti_csr(K0 * sK, [K1 * sK, K2 * sK], mod=dn, order=4)
+            M_s = _to_oti_csr(M0 * sM, [M1 * sM, M2 * sM], mod=dn, order=4)
+            ratio = sK / sM
+            tol = -1.0 if ratio >= 1.0 else 1e-12 * ratio
+            W_s, Phi_s = dn.eigsh(K_s, M_s, k=3, sigma=0.0, tol=tol)
+
+            for p in range(5):
+                np.testing.assert_allclose(
+                    dn._get_order_blocks(W_s, p),
+                    dn._get_order_blocks(W_ref, p) * ratio,
+                    rtol=1e-11,
+                    atol=1e-12 * ratio,
+                )
+
+            R_gep = K_s @ Phi_s - (M_s @ Phi_s) * W_s[None, :]
+            Phi_MPhi = Phi_s * (M_s @ Phi_s)
+            gep_scale = float(np.max(np.abs(K_s.real.data))) * float(np.max(np.abs(Phi_s.real)))
+            for p in range(1, 5):
+                assert float(np.max(np.abs(dn._get_order_blocks(Phi_MPhi, p).sum(axis=1)))) < 1e-13
+                assert float(np.max(np.abs(dn._get_order_blocks(R_gep, p)))) < 1e-11 * gep_scale
+
 
 class TestCantileverBeamIJNME2025:
     def test_section4_order10_wrt_length_and_order4_wrt_bt(self):

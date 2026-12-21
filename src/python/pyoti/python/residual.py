@@ -299,13 +299,24 @@ def eigsh(
         raise np.linalg.LinAlgError("eigsh: repeated or near-repeated eigenvalues are not yet supported")
 
     # Step II: Factor once-per-mode indefinite bordered tangent matrix T^(q) (Eq. 12).
+    # Symmetrically equilibrate the border row/column so ||alpha * M0 phi0||_2 matches the RMS row
+    # norm of A_q = K0 - w0[q] * M0; without scaling, SI-unit problems (||K|| >> ||M phi||) lose
+    # several digits in the normalization residual.
     k0_csc = k0.tocsc()
     solvers = []
+    alphas = []
     for q in range(k):
+        aq = (k0_csc - w0[q] * m0_sp).tocsc()
         m_phi = (m0_sp @ phi0[:, q]).reshape(n, 1)
-        m_phi_sp = scipy.sparse.csc_matrix(m_phi)
+        a_scale = float(np.linalg.norm(aq.data)) / np.sqrt(float(n)) if aq.nnz else 0.0
+        b_norm = float(np.linalg.norm(m_phi))
+        alpha = (a_scale / b_norm) if (a_scale > 0.0 and b_norm > 0.0) else 1.0
+        if not np.isfinite(alpha) or alpha <= 0.0:
+            alpha = 1.0
+        alphas.append(alpha)
+        m_phi_sp = scipy.sparse.csc_matrix(alpha * m_phi)
         tq = scipy.sparse.bmat(
-            [[k0_csc - w0[q] * m0_sp, -m_phi_sp], [-m_phi_sp.T, None]],
+            [[aq, -m_phi_sp], [-m_phi_sp.T, None]],
             format="csc",
         )
         try:
@@ -327,13 +338,14 @@ def eigsh(
         w_p = np.zeros((np_dirs, k), dtype=np.float64)
 
         for q in range(k):
+            alpha = alphas[q]
             rhs = np.empty((n + 1, np_dirs), dtype=np.float64)
             rhs[:n, :] = -r_gep[:, :, q].T
-            rhs[n, :] = r_norm[:, q]
+            rhs[n, :] = alpha * r_norm[:, q]
             if rhs.any():
                 sol = np.asarray(solvers[q](rhs), dtype=np.float64).reshape(n + 1, np_dirs)
                 phi_p[:, :, q] = sol[:n, :].T
-                w_p[:, q] = sol[n, :]
+                w_p[:, q] = alpha * sol[n, :]
 
         alg._set_order_blocks(Phi, p, phi_p)
         alg._set_order_blocks(W, p, w_p)

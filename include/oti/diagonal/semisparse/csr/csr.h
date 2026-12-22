@@ -1,11 +1,11 @@
+/**
+ * @file csr.h
+ * @brief Diagonal semi-sparse OTI sparse matrices: hash-table triplet builder (`lildss_t`),
+ *        read-only CSR view (`csrdss_t`), matmul, and order-by-order solve helpers.
+ */
+
 #ifndef OTI_DIAGONAL_CSR_H
 #define OTI_DIAGONAL_CSR_H
-
-// Diagonal semi-sparse OTI sparse matrices: SoA CSR, triplet (lil) builder, solve (PLAN-diagonal.md
-// Phase 3, mirroring include/oti/semisparse/csr/csr.h).
-//
-// Zero precomputed multiplication tables; zero dhelpl_t. A CSR matrix pairs SciPy-compatible int64
-// indices/indptr with an nnz x 1 oarrdss_t values array (order-major layout).
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     STATUS CODES     ------------------------------------------
@@ -53,29 +53,59 @@ typedef struct {
 // ---------------------------------------    TRIPLET BUILDER   ------------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
+/**
+ * @name Triplet builder (`lildss_t`)
+ * @{
+ */
+
+/** @brief Initializes an empty `nrows x ncols` triplet builder. */
 lildss_t           lildss_init(uint64_t nrows, uint64_t ncols);
+/** @brief Frees all stored entries and hash-table buffers of @p lil. */
 void               lildss_free(lildss_t* lil);
+/** @brief Returns a pointer to entry `(i, j)` or `NULL` if absent. */
 const dssotinum_t* lildss_get(const lildss_t* lil, uint64_t i, uint64_t j);
+/** @brief Overwrites entry `(i, j)` with @p val. */
 int                lildss_set(lildss_t* lil, uint64_t i, uint64_t j, const dssotinum_t* val);
+/** @brief Overwrites entry `(i, j)` with real value @p val. */
 int                lildss_set_r(lildss_t* lil, uint64_t i, uint64_t j, coeff_t val);
+/** @brief Accumulates @p val into entry `(i, j)`. */
 int                lildss_add(lildss_t* lil, uint64_t i, uint64_t j, const dssotinum_t* val);
+/** @brief Scatters an `nr x nc` block @p blk into `@p rows x @p cols`. */
 int                lildss_add_block(lildss_t* lil, const uint64_t* rows, uint64_t nr,
                                     const uint64_t* cols, uint64_t nc, const oarrdss_t* blk);
+/** @brief Deep-copies @p src into @p dst. */
 int                lildss_copy_to(const lildss_t* src, lildss_t* dst);
+/** @brief Returns the maximum truncation order across all stored entries. */
 ord_t              lildss_trc_order(const lildss_t* lil);
+/** @brief Computes the row-major entry permutation and CSR `indptr`. */
 int                lildss_sorted(const lildss_t* lil, uint64_t* perm, int64_t* indptr);
+/** @brief Converts @p lil to CSR representation (`val`, `indices`, `indptr`). */
 int                lildss_to_csr(const lildss_t* lil, oarrdss_t* val, int64_t* indices,
                                  int64_t* indptr);
+
+/** @} */
 
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------          CSR         ------------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
+/**
+ * @name CSR view operations (`csrdss_t`)
+ * @{
+ */
+
+/** @brief Validates monotonicity and index bounds of @p K (`CSRDSS_OK` or `CSRDSS_ERR_INDEX`). */
 int csrdss_check(const csrdss_t* K);
+/** @brief Converts CSR matrix @p K into a dense `oarrdss_t` array. */
 int csrdss_to_dense(const csrdss_t* K, oarrdss_t* res);
+/** @brief Computes sparse-dense product `res = K @ x`. */
 int csrdss_matmul_to(const csrdss_t* K, const oarrdss_t* x, oarrdss_t* res);
+/** @brief Initializes solution array @p u for order-by-order sparse solve of `K u = b`. */
 int csrdss_solve_init(const csrdss_t* K, const oarrdss_t* b, oarrdss_t* u);
+/** @brief Forms the order-@p n right-hand side residual in @p u for the real sparse solver. */
 int csrdss_solve_rhs(const csrdss_t* K, oarrdss_t* u, ord_t n);
+
+/** @} */
 
 #endif

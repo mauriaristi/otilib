@@ -1,3 +1,8 @@
+/**
+ * @file io.h
+ * @brief Diagonal `'OTG'` v1 binary save/read API for both `DGIO_SUB_BASES` and `DGIO_SUB_DENSE`.
+ */
+
 #ifndef OTI_DIAGONAL_IO_H
 #define OTI_DIAGONAL_IO_H
 

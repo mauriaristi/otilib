@@ -1,11 +1,14 @@
+/**
+ * @file base.h
+ * @brief Diagonal semi-sparse SoA arrays (`oarrdss_t`): memory, element/block access, truncation,
+ *        compaction, closed-form conversions, and n-D views/indexing.
+ *
+ * Zero precomputed multiplication tables; zero `exit()` calls. Every `_to` entry point returns
+ * an `oti_status` code (overflow uses `OTI_ERR_SIZE`).
+ */
+
 #ifndef OTI_DIAGONAL_SOA_BASE_H
 #define OTI_DIAGONAL_SOA_BASE_H
-
-// Diagonal semi-sparse SoA arrays: memory, element and block access, truncation, compaction,
-// closed-form full <-> diagonal conversions, and n-D views/indexing.
-//
-// Zero precomputed multiplication tables; zero exit() calls. Every entry point returns oti_status
-// (or an empty/NULL sentinel on allocating convenience wrappers). Overflow uses OTI_ERR_SIZE.
 
 #include "oti/real/ndarray/views.h"
 
@@ -13,53 +16,97 @@
 // ---------------------------------------     MEMORY     ------------------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
+/**
+ * @name Memory and creation
+ * @{
+ */
+
+/** @brief Returns an empty diagonal SoA array. */
 oarrdss_t oarrdss_init(void);
 
+/** @brief Allocates an `nrows x ncols` zero matrix over sorted bases @p bases (length @p k). */
 oarrdss_t oarrdss_zeros(const bases_t* bases, bases_t k, uint64_t nrows, uint64_t ncols,
                         ord_t trc_order);
 
+/** @brief Wraps a 2-D real array (`nrows x ncols`) as an order-@p trc_order diagonal SoA array. */
 oarrdss_t oarrdss_from_real(const coeff_t* data, uint64_t nrows, uint64_t ncols, ord_t trc_order);
 
+/** @brief Returns an `n x n` real identity matrix as a diagonal SoA array. */
 oarrdss_t oarrdss_eye(uint64_t n, ord_t trc_order);
 
+/** @brief Ensures capacity for at least @p cap bases, @p nrows x @p ncols, and @p trc_order. */
 int       oarrdss_reserve(oarrdss_t* arr, bases_t cap, uint64_t nrows, uint64_t ncols,
                           ord_t trc_order);
+/** @brief Variant of oarrdss_reserve() selecting `OTI_META_DIAG_BASES` or `OTI_META_DIAG_DENSE`. */
 int       oarrdss_reserve_kind(oarrdss_t* arr, int32_t kind, bases_t cap, uint64_t nrows,
                                uint64_t ncols, ord_t trc_order);
 
+/** @brief Releases buffers held by @p arr and resets it to empty. */
 void      oarrdss_free(oarrdss_t* arr);
 
+/** @brief Returns a deep copy of @p arr. */
 oarrdss_t oarrdss_copy(const oarrdss_t* arr);
 
+/** @brief Deep-copies @p arr into @p res (aliasing safe). */
 int       oarrdss_copy_to(const oarrdss_t* arr, oarrdss_t* res);
 
+/** @brief Merges sorted bases @p bases (length @p k) into @p arr (zero-filling new slots). */
 int       oarrdss_add_bases(const bases_t* bases, bases_t k, oarrdss_t* arr);
+
+/** @} */
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     ACCESS     ------------------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
+/**
+ * @name Element, block, and diagnostic access
+ * @{
+ */
+
+/** @brief Returns pointer to order-@p order block for 1-based basis @p base (`NULL` if absent). */
 coeff_t*    oarrdss_get_block_base(bases_t base, ord_t order, const oarrdss_t* arr);
+/** @brief Returns pointer to order-@p order block for global direction @p idx (`NULL` if mixed/absent). */
 coeff_t*    oarrdss_get_block(imdir_t idx, ord_t order, const oarrdss_t* arr);
 
+/** @brief Returns a copy of element `(i, j)` as a `dssotinum_t`. */
 dssotinum_t oarrdss_get_item(uint64_t i, uint64_t j, const oarrdss_t* arr);
+/** @brief Writes element `(i, j)` into @p res. */
 int         oarrdss_get_item_to(uint64_t i, uint64_t j, const oarrdss_t* arr, dssotinum_t* res);
 
+/** @brief Writes scalar @p num into element `(i, j)` of @p arr. */
 int         oarrdss_set_item(const dssotinum_t* num, uint64_t i, uint64_t j, oarrdss_t* arr);
+/** @brief Writes real value @p val into element `(i, j)` of @p arr. */
 int         oarrdss_set_item_r(coeff_t val, uint64_t i, uint64_t j, oarrdss_t* arr);
 
+/** @brief Fraction of nonzero coefficients across all stored blocks. */
 double      oarrdss_density(const oarrdss_t* arr);
+/** @brief Total heap bytes allocated for @p arr's blocks and metadata. */
 size_t      oarrdss_memory_size(const oarrdss_t* arr);
+
+/** @} */
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------     TRUNCATION & COMPACTION     -------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
+/**
+ * @name Truncation and compaction
+ * @{
+ */
+
+/** @brief Removes terms of order `>= order` along 1-based basis @p base. */
 int oarrdss_truncate_base_to(bases_t base, ord_t order, const oarrdss_t* arr, oarrdss_t* res);
+/** @brief Removes terms of order `>= order` along global direction @p idx. */
 int oarrdss_truncate_im_to(imdir_t idx, ord_t order, const oarrdss_t* arr, oarrdss_t* res);
+/** @brief Removes all terms of order `>= order` across all bases. */
 int oarrdss_truncate_order_to(ord_t order, const oarrdss_t* arr, oarrdss_t* res);
+/** @brief Retains only order-@p order coefficients in every entry. */
 int oarrdss_get_order_im_to(ord_t order, const oarrdss_t* arr, oarrdss_t* res);
+/** @brief Drops all-zero active bases and tightens `act_order`. */
 int oarrdss_compact_to(const oarrdss_t* arr, oarrdss_t* res);
+
+/** @} */
 
 // -------------------------------------------------------------------------------------------------------
 // --------------------------------     FULL <-> DIAGONAL CONVERSIONS     --------------------------------

@@ -1,3 +1,9 @@
+/**
+ * @file utils.h
+ * @brief Diagonal semi-sparse scalar utilities: order/derivative extraction, truncated products,
+ *        and reduced-order-model (`rom_eval`) Taylor evaluation.
+ */
+
 #ifndef OTI_DIAGONAL_SCALAR_UTILS_H
 #define OTI_DIAGONAL_SCALAR_UTILS_H
 

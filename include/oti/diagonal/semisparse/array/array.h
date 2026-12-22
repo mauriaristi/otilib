@@ -1,3 +1,9 @@
+/**
+ * @file array.h
+ * @brief Diagonal semi-sparse AoS arrays (`arrdss_t`) on `ndarr_t` (row-major `dssotinum_t`
+ *        elements; linear algebra delegates to `oarrdss_t`).
+ */
+
 #ifndef OTI_DIAGONAL_ARRAY_H
 #define OTI_DIAGONAL_ARRAY_H
 
@@ -141,12 +147,21 @@ int arrdss_set_item(const dssotinum_t* num, uint64_t i, uint64_t j, arrdss_t* ar
 int arrdss_set_item_r(coeff_t val, uint64_t i, uint64_t j, arrdss_t* arr1);
 
 
+/**
+ * @name Layout and sparse conversions
+ * @{
+ */
 arrdss_t arrdss_from_arrso(const arrso_t* arr1);
 arrso_t  arrdss_to_arrso(const arrdss_t* arr1, dhelpl_t dhl);
 
 int arrdss_to_oarrdss(const arrdss_t* arr1, oarrdss_t* res);
 int arrdss_from_oarrdss(const oarrdss_t* arr1, arrdss_t* res);
+/** @} */
 
+/**
+ * @name Elementwise arithmetic and elementary functions
+ * @{
+ */
 int arrdss_sum_OO_to(const arrdss_t* arr1, const arrdss_t* arr2, arrdss_t* res);
 int arrdss_sum_oO_to(const dssotinum_t* num, const arrdss_t* arr1, arrdss_t* res);
 int arrdss_sum_rO_to(coeff_t val, const arrdss_t* arr1, arrdss_t* res);
@@ -186,7 +201,12 @@ int arrdss_atanh_to(const arrdss_t* arr1, arrdss_t* res);
 int arrdss_erf_to(const arrdss_t* arr1, arrdss_t* res);
 int arrdss_pow_to(const arrdss_t* arr1, coeff_t ex, arrdss_t* res);
 int arrdss_logb_to(const arrdss_t* arr1, coeff_t base, arrdss_t* res);
+/** @} */
 
+/**
+ * @name Truncation, compaction, and linear algebra
+ * @{
+ */
 int arrdss_truncate_base_to(bases_t base, ord_t order, const arrdss_t* arr1, arrdss_t* res);
 int arrdss_truncate_im_to(imdir_t idx, ord_t order, const arrdss_t* arr1, arrdss_t* res);
 int arrdss_truncate_order_to(ord_t order, const arrdss_t* arr1, arrdss_t* res);
@@ -199,5 +219,6 @@ int arrdss_transpose_to(const arrdss_t* arr1, arrdss_t* res);
 int arrdss_solve_to(const arrdss_t* K, const arrdss_t* b, arrdss_t* x);
 int arrdss_inv_to(const arrdss_t* A, arrdss_t* res);
 int arrdss_det_to(const arrdss_t* A, dssotinum_t* res);
+/** @} */
 
 #endif

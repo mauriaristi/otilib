@@ -91,7 +91,9 @@ conda develop .
    (`OTI_SHARED_LIB=ON`, `OTI_BUILD_PYTHON=ON`), CMake builds a single shared `liboti.{dylib,so}`
    into `build/pyoti/` with `@loader_path` / `$ORIGIN` rpaths so every extension module shares one
    copy of process globals (`__PY_ERROR_OTI_EXIT`, `ndb_tls_arena`, `sshelp`/`dhelp` caches,
-   `oti_ctx`, LAPACK provider probe). The 24 Cython extensions are first-class
+   `oti_ctx`, LAPACK provider probe). The 26 Cython extensions (4 top-level `core`/`real`/`fem`/
+   `experimental`, 3 `full/{dense,semisparse,sparse}`, 2 `diagonal/{semisparse,dense}`, and 17
+   `static/*`) are first-class
    `Python3_add_library(... MODULE WITH_SOABI)` targets built into `build/pyoti/` (and
    `build/pyoti/static/`), with generated `.c` files kept under `build/pyoti_build/cython_gen/`
    (never in the source tree). Use `OTI_BUILD_EXAMPLES=OFF` to skip examples or
@@ -169,7 +171,7 @@ Gotchas:
   (objdump export table -> `.def` -> `dlltool`) to make `build/implibs/lib{blas,lapack}.dll.a` and
   sets `BLA_VENDOR=Generic`. The switchable BLAS (`blas=*=mkl`, `blas=*=openblas`) keeps working.
   Passing `BLAS_blas_LIBRARY` / `LAPACK_lapack_LIBRARY` skips it.
-- **Cython build.** `cmake/OTICython.cmake` builds all 24 extensions as first-class
+- **Cython build.** `cmake/OTICython.cmake` builds all 26 extensions as first-class
   `Python3_add_library(... MODULE WITH_SOABI)` targets against shared `liboti` (with
   `WINDOWS_EXPORT_ALL_SYMBOLS` / `-Wl,--export-all-symbols` on Windows).
 - **`conda develop` may crash** (`TypeError`) in some base conda installs; the `.pth` file above
@@ -200,12 +202,43 @@ these local documents and are for context only.
 
 ## Architecture & Layout
 
-- `src/c/`: C core implementations (scalar, array, dense, sparse, semisparse, static, fem).
+- `src/c/`: C core implementations (`core/`, `real/`, `full/{dense,semisparse,sparse}/`, `diagonal/{dense,semisparse}/`, `static/`, `fem/`).
 - `src/fortran/`: Fortran implementations and wrappers (`core/`, `static/`, `sparse/`, `experimental/`).
-- `src/python/pyoti/cython/`: Cython bindings (`core.pyx`, `dense.pyx`, `sparse.pyx`, `real.pyx`, `fem.pyx`, `semisparse.pyx`, `static/*.pyx`).
-- `src/python/pyoti/python/`: Pure Python modules and code generators (`whereotilib.py`, `fmod_writer.py`, `cmod_writer.py`).
-- `include/oti/`: C/C++ header files.
+- `src/python/pyoti/cython/`: Cython bindings (`core.pyx`, `real.pyx`, `fem.pyx`, `experimental.pyx`, `full/{dense,semisparse,sparse}.pyx`, `diagonal/{dense,semisparse}.pyx`, `static/*.pyx`).
+- `src/python/pyoti/python/`: Pure Python modules and code generators (`__init__.py`, `full/`, `diagonal/`, `residual.py`, `whereotilib.py`, `fmod_writer.py`, `cmod_writer.py`). `pyoti/__init__.py` registers `sys.modules` compatibility aliases `pyoti.{dense,semisparse,sparse}` pointing at `pyoti.full.*` (single compiled `.so` per module, no duplicates); `pyoti.diagonal` exposes submodules only (`dense`, `semisparse`).
+- `include/oti/`: C/C++ header files (`full/{dense,semisparse,sparse}/`, `diagonal/{dense,semisparse}/`, plus 1-line forwarding headers `include/oti/{dense,semisparse,sparse,diagonal}.h`).
 - `build/pyoti/`: Compiled Python package containing `.so` extensions and copied `.py` files.
+- **Diagonal (`PLAN-diagonal.md`, archived in `plans/finished/`)**: truncated-interaction OTI algebras
+  ($e_i e_j = 0$ for $i \neq j$, pure powers up to truncation order `m`, strictly linear `1 + k * m`
+  coefficient slots, zero precomputed multiplication tables, zero `dhelpl_t` except `to_sparse`).
+  - `include/oti/core/meta.h` defines `OTI_META_DIAG_DENSE = 2` and `OTI_META_DIAG_BASES = 3`
+    (reserving `OTI_META_DIAG_SPARSE = 4`), with `oti_meta_is_diagonal()` / `oti_meta_has_bases()`.
+  - **Order-major layout** for both scalar and SoA (`idx(k, p, u) = 1 + (p - 1) * k + u`, `p >= 1`).
+  - **Diagonal semi-sparse (`pyoti.diagonal.semisparse`)**: unity TU `src/c/diagonal/semisparse.c`
+    (C99, `-ffp-contract=off;-fno-wrapv`; prefixes `dgsm_`, `dgsb_`, `dgsa_`, `dgsf_`, `dgsu_`,
+    `dgsr_`, `dgob_`, `dgok_`, `dgoa_`, `dgol_`, `dgot_`, `dgou_`, `dgor_`, `dgaa_`, `dgis_`,
+    `dggs_`, `dgcs_`) implementing `dssotinum_t`, `oarrdss_t` (`typedef oarr_t`), `arrdss_t`,
+    `feoarrdss_t`, and `lildss_t`/`csrdss_t`.
+  - **Diagonal dense (`pyoti.diagonal.dense`)**: unity TU `src/c/diagonal/dense.c` (C99,
+    `-ffp-contract=off;-fno-wrapv`) with compact scalar `dotinum_t` (**no `p_bases` field**; implicit
+    bases `1..nact`), `arrdo_t`, `feoarrd_t`, `lild_t`/`csrd_t`, and `oarrd_t` (`typedef oarrdss_t`)
+    reusing 100% of the shared `oarrdss_*` SoA engine with `meta->kind == OTI_META_DIAG_DENSE`
+    (`bases == NULL`).
+  - **SIMD & 2-D parallelism**: SoA elementary functions (`src/c/diagonal/semisparse/soa/algebra.c`)
+    use tiled element-innermost (`DGOK_TILE_ELEMS = 128`) unit-stride SIMD loops with real parts /
+    1-D Taylor tables precomputed once per element (Method B for all `act == 1`, `erf`, explicit
+    `feval_taylor`, and small 3-step ODEs; Method A direct ODEs otherwise). Elementwise `axpby`,
+    `mul`, `div`, and elementary functions parallelize over a deterministic 2-D `(basis, elem_chunk)`
+    grid (`dgoa_par_2d_*`, `OTI_EXEC_CHUNK_ELEMS = 4096`) via `oti_exec_plan` + `oti_parallel_for`,
+    giving bit-identical results across thread counts.
+  - **Conversions, I/O, FEM, and benchmarks**: closed-form hockey-stick conversions (`sshelp_comb`)
+    to/from `full.{dense,semisparse,sparse}` (lossless diagonal -> full embedding; full -> diagonal
+    projection); `'OTG'` v1 binary format (`DGIO_SUB_BASES = 1`, `DGIO_SUB_DENSE = 2`, reserved
+    `3`); `src/python/pyoti/python/residual.py`; `examples/python/fem_twc.py --algebra
+    diagonal-semisparse|diagonal-dense`; `tools/bench_diagonal.py`.
+  - **Cython bindings**: `src/python/pyoti/cython/diagonal/{semisparse,dense}.pyx`
+    (`# cython: c_api_binop_methods=False`); C declarations `include/pyoti/c_otilib/diagonal*.pxi`
+    are generated by `python tools/gen_diagonal_pxi.py` (do not edit by hand).
 - **Semi-sparse (`PLAN-semisparse.md`)**: a dense-over-active-bases type, alongside the sparse
   types (`sotinum_t` / `arrso_t`), with conversions both ways.
   - `src/c/semisparse/scalar/`, `src/c/semisparse/soa/`, `src/c/semisparse/array/`: scalar

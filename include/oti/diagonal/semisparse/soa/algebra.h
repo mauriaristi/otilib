@@ -1,13 +1,21 @@
+/**
+ * @file algebra.h
+ * @brief Diagonal semi-sparse SoA kernels, elementwise arithmetic, elementary functions
+ *        (tiled element-innermost SIMD + deterministic 2-D parallelism), matrix products,
+ *        transpose, and tensor contractions.
+ */
+
 #ifndef OTI_DIAGONAL_SOA_ALGEBRA_H
 #define OTI_DIAGONAL_SOA_ALGEBRA_H
-
-// Diagonal semi-sparse SoA arrays: table-free kernels, elementwise arithmetic, elementary functions
-// (Phase 0b hybrid dispatch), matrix products, transpose, and tensor contractions.
-// No dhelpl_t anywhere in this API.
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     KERNELS     -----------------------------------------------
 // -------------------------------------------------------------------------------------------------------
+
+/**
+ * @name Block kernels
+ * @{
+ */
 
 /**
  * @brief Elementwise diagonal block product accumulated over an order window, for e in [e0, e1).
@@ -25,36 +33,68 @@ int oarrdss_kernel_matmul_acc(const coeff_t* A, ord_t alo, ord_t ahi, const coef
                               ord_t bhi, bases_t k, ord_t trc, uint64_t nrows, uint64_t ninner,
                               uint64_t ncols, coeff_t alpha, coeff_t* R);
 
+/** @} */
+
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     ELEMENTWISE     -------------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
+/**
+ * @name Elementwise arithmetic (aliasing safe, 2-D parallelized)
+ * @{
+ */
+
+/** @brief Elementwise `res = arr1 + arr2`. */
 int oarrdss_sum_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* res);
+/** @brief Elementwise `res = num + arr1`. */
 int oarrdss_sum_oO_to(const dssotinum_t* num, const oarrdss_t* arr1, oarrdss_t* res);
+/** @brief Elementwise `res = val + arr1`. */
 int oarrdss_sum_rO_to(coeff_t val, const oarrdss_t* arr1, oarrdss_t* res);
 
+/** @brief Elementwise `res = arr1 - arr2`. */
 int oarrdss_sub_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* res);
+/** @brief Elementwise `res = num - arr1`. */
 int oarrdss_sub_oO_to(const dssotinum_t* num, const oarrdss_t* arr1, oarrdss_t* res);
+/** @brief Elementwise `res = val - arr1`. */
 int oarrdss_sub_rO_to(coeff_t val, const oarrdss_t* arr1, oarrdss_t* res);
+/** @brief Elementwise `res = arr1 - num`. */
 int oarrdss_sub_Oo_to(const oarrdss_t* arr1, const dssotinum_t* num, oarrdss_t* res);
+/** @brief Elementwise `res = arr1 - val`. */
 int oarrdss_sub_Or_to(const oarrdss_t* arr1, coeff_t val, oarrdss_t* res);
 
+/** @brief Elementwise `res = arr1 * arr2`. */
 int oarrdss_mul_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* res);
+/** @brief Elementwise `res = num * arr1`. */
 int oarrdss_mul_oO_to(const dssotinum_t* num, const oarrdss_t* arr1, oarrdss_t* res);
+/** @brief Elementwise `res = val * arr1`. */
 int oarrdss_mul_rO_to(coeff_t val, const oarrdss_t* arr1, oarrdss_t* res);
 
+/** @brief Elementwise `res = arr1 / arr2`. */
 int oarrdss_div_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* res);
+/** @brief Elementwise `res = num / arr1`. */
 int oarrdss_div_oO_to(const dssotinum_t* num, const oarrdss_t* arr1, oarrdss_t* res);
+/** @brief Elementwise `res = val / arr1`. */
 int oarrdss_div_rO_to(coeff_t val, const oarrdss_t* arr1, oarrdss_t* res);
+/** @brief Elementwise `res = arr1 / num`. */
 int oarrdss_div_Oo_to(const oarrdss_t* arr1, const dssotinum_t* num, oarrdss_t* res);
+/** @brief Elementwise `res = arr1 / val`. */
 int oarrdss_div_Or_to(const oarrdss_t* arr1, coeff_t val, oarrdss_t* res);
 
+/** @brief Elementwise `res = -arr1`. */
 int oarrdss_neg_to(const oarrdss_t* arr1, oarrdss_t* res);
+/** @brief Elementwise `res = |arr1|` (sign taken from real part). */
 int oarrdss_abs_to(const oarrdss_t* arr1, oarrdss_t* res);
+
+/** @} */
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     FUNCTIONS     ---------------------------------------------
 // -------------------------------------------------------------------------------------------------------
+
+/**
+ * @name Elementwise elementary functions (tiled SIMD, 2-D parallelized)
+ * @{
+ */
 
 /**
  * @brief Evaluates f(arr1) from per-element Taylor coefficients taylor[p * size + e] = f^(p)(re)/p!.
@@ -89,14 +129,27 @@ int oarrdss_atanh_to(const oarrdss_t* arr1, oarrdss_t* res);
 int oarrdss_erf_to(const oarrdss_t* arr1, oarrdss_t* res);
 int oarrdss_pow_to(const oarrdss_t* arr1, coeff_t e, oarrdss_t* res);
 
+/** @} */
+
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------     MATRIX & TENSOR PRODUCTS     ------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
+/**
+ * @name Matrix and tensor products
+ * @{
+ */
+
+/** @brief Matrix product `res = arr1 @ arr2` (supports 2-D and stacked n-D). */
 int oarrdss_matmul_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* res);
+/** @brief Transposed copy of @p arr1 (reverses axes). */
 int oarrdss_transpose_to(const oarrdss_t* arr1, oarrdss_t* res);
+/** @brief Generalized tensor contraction over @p naxes pairs `(axes_a[i], axes_b[i])`. */
 int oarrdss_tensordot_to(const oarrdss_t* A, const oarrdss_t* B, int32_t naxes,
                          const int32_t* axes_a, const int32_t* axes_b, oarrdss_t* res);
+/** @brief Kronecker product `res = A ⊗ B`. */
 int oarrdss_kron_to(const oarrdss_t* A, const oarrdss_t* B, oarrdss_t* res);
+
+/** @} */
 
 #endif

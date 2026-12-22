@@ -1,3 +1,8 @@
+/**
+ * @file structures.h
+ * @brief Diagonal semi-sparse scalar structure (`dssotinum_t`) and order-major/colex helpers.
+ */
+
 #ifndef OTI_DIAGONAL_SCALAR_STRUCTURES_H
 #define OTI_DIAGONAL_SCALAR_STRUCTURES_H
 

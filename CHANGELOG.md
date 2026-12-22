@@ -11,6 +11,61 @@ header, the Fortran module, the Python package and the conda recipe. Use
 
 ## [Unreleased]
 
+### Added
+
+- **Diagonal OTI algebras (`pyoti.diagonal.semisparse`, `pyoti.diagonal.dense`):**
+  - Truncated-interaction OTI algebras ($e_i e_j = 0$ for $i \neq j$) with strictly linear
+    $1 + k \cdot m$ storage, order-major layout, zero precomputed multiplication tables, and zero
+    `dhelpl_t` dependency in arithmetic, elementary functions, linear algebra, and `rom_eval`.
+  - Metadata kinds `OTI_META_DIAG_DENSE = 2` and `OTI_META_DIAG_BASES = 3` (reserving
+    `OTI_META_DIAG_SPARSE = 4` for future per-basis orders) with family checks in `oti_meta_fits()`.
+  - Diagonal semi-sparse (`dssotinum`, `oarrdss`, `arrdss`, `dssotife`, `oarrdssfe`,
+    `csr_matrix`/`lil_matrix`, `elm_help`) and diagonal dense (`dotinum` without `p_bases`, `domat`
+    reusing the shared `oarrdss_*` SoA engine, `arrdo`, `dotife`, `domatfe`, `csr_matrix`/
+    `lil_matrix`, `elm_help`) with full v2.0.0 parity: n-D `ndarr_t` indexing/views/broadcasting,
+    read-only `.real` / `get_block`, PEP 3118 & DLPack exports, Tier-1 batched `dgetrs` and Tier-2
+    residual-lifting linear algebra, unified `rom_eval`, and `residual.py` integration.
+  - Closed-form hockey-stick conversions (`rank(u,...,u) = C(u+p, p) - 1`) between diagonal and
+    `full.{dense,semisparse,sparse}` (lossless embedding diagonal -> full; pure-direction
+    projection full -> diagonal).
+  - `'OTG'` v1 binary save/read format (`DGIO_SUB_BASES = 1`, `DGIO_SUB_DENSE = 2`, UTF-8 paths,
+    pre-allocation bounds validation).
+  - `examples/python/fem_twc.py` support for `--algebra diagonal-semisparse` (alias `diagonal`) and
+    `--algebra diagonal-dense`, plus `tools/bench_diagonal.py` covering plain `(k, m)` sweeps,
+    equivalent pure-derivative runs, matched total-derivative-count comparisons, conversions,
+    `fem_twc.py`, and multi-thread scaling.
+
+### Changed
+
+- **Package & source-tree layout:** Organized algebras under `full/{dense,semisparse,sparse}` and
+  `diagonal/{dense,semisparse}` across `include/oti/`, `src/c/`, `include/pyoti/`, and
+  `src/python/pyoti/`. `pyoti/__init__.py` registers `sys.modules` compatibility aliases for
+  `pyoti.{dense,semisparse,sparse}` pointing to `pyoti.full.*` (zero duplicate `.so`s), and
+  1-line forwarding headers remain at `include/oti/{dense,semisparse,sparse,diagonal}.h`.
+  `pyoti.diagonal` exposes submodules only (`dense`, `semisparse`).
+
+### Performance
+
+- **Diagonal SoA vectorization & 2-D parallelism (`src/c/diagonal/semisparse/soa/`):** Tiled
+  element-innermost (`DGOK_TILE_ELEMS = 128`) SIMD loops with once-per-element real/Taylor1D
+  precomputation (Method B for all `act == 1` inputs) and a deterministic 2-D `(basis, elem_chunk)`
+  task grid (`oti_exec_plan` + `oti_parallel_for`). On `N=1024`, 1 thread, `exp` improved
+  **3.9×–16.3×** and `sin` improved **2.9×–17.6×** over the initial diagonal implementation;
+  on `N=4096, k=64, m=6`, 8-thread scaling rose from `0.82×–0.99×` to **5.98×–6.21×**
+  (`46.6×–55.7×` combined 8T gain on `soa_exp`).
+- **Headline diagonal vs full speedups (`tools/bench_diagonal.py`, macOS arm64, 1 thread):**
+  - Plain SoA `N=1024, (16, 4)` vs `full.semisparse`: `mul` **330×**, `div` **1,057×**,
+    `exp` **931×**, `sin` **471×**; scalar `(16, 4)`: **142×–376×**.
+  - Disjoint high-label bases (`[1..8]` vs `[51..58]`, `m=4`): `diagonal.semisparse` beats
+    `full.semisparse` by **210×–215×** and `diagonal.dense` by **8.6×–9.1×**.
+  - `fem_twc.py` (`8×8`, `order=4`, `k=6`): wall time `0.314 s -> 0.072 s` (**4.3×**),
+    `K_asm` `0.242 s -> 0.0054 s` (**44.7×**), peak RSS `493 MiB -> 156 MiB` (**3.2×** lower).
+  - Equivalent `k×` 1-parameter `full(1, m)` runs: `1× diag(k, m)` is **4.4×–8.2×** faster on SoA
+    `exp`, **1.2×–6.7×** faster on linear algebra (`solve`, `eigh`, `inv`, `qr`), and
+    **9.5×–11.6×** faster on `fem_twc.py` order 4.
+  - Matched total derivative count (`k_d * m ≈ C(k_f + m, m) - 1`): `diagonal` is **1.07×–7.07×**
+    faster per derivative on SoA `exp` and **4.5×–6.4×** faster per derivative on scalar `(m=4, D≈496)`.
+
 ## [2.0.0] - 2026-12-20
 
 OTIlib 2.0.0 breaks the Python API: see Breaking, and

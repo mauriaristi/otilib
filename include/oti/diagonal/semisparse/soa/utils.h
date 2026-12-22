@@ -1,8 +1,11 @@
+/**
+ * @file utils.h
+ * @brief Diagonal semi-sparse SoA utilities: extraction, truncated products, dot product, unified
+ *        `rom_eval`, global layouts, `moving_average`, and `interp1d`. Zero `dhelpl_t`.
+ */
+
 #ifndef OTI_DIAGONAL_SOA_UTILS_H
 #define OTI_DIAGONAL_SOA_UTILS_H
-
-// Diagonal semi-sparse SoA utilities: extraction, truncated products, dot product, unified
-// rom_eval, global layouts, moving_average, interp1d. No dhelpl_t parameter; zero tables.
 
 // -------------------------------------------------------------------------------------------------------
 // ---------------------------------------     EXTRACTION     --------------------------------------------

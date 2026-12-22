@@ -1,3 +1,8 @@
+/**
+ * @file structures.h
+ * @brief Diagonal dense scalar structure (`dotinum_t`) and order-major index helpers.
+ */
+
 #ifndef OTI_DIAGONAL_DENSE_SCALAR_STRUCTURES_H
 #define OTI_DIAGONAL_DENSE_SCALAR_STRUCTURES_H
 
@@ -31,10 +36,26 @@ typedef struct {
 // ------------------------------------    INLINE HELPERS     --------------------------------------------
 // -------------------------------------------------------------------------------------------------------
 
+/**
+ * @brief Offset inside `p_im` for order @p p (1-based) and implicit local basis @p u (0-based).
+ *
+ * @param[in] nact Number of implicit active bases.
+ * @param[in] p    1-based derivative order (`1 <= p <= trc_order`).
+ * @param[in] u    0-based local basis index (`0 <= u < nact`, global basis `u + 1`).
+ * @return Linear offset `(p - 1) * nact + u`.
+ */
 static inline size_t doti_im_index(bases_t nact, ord_t p, bases_t u){
     return (size_t)(p - 1u) * (size_t)nact + (size_t)u;
 }
 
+/**
+ * @brief Checked imaginary coefficient count `nact * trc`.
+ *
+ * @param[in]  nact Number of implicit active bases.
+ * @param[in]  trc  Truncation order.
+ * @param[out] out  Product `nact * trc`.
+ * @return `OTI_OK` or `OTI_ERR_MEMORY` on `size_t` overflow.
+ */
 static inline int doti_nimag_checked(bases_t nact, ord_t trc, size_t* out){
     if (nact == 0 || trc == 0){
         *out = 0;

@@ -1,3 +1,16 @@
+/**
+ * @file semisparse.h
+ * @brief Umbrella header for the diagonal semi-sparse OTI C API (`dssotinum_t`, `oarrdss_t`,
+ *        `arrdss_t`, `feoarrdss_t`, `lildss_t`, `csrdss_t`).
+ *
+ * Diagonal OTI numbers truncate all mixed interactions (@f$ e_i e_j = 0 @f$ for @f$ i \neq j @f$)
+ * while keeping pure powers up to truncation order @f$ m @f$ in order-major storage
+ * (`1 + k * m` slots). Diagonal arithmetic uses zero precomputed multiplication tables and no
+ * `dhelpl_t`; only conversions to sparse full types (`*_to_soti*`, `*_to_arrso*`) accept a
+ * `dhelpl_t`. All C entry points return an `oti_status` code (or an empty/NaN sentinel on
+ * allocating convenience wrappers) and never call `exit()`.
+ */
+
 #ifndef OTI_DIAGONAL_H
 #define OTI_DIAGONAL_H
 

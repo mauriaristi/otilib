@@ -1,3 +1,8 @@
+/**
+ * @file structures.h
+ * @brief Unified diagonal SoA array type (`oarrdss_t`, `oarrdss_lu_t`) and order-major helpers.
+ */
+
 #ifndef OTI_DIAGONAL_SOA_STRUCTURES_H
 #define OTI_DIAGONAL_SOA_STRUCTURES_H
 

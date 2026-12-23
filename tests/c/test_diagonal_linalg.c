@@ -1,6 +1,7 @@
 // Phase 2 C tests for diagonal semi-sparse SoA Tier-1 linear algebra:
 // lu_factor/lu_solve (batched dgetrs), solve (2-D & stacked), inv (2-D & stacked),
-// det_ex (OARR_DET_ERROR n=0..6 + OARR_DET_EXACT Bird's algorithm + extreme scaling), det_nd.
+// det_ex (OARR_DET_ERROR n=0..6 + OARR_DET_EXACT Bird's algorithm + extreme scaling), det_nd,
+// and the det kernels (n = 2, 3 closed forms; n >= 4 trace recurrence with A0^{-1} or dgetrs).
 
 #include <math.h>
 #include <stdio.h>
@@ -256,11 +257,287 @@ static void test_determinants(dhelpl_t dhl){
     }
 }
 
+// -------------------------------------------------------------------------------------------------------
+// ---------------------------------     DETERMINANT KERNELS     -----------------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+// Largest relative difference per order of `a` from `b` (relative to the largest entry of that order).
+static double det_diff(const dssotinum_t* a, const dssotinum_t* b){
+    double worst = (b->re != 0.0) ? fabs(a->re - b->re) / fabs(b->re) : fabs(a->re);
+    ord_t p;
+    bases_t u, k = b->nbases;
+    if (a->nbases != k || a->trc_order != b->trc_order){ return HUGE_VAL; }
+    for (p = 1; p <= b->trc_order; p++){
+        double mx = 0.0, df = 0.0;
+        for (u = 0; u < k; u++){
+            size_t i = dssoti_im_index(k, p, u);
+            double x = (p <= a->act_order) ? a->p_im[i] : 0.0;
+            double y = (p <= b->act_order) ? b->p_im[i] : 0.0;
+            if (!(fabs(x - y) <= df)){ df = fabs(x - y); }
+            if (fabs(y) > mx){ mx = fabs(y); }
+        }
+        if (mx > 0.0){ df /= mx; }
+        if (!(df <= worst)){ worst = df; }
+    }
+    return worst;
+}
+
+static int det_same_bits(const dssotinum_t* a, const dssotinum_t* b){
+    size_t cnt = (size_t)b->nbases * (size_t)b->trc_order;
+    return a->nbases == b->nbases && a->trc_order == b->trc_order && a->act_order == b->act_order
+           && memcmp(&a->re, &b->re, sizeof(coeff_t)) == 0
+           && (cnt == 0 || memcmp(a->p_im, b->p_im, cnt * sizeof(coeff_t)) == 0);
+}
+
+static void swap_rows(oarrdss_t* a, uint64_t r0, uint64_t r1){
+    uint64_t n = oarrdss_nrows(a), nb = (uint64_t)a->blocks.shape[0], b, j;
+    coeff_t* d = oarrdss_data(a);
+    for (b = 0; b < nb; b++){
+        for (j = 0; j < n; j++){
+            coeff_t t = d[b * n * n + r0 + j * n];
+            d[b * n * n + r0 + j * n] = d[b * n * n + r1 + j * n];
+            d[b * n * n + r1 + j * n] = t;
+        }
+    }
+}
+
+// ERROR mode against Bird's division-free algorithm: every size class and order, partial active order,
+// negative determinants through a row swap, one basis (dgetrs path) and several (inverse path).
+static void test_det_vs_bird(void){
+    const bases_t b[5] = {1, 2, 4, 7, 9};
+    const bases_t ks[3] = {0, 1, 5};
+    uint64_t seed = 777, n;
+    ord_t m, act;
+    int ik, neg;
+
+    for (n = 2; n <= 8; n++){
+        for (m = 1; m <= 6; m++){
+            for (ik = 0; ik < 3; ik++){
+                for (act = 0; act <= m; act++){
+                    double re[2] = {0.0, 0.0};
+                    oarrdss_t A = oarrdss_zeros(b, ks[ik], n, n, m);
+                    fill_diagdom(&A, &seed, 0.8, act);
+                    for (neg = 0; neg < 2; neg++){
+                        dssotinum_t de = dssoti_init(), db = dssoti_init();
+                        if (neg){ swap_rows(&A, 0, n - 1); }
+                        CHECK(oarrdss_det_ex_to(&A, OARR_DET_ERROR, &de) == OTI_OK, "det ERROR");
+                        CHECK(oarrdss_det_ex_to(&A, OARR_DET_EXACT, &db) == OTI_OK, "det EXACT");
+                        CHECK(det_diff(&de, &db) < 2e-11, "det ERROR vs Bird");
+                        re[neg] = de.re;
+                        dssoti_free(&de); dssoti_free(&db);
+                    }
+                    CHECK(re[0] > 0.0 && re[1] < 0.0, "row swap changes the sign of det");
+                    oarrdss_free(&A);
+                }
+            }
+        }
+    }
+}
+
+// n = 2 rounds exactly like the scalar expression a00 * a11 - a01 * a10.
+static void test_det2_bits(void){
+    const bases_t b[4] = {1, 3, 4, 8};
+    uint64_t seed = 31337;
+    ord_t m, act;
+    for (m = 1; m <= 9; m++){
+        for (act = 1; act <= m; act++){
+            oarrdss_t A = oarrdss_zeros(b, 4, 2, 2, m);
+            dssotinum_t e[4], t1 = dssoti_init(), t2 = dssoti_init(), ref = dssoti_init(), d = dssoti_init();
+            int i, st = OTI_OK;
+            fill_diagdom(&A, &seed, 1.0, act);
+            for (i = 0; i < 4; i++){
+                e[i] = dssoti_init();
+                st |= oarrdss_get_item_to((uint64_t)(i & 1), (uint64_t)(i >> 1), &A, &e[i]);
+            }
+            st |= dssoti_mul_oo_to(&e[0], &e[3], &t1);
+            st |= dssoti_mul_oo_to(&e[2], &e[1], &t2);
+            st |= dssoti_sub_oo_to(&t1, &t2, &ref);
+            CHECK(st == OTI_OK && oarrdss_det_to(&A, &d) == OTI_OK, "det 2x2");
+            CHECK(det_same_bits(&d, &ref), "det 2x2 bits");
+            for (i = 0; i < 4; i++){ dssoti_free(&e[i]); }
+            dssoti_free(&t1); dssoti_free(&t2); dssoti_free(&ref); dssoti_free(&d);
+            oarrdss_free(&A);
+        }
+    }
+}
+
+// Rows and columns scaled by powers of two. For n = 3 the exponents reach the limits of double and must
+// not change a single bit. For n >= 4 they are divided by 3 (the LU has no row equilibration, so larger
+// spreads lose accuracy) and compared with a tolerance.
+static void test_det_scaling(void){
+    static const int ex[6][8] = {
+        {  600,  300, -899,    0,   0,   0, 0, 0},
+        { -600, -300,  899,    0,   0,   0, 0, 0},
+        {  900, -450, -450,    0,   0,   0, 0, 0},
+        { -900,  900,    0,   10, -10,   0, 0, 0},
+        {  250, -250,  250, -250,   0,   0, 0, 0},
+        {-1010, 1000,   10,    0,   0,   0, 0, 0}};
+    const bases_t b[3] = {1, 2, 5};
+    uint64_t seed = 99, n, i, j, q;
+    int c, by_col;
+    for (n = 3; n <= 6; n++){
+        for (c = 0; c < 6; c++){
+            // The n = 3 kernel scales rows only, as Bird does.
+            for (by_col = 0; by_col < ((n == 3) ? 1 : 2); by_col++){
+                oarrdss_t A = oarrdss_zeros(b, 3, n, n, 4), S = oarrdss_init();
+                dssotinum_t d = dssoti_init(), s = dssoti_init();
+                int sum = 0;
+                fill_diagdom(&A, &seed, 0.5, 4);
+                CHECK(oarrdss_copy_to(&A, &S) == OTI_OK, "copy");
+                for (i = 0; i < n && i < 8; i++){ sum += ex[c][i] / ((n == 3) ? 1 : 3); }
+                for (q = 0; q < (uint64_t)S.blocks.shape[0]; q++){
+                    for (j = 0; j < n; j++){
+                        for (i = 0; i < n; i++){
+                            coeff_t* x = oarrdss_data(&S) + q * n * n + i + j * n;
+                            *x = ldexp(*x, ex[c][by_col ? j : i] / ((n == 3) ? 1 : 3));
+                        }
+                    }
+                }
+                CHECK(oarrdss_det_to(&A, &d) == OTI_OK && oarrdss_det_to(&S, &s) == OTI_OK, "det scaled");
+                CHECK(dssoti_mul_or_to(&d, ldexp(1.0, sum), &d) == OTI_OK, "scale det");
+                if (n == 3){
+                    CHECK(det_same_bits(&s, &d), "det 3x3 scaled bits");
+                } else {
+                    CHECK(det_diff(&s, &d) < 5e-12, "det scaled");
+                }
+                dssoti_free(&d); dssoti_free(&s);
+                oarrdss_free(&A); oarrdss_free(&S);
+            }
+        }
+    }
+
+    // Diagonals near the limits of double.
+    {
+        static const double dg[3][4] = {{1e-300, 1e290, 1e5, 1e5}, {1e308, 1e-300, 1e-4, 1e-4},
+                                        {1e308, 1.7e308, 1e-307, 1e-305}};
+        for (c = 0; c < 3; c++){
+            oarrdss_t A = oarrdss_zeros(b, 3, 4, 4, 3);
+            dssotinum_t d = dssoti_init();
+            for (i = 0; i < 4; i++){
+                oarrdss_data(&A)[i * 5] = dg[c][i];
+                for (q = 0; q < 3; q++){
+                    oarrdss_data(&A)[oarrdss_block_index(3, 1, (bases_t)q) * 16 + i * 5] = 0.5 * dg[c][i];
+                }
+            }
+            oarrdss_set_act_order(&A, 1);
+            CHECK(oarrdss_det_to(&A, &d) == OTI_OK, "det extreme diagonal");
+            // det (1 + e/2)^4 = 1 + 2 e + 1.5 e^2 + 0.5 e^3.
+            for (q = 0; q < 3; q++){
+                CHECK_CLOSE(d.p_im[dssoti_im_index(3, 1, (bases_t)q)] / d.re, 2.0, 1e-12, "extreme order 1");
+                CHECK_CLOSE(d.p_im[dssoti_im_index(3, 2, (bases_t)q)] / d.re, 1.5, 1e-12, "extreme order 2");
+                CHECK_CLOSE(d.p_im[dssoti_im_index(3, 3, (bases_t)q)] / d.re, 0.5, 1e-12, "extreme order 3");
+            }
+            dssoti_free(&d); oarrdss_free(&A);
+        }
+    }
+
+    // A determinant outside the range of double is inf or 0, in both modes.
+    {
+        static const double v[2] = {1e110, 1e-120};
+        for (c = 0; c < 2; c++){
+            int mode;
+            for (mode = 0; mode < 2; mode++){
+                oarrdss_t A = oarrdss_zeros(b, 3, 3, 3, 1);
+                dssotinum_t d = dssoti_init();
+                for (i = 0; i < 3; i++){ oarrdss_data(&A)[i * 4] = v[c]; }
+                CHECK(oarrdss_det_ex_to(&A, mode ? OARR_DET_EXACT : OARR_DET_ERROR, &d) == OTI_OK,
+                      "det out of range");
+                CHECK(c == 0 ? isinf(d.re) : d.re == 0.0, "det overflow is inf, underflow is 0");
+                dssoti_free(&d); oarrdss_free(&A);
+            }
+        }
+    }
+}
+
+// A = A0 D(t), D_jj = 1 + c_j t, has det(A) = det(A0) prod_j (1 + c_j t) for any A0. A0 goes from well to
+// badly conditioned (I plus a graded rank-one part, then Hilbert), which covers both sides of the limit
+// between the inverse and dgetrs. A_1 cancels against A0^{-1}, the hard case for the inverse.
+static void test_det_conditioning(void){
+    const bases_t b[4] = {1, 2, 3, 4};
+    uint64_t n, i, j, seed = 5;
+    int lev;
+    for (n = 4; n <= 8; n++){
+        for (lev = 0; lev < 5; lev++){
+            oarrdss_t A = oarrdss_zeros(b, 4, n, n, 4);
+            coeff_t* d = oarrdss_data(&A);
+            dssotinum_t r = dssoti_init();
+            double tol = 1e-13 * pow(10.0, 2.0 * lev), c[4][8];
+            bases_t u;
+            ord_t p;
+            for (j = 0; j < n; j++){
+                for (i = 0; i < n; i++){
+                    d[i + j * n] = (lev == 4) ? 1.0 / (double)(i + j + 1)
+                                              : 1.0 + ((i == j) ? pow(10.0, -2.0 * lev) * (double)(i + 1) : 0.0);
+                }
+            }
+            for (u = 0; u < 4; u++){
+                for (j = 0; j < n; j++){
+                    c[u][j] = 2.0 * prng_next(&seed) - 1.0;
+                    for (i = 0; i < n; i++){
+                        d[oarrdss_block_index(4, 1, u) * n * n + i + j * n] = d[i + j * n] * c[u][j];
+                    }
+                }
+            }
+            if (lev == 4){ tol = 1e-15 * exp(3.5 * (double)n); }
+            oarrdss_set_act_order(&A, 1);
+            CHECK(oarrdss_det_to(&A, &r) == OTI_OK, "det conditioning");
+            for (u = 0; u < 4; u++){
+                double e[5] = {1.0, 0.0, 0.0, 0.0, 0.0};
+                for (j = 0; j < n; j++){
+                    for (p = 4; p >= 1; p--){ e[p] += c[u][j] * e[p - 1]; }
+                }
+                for (p = 1; p <= 4; p++){
+                    CHECK_CLOSE(r.p_im[dssoti_im_index(4, p, u)] / r.re, e[p], tol, "det of A0 D(t)");
+                }
+            }
+            dssoti_free(&r); oarrdss_free(&A);
+        }
+    }
+}
+
+// Stacked det uses the same code on strided slices: bit-identical to det of each packed matrix.
+static void test_det_stacked(void){
+    const bases_t b[3] = {2, 3, 7};
+    uint64_t seed = 4711, n, i, q;
+    int64_t t;
+    for (n = 1; n <= 6; n++){
+        int64_t sh[3];
+        oarrdss_t A = oarrdss_init(), R = oarrdss_init();
+        sh[0] = 5; sh[1] = (int64_t)n; sh[2] = (int64_t)n;
+        CHECK(oarrdss_zeros_nd_to(b, 3, 3, sh, ND_LAYOUT_F, 3, &A) == OTI_OK, "stack");
+        for (i = 0; i < 10 * 5 * n * n; i++){
+            oarrdss_data(&A)[i] = prng_next(&seed) + ((i < 5 * n * n && (i / 5) % (n + 1) == 0) ? 3.0 : 0.0);
+        }
+        oarrdss_set_act_order(&A, 3);
+        CHECK(oarrdss_det_nd_to(&A, OARR_DET_ERROR, &R) == OTI_OK, "det_nd");
+        for (t = 0; t < 5; t++){
+            oarrdss_t P = oarrdss_zeros(b, 3, n, n, 3);
+            dssotinum_t d = dssoti_init(), e = dssoti_init();
+            for (q = 0; q < 10; q++){
+                for (i = 0; i < n * n; i++){
+                    oarrdss_data(&P)[q * n * n + i] = oarrdss_data(&A)[(q * n * n + i) * 5 + (uint64_t)t];
+                }
+            }
+            oarrdss_set_act_order(&P, 3);
+            CHECK(oarrdss_det_to(&P, &d) == OTI_OK, "det slice");
+            CHECK(oarrdss_get_elem_to(&R, 1, &t, &e) == OTI_OK, "det_nd item");
+            CHECK(det_same_bits(&e, &d), "det_nd equals det of each slice");
+            dssoti_free(&d); dssoti_free(&e); oarrdss_free(&P);
+        }
+        oarrdss_free(&A); oarrdss_free(&R);
+    }
+}
+
 int main(void){
     dhelpl_t dhl;
     dhelp_load("", &dhl);
     test_solve_and_inv(dhl);
     test_determinants(dhl);
+    test_det_vs_bird();
+    test_det2_bits();
+    test_det_scaling();
+    test_det_conditioning();
+    test_det_stacked();
     dhelp_free(&dhl);
 
     if (g_fails == 0){

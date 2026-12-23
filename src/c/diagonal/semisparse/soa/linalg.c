@@ -643,13 +643,13 @@ static int dgol_det_bird(const oarrdss_t* A, dssotinum_t* res){
                 }
             }
             if (exp_sum != 0){
-                int sh = (exp_sum > 1020) ? 1020 : ((exp_sum < -1020) ? -1020 : (int)exp_sum);
-                double sc = ldexp(1.0, sh);
-                res->re *= sc;
+                // ldexp saturates to inf / 0; beyond +-100000 the result is the same.
+                int sh = (exp_sum > 100000) ? 100000 : ((exp_sum < -100000) ? -100000 : (int)exp_sum);
+                res->re = ldexp(res->re, sh);
                 if (res->p_im != NULL && k > 0 && trc > 0){
                     size_t ni = (size_t)k * (size_t)trc;
                     size_t t;
-                    for (t = 0; t < ni; t++){ res->p_im[t] *= sc; }
+                    for (t = 0; t < ni; t++){ res->p_im[t] = ldexp(res->p_im[t], sh); }
                 }
             }
         }
@@ -662,12 +662,352 @@ static int dgol_det_bird(const oarrdss_t* A, dssotinum_t* res){
     return st;
 }
 
+// Zeroed scalar with the bases and truncation order of `a` (dense labels 1..k are written out).
+static int dgol_det_result(const oarrdss_t* a, dssotinum_t* res){
+    bases_t k = oarrdss_nbases(a), u, stk[128], *heap = NULL;
+    const bases_t* pb = oarrdss_bases(a);
+    int st;
+    if (k > 0 && pb == NULL && oarrdss_is_dense(a)){
+        bases_t* buf = stk;
+        if (k > 128){
+            buf = heap = (bases_t*)malloc((size_t)k * sizeof(bases_t));
+            if (buf == NULL){ return OTI_ERR_MEMORY; }
+        }
+        for (u = 0; u < k; u++){ buf[u] = (bases_t)(u + 1u); }
+        pb = buf;
+    }
+    st = dssoti_create_empty_to(pb, k, oarrdss_trc_order(a), res);
+    free(heap);
+    return st;
+}
+
+// n = 2: a00 * a11 - a01 * a10 for one basis. A0 is the real block; A1 is the order-1 block of the basis
+// and `step` the distance between its consecutive orders. Writes orders 1..trc to r[0], r[k], ...
+// Term order matches dssoti_mul_oo_to followed by dssoti_sub_oo_to.
+static void dgol_det2_basis(const coeff_t* A0, const coeff_t* A1, size_t step, ord_t act, ord_t trc,
+                            coeff_t* r, size_t k){
+    ord_t p, q;
+    for (p = 1; p <= trc; p++){
+        double t1 = 0.0, t2 = 0.0;
+        ord_t qlo = (p > act) ? (ord_t)(p - act) : 1;
+        ord_t qhi = ((ord_t)(p - 1u) < act) ? (ord_t)(p - 1u) : act;
+        if (p <= act){
+            const coeff_t* Ap = A1 + (size_t)(p - 1u) * step;
+            t1 = A0[0] * Ap[3] + A0[3] * Ap[0];
+            t2 = A0[2] * Ap[1] + A0[1] * Ap[2];
+        }
+        for (q = qlo; q <= qhi; q++){
+            const coeff_t* Aq = A1 + (size_t)(q - 1u) * step;
+            const coeff_t* Ar = A1 + (size_t)(p - q - 1u) * step;
+            t1 += Aq[0] * Ar[3];
+            t2 += Aq[2] * Ar[1];
+        }
+        r[(size_t)(p - 1u) * k] = t1 - t2;
+    }
+}
+
+// Rows whose largest entry is within 2^-200 .. 2^200 are used as they are by dgol_det3_basis.
+#define DGOL_DET3_ROW_MAX 1.6069380442589903e+60
+#define DGOL_DET3_ROW_MIN 6.2230152778611417e-61
+
+// n = 3: cofactor expansion along the first row for one basis, on the truncated polynomials
+// e[i][0..act]. Writes orders 0..trc to r[0..trc]. Rows with extreme entries are first scaled by powers
+// of two, as in dgol_det_bird, which does not change the rounding.
+static void dgol_det3_basis(const coeff_t* A0, const coeff_t* A1, size_t step, ord_t act, ord_t trc,
+                            double* r){
+    double e[9][_MAXORDER_OTI + 1], c[3][_MAXORDER_OTI + 1];
+    ord_t p, q, top2;
+    int i, sh = 0;
+
+    for (i = 0; i < 9; i++){ e[i][0] = A0[i]; }
+    for (p = 1; p <= act; p++){
+        const coeff_t* Ap = A1 + (size_t)(p - 1u) * step;
+        for (i = 0; i < 9; i++){ e[i][p] = Ap[i]; }
+    }
+    for (i = 0; i < 3; i++){
+        double mx = 0.0;
+        for (p = 0; p <= act; p++){
+            double x = fabs(e[i][p]), y = fabs(e[i + 3][p]), z = fabs(e[i + 6][p]);
+            if (x > mx){ mx = x; }
+            if (y > mx){ mx = y; }
+            if (z > mx){ mx = z; }
+        }
+        if ((mx > DGOL_DET3_ROW_MAX || mx < DGOL_DET3_ROW_MIN) && mx > 0.0 && isfinite(mx)){
+            int e2 = 0;
+            (void)frexp(mx, &e2);
+            sh += e2;
+            for (p = 0; p <= act; p++){
+                e[i][p]     = ldexp(e[i][p], -e2);
+                e[i + 3][p] = ldexp(e[i + 3][p], -e2);
+                e[i + 6][p] = ldexp(e[i + 6][p], -e2);
+            }
+        }
+    }
+
+    // Minors of rows 1 and 2, active up to order 2 * act.
+    top2 = ((unsigned)act * 2u < (unsigned)trc) ? (ord_t)(2u * act) : trc;
+    for (p = 0; p <= top2; p++){
+        double c0 = 0.0, c1 = 0.0, c2 = 0.0;
+        ord_t qlo = (p > act) ? (ord_t)(p - act) : 0, qhi = (p < act) ? p : act;
+        for (q = qlo; q <= qhi; q++){
+            ord_t s = (ord_t)(p - q);
+            c0 += e[4][q] * e[8][s] - e[5][q] * e[7][s];
+            c1 += e[1][q] * e[8][s] - e[2][q] * e[7][s];
+            c2 += e[1][q] * e[5][s] - e[2][q] * e[4][s];
+        }
+        c[0][p] = c0; c[1][p] = c1; c[2][p] = c2;
+    }
+    for (p = 0; p <= trc; p++){
+        double t = 0.0;
+        ord_t qlo = (p > top2) ? (ord_t)(p - top2) : 0, qhi = (p < act) ? p : act;
+        for (q = qlo; q <= qhi; q++){
+            ord_t s = (ord_t)(p - q);
+            t += e[0][q] * c[0][s] - e[3][q] * c[1][s] + e[6][q] * c[2][s];
+        }
+        r[p] = (sh != 0) ? ldexp(t, sh) : t;
+    }
+}
+
+// n = 2, 3 with a nonsingular real part, written straight into the result.
+static int dgol_det_small(const oarrdss_t* a, dssotinum_t* res){
+    const coeff_t* d = oarrdss_data(a);
+    uint64_t n = oarrdss_nrows(a), nn = n * n;
+    bases_t k = oarrdss_nbases(a), u;
+    ord_t trc = oarrdss_trc_order(a), act = dgoa_clip_act(a, trc), p;
+    size_t step = (size_t)k * (size_t)nn;
+    double re;
+    int st;
+
+    if (n == 2){
+        re = d[0] * d[3] - d[2] * d[1];
+    } else {
+        double r0[1];
+        dgol_det3_basis(d, NULL, 0, 0, 0, r0);
+        re = r0[0];
+    }
+    st = dgol_det_result(a, res);
+    if (st != OTI_OK){ return st; }
+    res->re = re;
+    if (k > 0 && act > 0){
+        for (u = 0; u < k; u++){
+            const coeff_t* A1 = d + (size_t)(1u + (uint64_t)u) * (size_t)nn;
+            if (n == 2){
+                dgol_det2_basis(d, A1, step, act, trc, res->p_im + u, (size_t)k);
+            } else {
+                double r[_MAXORDER_OTI + 1];
+                dgol_det3_basis(d, A1, step, act, trc, r);
+                for (p = 1; p <= trc; p++){ res->p_im[dssoti_im_index(k, p, u)] = r[p]; }
+            }
+        }
+        res->act_order = trc;
+        dgsm_trim_act_order(res);
+    }
+    return OTI_OK;
+}
+
+// b = a^T for n x n column-major matrices, in strips of 16 rows of b.
+static void dgol_transpose(const coeff_t* a, coeff_t* b, uint64_t n){
+    uint64_t jb, i, j;
+    for (jb = 0; jb < n; jb += 16){
+        uint64_t je = (jb + 16 < n) ? jb + 16 : n;
+        for (i = 0; i < n; i++){
+            for (j = jb; j < je; j++){ b[j + i * n] = a[i + j * n]; }
+        }
+    }
+}
+
+// sum_i x[i] * y[i] with 8 partial sums (fixed summation order; vectorizes without -ffast-math).
+static double dgol_dot(const coeff_t* x, const coeff_t* y, uint64_t cnt){
+    double r[8] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    uint64_t i = 0;
+    int j;
+    for (; i + 8 <= cnt; i += 8){
+        for (j = 0; j < 8; j++){ r[j] += x[i + (uint64_t)j] * y[i + (uint64_t)j]; }
+    }
+    for (; i < cnt; i++){ r[0] += x[i] * y[i]; }
+    return ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+}
+
+typedef struct {
+    uint64_t       n;
+    ord_t          act, trc;
+    const coeff_t* lu;      // factors of A0
+    const int*     ipiv;
+    const coeff_t* inv;     // A0^{-1}
+    const coeff_t* inv_t;   // A0^{-T}
+    coeff_t*       M;       // M_1 .. M_act
+    coeff_t*       Mt;      // M_q^T, q = 1 .. min(act, trc - 1)
+    coeff_t*       S;       // S_1 .. S_{trc-1}
+} dgol_det_ws_t;
+
+// Orders 1..trc of log(det A) for one basis, from (log det A)' = tr(A^{-1} A'). With M_q = A0^{-1} A_q
+// and I + S = (I + M)^{-1}:
+//   S_p = -M_p - sum_{s=1}^{p-1} M_s S_{p-s}
+//   L_p = tr(M_p) + (1/p) sum_{q=1}^{p-1} q tr(S_{p-q} M_q)
+// The highest order needs only a trace. M_q comes from a product with A0^{-1} (use_inv) or from dgetrs.
+// Returns the info of dgetrs (0 on success).
+static int dgol_det_log_basis(const dgol_det_ws_t* w, const coeff_t* A1, size_t step, int use_inv,
+                              double* L){
+    const int n = (int)w->n;
+    const uint64_t nn = w->n * w->n;
+    const ord_t act = w->act, trc = w->trc;
+    const ord_t qtop = (act < trc) ? act : (ord_t)(trc - 1u);
+    ord_t p, q, s;
+    uint64_t i;
+    int info = 0;
+
+    if (!use_inv){
+        int batch = oti_lapack_fits((uint64_t)act * w->n);
+        for (q = 1; q <= act; q++){
+            memcpy(w->M + (size_t)(q - 1u) * (size_t)nn, A1 + (size_t)(q - 1u) * step,
+                   (size_t)nn * sizeof(coeff_t));
+        }
+        for (q = 1; q <= (batch ? 1 : act); q++){
+            oti_dgetrs('N', n, batch ? (int)((uint64_t)act * w->n) : n, w->lu, n, w->ipiv,
+                       w->M + (size_t)(q - 1u) * (size_t)nn, n, &info);
+            if (info != 0){ return info; }
+        }
+    }
+    for (q = 1; q <= qtop; q++){
+        coeff_t* Mq = w->M + (size_t)(q - 1u) * (size_t)nn;
+        if (use_inv){
+            oti_dgemm('N', 'N', n, n, n, 1.0, w->inv, n, A1 + (size_t)(q - 1u) * step, n, 0.0, Mq, n);
+        }
+        dgol_transpose(Mq, w->Mt + (size_t)(q - 1u) * (size_t)nn, w->n);
+    }
+    for (p = 1; p < trc; p++){
+        coeff_t* Sp = w->S + (size_t)(p - 1u) * (size_t)nn;
+        if (p <= act){
+            const coeff_t* Mp = w->M + (size_t)(p - 1u) * (size_t)nn;
+            for (i = 0; i < nn; i++){ Sp[i] = -Mp[i]; }
+        } else {
+            memset(Sp, 0, (size_t)nn * sizeof(coeff_t));
+        }
+        for (s = 1; s < p && s <= qtop; s++){
+            oti_dgemm('N', 'N', n, n, n, -1.0, w->M + (size_t)(s - 1u) * (size_t)nn, n,
+                      w->S + (size_t)(p - s - 1u) * (size_t)nn, n, 1.0, Sp, n);
+        }
+    }
+    for (p = 1; p <= trc; p++){
+        double t = 0.0, tr = 0.0;
+        if (p <= act){
+            if (use_inv){
+                tr = dgol_dot(w->inv_t, A1 + (size_t)(p - 1u) * step, nn);
+            } else {
+                const coeff_t* Mp = w->M + (size_t)(p - 1u) * (size_t)nn;
+                for (i = 0; i < w->n; i++){ tr += Mp[i + i * w->n]; }
+            }
+        }
+        for (q = 1; q < p && q <= qtop; q++){
+            t += (double)q * dgol_dot(w->S + (size_t)(p - q - 1u) * (size_t)nn,
+                                      w->Mt + (size_t)(q - 1u) * (size_t)nn, nn);
+        }
+        L[p] = tr + t / (double)p;
+    }
+    return 0;
+}
+
+// dgol_det_logs multiplies by A0^{-1} only up to this 1-norm condition number and calls dgetrs above it.
+// When A_q cancels against A0^{-1} (A_q = A0 D, D diagonal), the product loses more digits than the
+// triangular solves: 1.6x the error at 300, 2-4x at 1e4, 3-7x at 1e10.
+#define DGOL_DET_INV_COND 300.0
+
+static double dgol_norm1(const coeff_t* a, uint64_t n){
+    double mx = 0.0;
+    uint64_t i, j;
+    for (j = 0; j < n; j++){
+        double t = 0.0;
+        for (i = 0; i < n; i++){ t += fabs(a[i + j * n]); }
+        if (!(t <= mx)){ mx = t; }
+    }
+    return mx;
+}
+
+// Computes inv = A0^{-1} and inv_t = A0^{-T} from the LU factors; returns 1 if they are safe to use in
+// place of dgetrs (see DGOL_DET_INV_COND).
+static int dgol_det_inverse(const coeff_t* A0, const coeff_t* lu, const int* ipiv, uint64_t n,
+                            coeff_t* inv, coeff_t* inv_t){
+    double umax = 0.0, umin = HUGE_VAL, na, ni, probe = 0.0;
+    uint64_t i;
+    int info = 0;
+
+    // Two cheap lower bounds skip most ill-conditioned matrices before paying for the inverse:
+    // max |u_ii| / min |u_ii| <= cond(U), and |A0^{-T} x|_inf <= |A0^{-1}|_1 for x = (1, -1, 1, ...).
+    for (i = 0; i < n; i++){
+        double x = fabs(lu[i + i * n]);
+        if (x > umax){ umax = x; }
+        if (x < umin){ umin = x; }
+    }
+    if (!(umax <= DGOL_DET_INV_COND * umin)){ return 0; }
+    na = dgol_norm1(A0, n);
+
+    for (i = 0; i < n; i++){ inv_t[i] = (i & 1u) ? -1.0 : 1.0; }
+    oti_dgetrs('T', (int)n, 1, lu, (int)n, ipiv, inv_t, (int)n, &info);
+    if (info != 0){ return 0; }
+    for (i = 0; i < n; i++){
+        double x = fabs(inv_t[i]);
+        if (!(x <= probe)){ probe = x; }
+    }
+    if (!(na * probe <= DGOL_DET_INV_COND)){ return 0; }
+
+    // Solve A0^T X = I rather than A0 X = I: each row of the computed inverse then has a small residual
+    // in inv A0 = I, the side that multiplies A_q.
+    memset(inv_t, 0, (size_t)(n * n) * sizeof(coeff_t));
+    for (i = 0; i < n; i++){ inv_t[i + i * n] = 1.0; }
+    oti_dgetrs('T', (int)n, (int)n, lu, (int)n, ipiv, inv_t, (int)n, &info);
+    if (info != 0){ return 0; }
+    dgol_transpose(inv_t, inv, n);
+    ni = dgol_norm1(inv, n);
+    return na * ni <= DGOL_DET_INV_COND;
+}
+
+// Orders 1..trc of log(det A) for all bases, given the LU factors of A0 (n >= 4, k > 0, act > 0).
+static int dgol_det_logs(const oarrdss_t* a, const coeff_t* lu, const int* ipiv, dssotinum_t* L){
+    const coeff_t* d = oarrdss_data(a);
+    uint64_t n = oarrdss_nrows(a), nn = n * n;
+    bases_t k = oarrdss_nbases(a), u;
+    ord_t trc = oarrdss_trc_order(a), act = dgoa_clip_act(a, trc), p;
+    ord_t qtop = (act < trc) ? act : (ord_t)(trc - 1u);
+    size_t step = (size_t)k * (size_t)nn;
+    size_t nblk = 2u + (size_t)act + (size_t)qtop + (size_t)(trc - 1u);
+    double Lp[_MAXORDER_OTI + 1];
+    coeff_t *buf, *inv, *inv_t;
+    dgol_det_ws_t w;
+    int use_inv, st = OTI_OK;
+
+    if ((size_t)nn > SIZE_MAX / sizeof(coeff_t) / nblk){ return OTI_ERR_MEMORY; }
+    buf = (coeff_t*)malloc(nblk * (size_t)nn * sizeof(coeff_t));
+    if (buf == NULL){ return OTI_ERR_MEMORY; }
+    inv   = buf;
+    inv_t = buf + (size_t)nn;
+
+    // With few blocks A_q the inverse costs more than the solves it replaces.
+    use_inv = ((uint64_t)k * act > 1u) && ((uint64_t)k * act * n >= 16u)
+              && dgol_det_inverse(d, lu, ipiv, n, inv, inv_t);
+
+    w.n = n; w.act = act; w.trc = trc; w.lu = lu; w.ipiv = ipiv;
+    w.inv = inv; w.inv_t = inv_t;
+    w.M  = buf + 2u * (size_t)nn;
+    w.Mt = w.M + (size_t)act * (size_t)nn;
+    w.S  = w.Mt + (size_t)qtop * (size_t)nn;
+
+    for (u = 0; u < k; u++){
+        const coeff_t* A1 = d + (size_t)(1u + (uint64_t)u) * (size_t)nn;
+        int info = dgol_det_log_basis(&w, A1, step, use_inv, Lp);
+        if (info != 0){ st = (info < 0) ? OTI_ERR_ARGUMENT : info; break; }
+        for (p = 1; p <= trc; p++){ L->p_im[dssoti_im_index(k, p, u)] = Lp[p]; }
+    }
+    L->act_order = trc;
+    free(buf);
+    return st;
+}
+
 int oarrdss_det_ex_to(const oarrdss_t* A, int32_t singular, dssotinum_t* res){
     oarrdss_t pa;
     const oarrdss_t* a = A;
-    uint64_t n, i, j;
-    bases_t k, u;
-    ord_t trc, act, p, q;
+    uint64_t n, i;
+    bases_t k;
+    ord_t trc, act;
     int st = OTI_OK, info = 0;
 
     if (A == NULL || res == NULL || dgob_check_kind(A) != OTI_OK){
@@ -694,20 +1034,7 @@ int oarrdss_det_ex_to(const oarrdss_t* A, int32_t singular, dssotinum_t* res){
     act = dgoa_clip_act(a, trc);
 
     if (n == 0){
-        bases_t stk[128], *heap = NULL;
-        const bases_t* pb = oarrdss_bases(a);
-        if (k > 0 && pb == NULL && oarrdss_is_dense(a)){
-            bases_t bu, *buf = stk;
-            if (k > 128){
-                buf = (bases_t*)malloc((size_t)k * sizeof(bases_t));
-                if (buf == NULL){ oarrdss_free(&pa); return OTI_ERR_MEMORY; }
-                heap = buf;
-            }
-            for (bu = 0; bu < k; bu++){ buf[bu] = (bases_t)(bu + 1u); }
-            pb = buf;
-        }
-        st = dssoti_create_empty_to(pb, k, trc, res);
-        free(heap);
+        st = dgol_det_result(a, res);
         if (st == OTI_OK){
             res->re = 1.0;
             res->act_order = 0;
@@ -738,17 +1065,7 @@ int oarrdss_det_ex_to(const oarrdss_t* A, int32_t singular, dssotinum_t* res){
             info = dgol_small_info(d, 2);
             if (info > 0){ oarrdss_free(&pa); return info; }
         }
-        dssotinum_t a00 = dssoti_init(), a01 = dssoti_init(), a10 = dssoti_init(), a11 = dssoti_init();
-        dssotinum_t t1 = dssoti_init(), t2 = dssoti_init();
-        st = oarrdss_get_item_to(0, 0, a, &a00);
-        if (st == OTI_OK){ st = oarrdss_get_item_to(0, 1, a, &a01); }
-        if (st == OTI_OK){ st = oarrdss_get_item_to(1, 0, a, &a10); }
-        if (st == OTI_OK){ st = oarrdss_get_item_to(1, 1, a, &a11); }
-        if (st == OTI_OK){ st = dssoti_mul_oo_to(&a00, &a11, &t1); }
-        if (st == OTI_OK){ st = dssoti_mul_oo_to(&a01, &a10, &t2); }
-        if (st == OTI_OK){ st = dssoti_sub_oo_to(&t1, &t2, res); }
-        dssoti_free(&a00); dssoti_free(&a01); dssoti_free(&a10); dssoti_free(&a11);
-        dssoti_free(&t1);  dssoti_free(&t2);
+        st = dgol_det_small(a, res);
         oarrdss_free(&pa);
         return st;
     }
@@ -761,12 +1078,12 @@ int oarrdss_det_ex_to(const oarrdss_t* A, int32_t singular, dssotinum_t* res){
             info = dgol_small_info(d, 3);
             if (info > 0){ oarrdss_free(&pa); return info; }
         }
-        st = dgol_det_bird(a, res);
+        st = dgol_det_small(a, res);
         oarrdss_free(&pa);
         return st;
     }
 
-    // n >= 4: LU + slogdet for det0, then det(A) = det0 * exp(sum_{j=1}^trc (-1)^(j-1)/j * tr(M^j)).
+    // n >= 4: LU + slogdet for det0, then det(A) = det0 * exp(L), L from dgol_det_logs.
     {
         uint64_t nn = n * n;
         coeff_t* lu = (coeff_t*)malloc((size_t)nn * sizeof(coeff_t));
@@ -800,82 +1117,9 @@ int oarrdss_det_ex_to(const oarrdss_t* A, int32_t singular, dssotinum_t* res){
         }
         det0 = sgn * exp(logabs);
 
-        {
-            bases_t stk[128], *heap = NULL;
-            const bases_t* pb = oarrdss_bases(a);
-            if (k > 0 && pb == NULL && oarrdss_is_dense(a)){
-                bases_t bu, *buf = stk;
-                if (k > 128){
-                    buf = (bases_t*)malloc((size_t)k * sizeof(bases_t));
-                    if (buf == NULL){
-                        free(ipiv); free(lu); oarrdss_free(&pa);
-                        return OTI_ERR_MEMORY;
-                    }
-                    heap = buf;
-                }
-                for (bu = 0; bu < k; bu++){ buf[bu] = (bases_t)(bu + 1u); }
-                pb = buf;
-            }
-            st = dssoti_create_empty_to(pb, k, trc, &L);
-            free(heap);
-        }
+        st = dgol_det_result(a, &L);
         if (st == OTI_OK && k > 0 && act > 0){
-            coeff_t* M  = (coeff_t*)malloc((size_t)act * (size_t)nn * sizeof(coeff_t));
-            coeff_t* P  = (coeff_t*)malloc((size_t)trc * (size_t)nn * sizeof(coeff_t));
-            coeff_t* P2 = (coeff_t*)malloc((size_t)trc * (size_t)nn * sizeof(coeff_t));
-            if (M == NULL || P == NULL || P2 == NULL){
-                st = OTI_ERR_MEMORY;
-            } else {
-                for (u = 0; u < k && st == OTI_OK; u++){
-                    // M_q = A0^{-1} A_{u, q} for q = 1..act.
-                    for (q = 1; q <= act; q++){
-                        memcpy(M + (size_t)(q - 1u) * (size_t)nn,
-                               oarrdss_data(a) + oarrdss_block_index(k, q, u) * nn,
-                               (size_t)nn * sizeof(coeff_t));
-                    }
-                    if (oti_lapack_fits((uint64_t)act * n)){
-                        oti_dgetrs('N', (int)n, (int)((uint64_t)act * n), lu, (int)n, ipiv, M, (int)n, &info);
-                    } else {
-                        for (q = 1; q <= act; q++){
-                            oti_dgetrs('N', (int)n, (int)n, lu, (int)n, ipiv,
-                                       M + (size_t)(q - 1u) * (size_t)nn, (int)n, &info);
-                            if (info != 0){ break; }
-                        }
-                    }
-                    if (info != 0){ st = (info < 0) ? OTI_ERR_ARGUMENT : info; break; }
-
-                    // P^(1) = M (orders 1..act; orders act+1..trc are 0).
-                    memset(P, 0, (size_t)trc * (size_t)nn * sizeof(coeff_t));
-                    memcpy(P, M, (size_t)act * (size_t)nn * sizeof(coeff_t));
-
-                    for (j = 1; j <= trc; j++){
-                        double c_j = ((j & 1u) ? 1.0 : -1.0) / (double)j;
-                        // Accumulate c_j * tr(P^(j)_p) into L_{u, p} for p = j..trc.
-                        for (p = (ord_t)j; p <= trc; p++){
-                            double tr = 0.0;
-                            const coeff_t* Pp = P + (size_t)(p - 1u) * (size_t)nn;
-                            for (i = 0; i < n; i++){ tr += Pp[i + i * n]; }
-                            L.p_im[dssoti_im_index(k, p, u)] += c_j * tr;
-                        }
-                        if (j == trc){ break; }
-                        // P^(j+1) = P^(j) * M, truncated to order trc.
-                        memset(P2, 0, (size_t)trc * (size_t)nn * sizeof(coeff_t));
-                        for (p = (ord_t)j; p <= trc; p++){
-                            ord_t qhi = (ord_t)(trc - p);
-                            if (act < qhi){ qhi = act; }
-                            for (q = 1; q <= qhi; q++){
-                                oti_dgemm('N', 'N', (int)n, (int)n, (int)n, 1.0,
-                                          P + (size_t)(p - 1u) * (size_t)nn, (int)n,
-                                          M + (size_t)(q - 1u) * (size_t)nn, (int)n,
-                                          1.0, P2 + (size_t)(p + q - 1u) * (size_t)nn, (int)n);
-                            }
-                        }
-                        { coeff_t* sw = P; P = P2; P2 = sw; }
-                    }
-                }
-                L.act_order = trc;
-            }
-            free(P2); free(P); free(M);
+            st = dgol_det_logs(a, lu, ipiv, &L);
         }
 
         if (st == OTI_OK){

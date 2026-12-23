@@ -114,6 +114,13 @@ header, the Fortran module, the Python package and the conda recipe. Use
   Columns where the product would lose accuracy are still solved with the LU factors, so ill-conditioned
   matrices take about as long as before (up to 12% longer for some). The real part is bit-identical;
   derivatives can differ in the last digits.
+- **Determinant of full SoA matrices:** `det(A)` in `pyoti.full.{dense,semisparse}`, single and stacked, for
+  4x4 and larger multiplies by the real inverse when the real part is well conditioned, and computes only
+  traces at the highest order. For well-conditioned 8x8 to 32x32 matrices with 4 or more bases on an Apple M4
+  Pro with 1 thread it is on average 3.6 times as fast with OpenBLAS and 2.3 times with Accelerate; more bases
+  and higher orders gain more. Ill-conditioned matrices use the LU factors as before, with the same or a
+  shorter time in most cases (up to about 10% longer with few first-order derivatives and Accelerate). The
+  real part is bit-identical; derivatives can differ in the last digits.
 - **Diagonal `matmul`:** one `A @ B` of 2-D arrays in `pyoti.diagonal.{semisparse,dense}` runs its bases in
   parallel on the OpenMP threads when that is faster than the threads of BLAS. With 8
   threads and 16 bases on an Apple M4 Pro it is 1.9 to 4.9 times as fast for 32x32 to 128x128 and 1.2 times

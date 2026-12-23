@@ -865,29 +865,6 @@ static int dgol_det_small(const oarrdss_t* a, dssotinum_t* res){
     return OTI_OK;
 }
 
-// b = a^T for n x n column-major matrices, in strips of 16 rows of b.
-static void dgol_transpose(const coeff_t* a, coeff_t* b, uint64_t n){
-    uint64_t jb, i, j;
-    for (jb = 0; jb < n; jb += 16){
-        uint64_t je = (jb + 16 < n) ? jb + 16 : n;
-        for (i = 0; i < n; i++){
-            for (j = jb; j < je; j++){ b[j + i * n] = a[i + j * n]; }
-        }
-    }
-}
-
-// sum_i x[i] * y[i] with 8 partial sums (fixed summation order; vectorizes without -ffast-math).
-static double dgol_dot(const coeff_t* x, const coeff_t* y, uint64_t cnt){
-    double r[8] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-    uint64_t i = 0;
-    int j;
-    for (; i + 8 <= cnt; i += 8){
-        for (j = 0; j < 8; j++){ r[j] += x[i + (uint64_t)j] * y[i + (uint64_t)j]; }
-    }
-    for (; i < cnt; i++){ r[0] += x[i] * y[i]; }
-    return ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-}
-
 typedef struct {
     uint64_t       n;
     ord_t          act, trc;
@@ -933,7 +910,7 @@ static int dgol_det_log_basis(const dgol_det_ws_t* w, const coeff_t* A1, size_t 
         if (use_inv){
             oti_dgemm('N', 'N', n, n, n, 1.0, w->inv, n, A1 + (size_t)(q - 1u) * step, n, 0.0, Mq, n);
         }
-        dgol_transpose(Mq, w->Mt + (size_t)(q - 1u) * (size_t)nn, w->n);
+        oti_tangent_transpose(Mq, w->Mt + (size_t)(q - 1u) * (size_t)nn, w->n);
     }
     for (p = 1; p < trc; p++){
         coeff_t* Sp = w->S + (size_t)(p - 1u) * (size_t)nn;
@@ -952,62 +929,19 @@ static int dgol_det_log_basis(const dgol_det_ws_t* w, const coeff_t* A1, size_t 
         double t = 0.0, tr = 0.0;
         if (p <= act){
             if (use_inv){
-                tr = dgol_dot(w->inv_t, A1 + (size_t)(p - 1u) * step, nn);
+                tr = oti_tangent_dot(w->inv_t, A1 + (size_t)(p - 1u) * step, nn);
             } else {
                 const coeff_t* Mp = w->M + (size_t)(p - 1u) * (size_t)nn;
                 for (i = 0; i < w->n; i++){ tr += Mp[i + i * w->n]; }
             }
         }
         for (q = 1; q < p && q <= qtop; q++){
-            t += (double)q * dgol_dot(w->S + (size_t)(p - q - 1u) * (size_t)nn,
-                                      w->Mt + (size_t)(q - 1u) * (size_t)nn, nn);
+            t += (double)q * oti_tangent_dot(w->S + (size_t)(p - q - 1u) * (size_t)nn,
+                                             w->Mt + (size_t)(q - 1u) * (size_t)nn, nn);
         }
         L[p] = tr + t / (double)p;
     }
     return 0;
-}
-
-// dgol_det_logs multiplies by A0^{-1} only up to this 1-norm condition number and calls dgetrs above it.
-// When A_q cancels against A0^{-1} (A_q = A0 D, D diagonal), the product loses more digits than the
-// triangular solves: 1.6x the error at 300, 2-4x at 1e4, 3-7x at 1e10.
-#define DGOL_DET_INV_COND 300.0
-
-// Computes inv = A0^{-1} and inv_t = A0^{-T} from the LU factors; returns 1 if they are safe to use in
-// place of dgetrs (see DGOL_DET_INV_COND).
-static int dgol_det_inverse(const coeff_t* A0, const coeff_t* lu, const int* ipiv, uint64_t n,
-                            coeff_t* inv, coeff_t* inv_t){
-    double umax = 0.0, umin = HUGE_VAL, na, ni, probe = 0.0;
-    uint64_t i;
-    int info = 0;
-
-    // Two cheap lower bounds skip most ill-conditioned matrices before paying for the inverse:
-    // max |u_ii| / min |u_ii| <= cond(U), and |A0^{-T} x|_inf <= |A0^{-1}|_1 for x = (1, -1, 1, ...).
-    for (i = 0; i < n; i++){
-        double x = fabs(lu[i + i * n]);
-        if (x > umax){ umax = x; }
-        if (x < umin){ umin = x; }
-    }
-    if (!(umax <= DGOL_DET_INV_COND * umin)){ return 0; }
-    na = oti_tangent_norm1(A0, 1, (int64_t)n, n);
-
-    for (i = 0; i < n; i++){ inv_t[i] = (i & 1u) ? -1.0 : 1.0; }
-    oti_dgetrs('T', (int)n, 1, lu, (int)n, ipiv, inv_t, (int)n, &info);
-    if (info != 0){ return 0; }
-    for (i = 0; i < n; i++){
-        double x = fabs(inv_t[i]);
-        if (!(x <= probe)){ probe = x; }
-    }
-    if (!(na * probe <= DGOL_DET_INV_COND)){ return 0; }
-
-    // Solve A0^T X = I rather than A0 X = I: each row of the computed inverse then has a small residual
-    // in inv A0 = I, the side that multiplies A_q.
-    memset(inv_t, 0, (size_t)(n * n) * sizeof(coeff_t));
-    for (i = 0; i < n; i++){ inv_t[i + i * n] = 1.0; }
-    oti_dgetrs('T', (int)n, (int)n, lu, (int)n, ipiv, inv_t, (int)n, &info);
-    if (info != 0){ return 0; }
-    dgol_transpose(inv_t, inv, n);
-    ni = oti_tangent_norm1(inv, 1, (int64_t)n, n);
-    return na * ni <= DGOL_DET_INV_COND;
 }
 
 // Orders 1..trc of log(det A) for all bases, given the LU factors of A0 (n >= 4, k > 0, act > 0).
@@ -1032,7 +966,7 @@ static int dgol_det_logs(const oarrdss_t* a, const coeff_t* lu, const int* ipiv,
 
     // With few blocks A_q the inverse costs more than the solves it replaces.
     use_inv = ((uint64_t)k * act > 1u) && ((uint64_t)k * act * n >= 16u)
-              && dgol_det_inverse(d, lu, ipiv, n, inv, inv_t);
+              && oti_tangent_inverse(d, lu, ipiv, n, inv, inv_t);
 
     w.n = n; w.act = act; w.trc = trc; w.lu = lu; w.ipiv = ipiv;
     w.inv = inv; w.inv_t = inv_t;

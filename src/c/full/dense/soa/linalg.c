@@ -656,150 +656,194 @@ int oarr_inv_to(const oarr_t* A, oarr_t* res, dhelpl_t dhl){
 // -------------------------------------------------------------------------------------------------------
 
 
-// *******************************************************************************************************
-// Adds scale * trace of every imaginary block of P (orders lo..trc) to the coefficients of t (which has
-// the same layout as P: coefficient d of t is block 1 + d of P).
-static void dnol_trace_acc(const coeff_t* P, uint64_t n, ord_t lo, coeff_t scale, otinum_t* t){
-
-    ndir_t d, d0 = sshelp_order_offset(t->nact, lo);
-    ndir_t nimag = sshelp_ndir_total(t->nact, t->trc_order);
-    uint64_t r, sa = n * n;
-    const coeff_t* Pd;
-    coeff_t tr;
-
-    for (d = d0; d < nimag; d++){
-
-        Pd = P + (1 + d) * sa;
-        tr = 0.0;
-
-        for (r = 0; r < n; r++){
-            tr += Pd[r + r * n];
-        }
-
-        t->p_im[d] += scale * tr;
-
-    } // end for
-
-}
-// -------------------------------------------------------------------------------------------------------
-
-
 /// Most blocks of a determinant whose closed-form or trace scratch lives on the stack.
 #define DNOL_DET_STACK 256
 
 // *******************************************************************************************************
-// Transposes nblocks column-major n x n matrices in place from src into dst so tr(A * B) becomes a
-// contiguous dot product over sa = n * n reals.
-static void dnol_transpose_blocks(const coeff_t* src, uint64_t n, ndir_t nblocks, coeff_t* dst){
+// Adds scale * tr(S_i M_j) to the order p + q coefficients of L for every direction i of order p and j of
+// order q. S and Mt start at their real blocks; Mt holds transposes, so a trace is a dot product. With
+// sym (p == q and S = -M) only j >= i is computed.
+static void dnol_trace_pairs(const coeff_t* S, const coeff_t* Mt, uint64_t n, bases_t k, ord_t p, ord_t q,
+                             coeff_t scale, int sym, coeff_t* L, dhelpl_t dhl){
 
-    uint64_t sa = n * n, r, c;
-    ndir_t b;
+    const uint64_t sa = n * n;
+    const ndir_t Np = sshelp_ndir_order(k, p), Nq = sshelp_ndir_order(k, q);
+    const coeff_t *Si = S + (size_t)oarr_block_index(k, p, 0) * sa, *Mj;
+    const coeff_t* Mq = Mt + (size_t)oarr_block_index(k, q, 0) * sa;
+    coeff_t* Lp = L + (oarr_block_index(k, (ord_t)(p + q), 0) - 1);
+    dnok_pairsrc_t src = dnok_pairsrc_init(k, p, q, dhl);
+    bases_t ui[256], uj[256];
+    ndir_t i, j;
 
-    for (b = 0; b < nblocks; b++){
+    dnok_tuple_reset(ui, p);
 
-        const coeff_t* sb = src + (size_t)b * sa;
-        coeff_t* db       = dst + (size_t)b * sa;
+    for (i = 0; i < Np; i++, Si += sa){
 
-        for (c = 0; c < n; c++){
+        if (!dnok_all_zero(Si, sa)){
 
-            for (r = 0; r < n; r++){
-                db[c + r * n] = sb[r + c * n];
+            if (sym){
+                memcpy(uj, ui, (size_t)p * sizeof(bases_t));
+            } else {
+                dnok_tuple_reset(uj, q);
             }
 
-        }
+            j  = sym ? i : 0;
+            Mj = Mq + (size_t)j * sa;
 
-    }
+            for (; j < Nq; j++, Mj += sa){
 
-}
-// -------------------------------------------------------------------------------------------------------
+                Lp[dnok_pair_idx(&src, i, ui, j, uj)] += ((sym && j > i) ? 2.0 * scale : scale)
+                                                         * oti_tangent_dot(Si, Mj, sa);
 
-
-// *******************************************************************************************************
-// Final trace step of dnol_det_lu(): accumulates scale * tr(P_{p_ord, i} * M_{1, j}) into order
-// p_ord + 1 of t, using the transposed order-1 blocks M1T (k blocks of size n * n). When sym_m1 is
-// nonzero (trc == 2, p_ord == 1, P == M), only j >= i is computed.
-static void dnol_trace_mul_acc(const coeff_t* P, const coeff_t* M1T, uint64_t n, bases_t k,
-                               ord_t p_ord, coeff_t scale, int sym_m1, otinum_t* t, dhelpl_t dhl){
-
-    uint64_t sa = n * n, bp, bpq, e;
-    ndir_t Np = sshelp_ndir_order(k, p_ord), i, j;
-    dnok_pairsrc_t src;
-    bases_t ui[256], uj[1];
-
-    if (Np == 0 || k == 0){
-        return;
-    }
-
-    bp  = oarr_block_index(k, p_ord, 0);
-    bpq = oarr_block_index(k, (ord_t)(p_ord + 1), 0);
-    src = dnok_pairsrc_init(k, p_ord, 1, dhl);
-
-    if (sym_m1){
-
-        for (i = 0; i < k; i++){
-
-            const coeff_t* Pi = P + (size_t)(1 + i) * sa;
-
-            if (dnok_all_zero(Pi, sa)){
-                continue;
-            }
-
-            ui[0] = (bases_t)i;
-
-            for (j = i; j < k; j++){
-
-                const coeff_t* M1Tj = M1T + (size_t)j * sa;
-                coeff_t tr = 0.0;
-                coeff_t w  = (j == i) ? scale : 2.0 * scale;
-
-                uj[0] = (bases_t)j;
-
-                for (e = 0; e < sa; e++){
-                    tr += Pi[e] * M1Tj[e];
+                if (src.fallback){
+                    sshelp_next_dir(uj, q, k);
                 }
-
-                t->p_im[(bpq - 1) + dnok_pair_idx(&src, i, ui, j, uj)] += w * tr;
 
             }
 
         }
 
-    } else {
-
-        dnok_tuple_reset(ui, p_ord);
-
-        for (i = 0; i < Np; i++){
-
-            const coeff_t* Pi = P + (size_t)(bp + i) * sa;
-
-            if (!dnok_all_zero(Pi, sa)){
-
-                for (j = 0; j < k; j++){
-
-                    const coeff_t* M1Tj = M1T + (size_t)j * sa;
-                    coeff_t tr = 0.0;
-
-                    uj[0] = (bases_t)j;
-
-                    for (e = 0; e < sa; e++){
-                        tr += Pi[e] * M1Tj[e];
-                    }
-
-                    t->p_im[(bpq - 1) + dnok_pair_idx(&src, i, ui, j, uj)] += scale * tr;
-
-                }
-
-            }
-
-            if (src.fallback){
-                sshelp_next_dir(ui, p_ord, k);
-            }
-
+        if (src.fallback){
+            sshelp_next_dir(ui, p, k);
         }
 
     }
 
     dnok_pairsrc_free(&src);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+uint64_t oti_soa_logdet_blocks(bases_t k, ord_t act, ord_t trc){
+
+    const ord_t top = (ord_t)(trc - 1), qtop = (act < top) ? act : top;
+    uint64_t nb = 2 + sshelp_ndir_total(k, act);                                  // M, A0^{-T}.
+
+    if (top > 0){
+        nb += 1 + sshelp_ndir_total(k, qtop);                                     // M^T.
+    }
+
+    if (top > 1){
+        nb += sshelp_ndir_total(k, top) + dnol_max_ndir(k, top);                  // S, work.
+    }
+
+    return nb;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oti_soa_logdet(const coeff_t* A, uint64_t n, bases_t k, ord_t act, ord_t trc, const coeff_t* lu,
+                   const int* ipiv, coeff_t* buf, coeff_t* L, dhelpl_t dhl){
+
+    const uint64_t sa = n * n;
+    const ord_t top = (ord_t)(trc - 1), qtop = (act < top) ? act : top;
+    const uint64_t Na = sshelp_ndir_total(k, act), Nq = sshelp_ndir_total(k, qtop);
+    coeff_t *M, *S, *Mt, *work, *inv, *inv_t, tr;
+    uint64_t d, r;
+    ord_t p, q;
+    int use_inv, info = 0, status;
+
+    // The unused real blocks of M and S hold A0^{-1} and A0^{-T}.
+    inv   = M = buf;
+    inv_t = S = M + (1 + Na) * sa;
+    Mt        = S + (1 + ((top > 1) ? sshelp_ndir_total(k, top) : 0)) * sa;
+    work      = Mt + (1 + Nq) * sa;
+
+    // With few blocks A_q the inverse and the products cost more than the solves they replace.
+    use_inv = Na > 2 && Na * n >= 28 && oti_tangent_inverse(A, lu, ipiv, n, inv, inv_t);
+
+    // M_q = A0^{-1} A_q and the terms tr(M_p). With the inverse the highest order needs no product.
+    if (use_inv){
+
+        if (Nq > 0){
+            oti_tangent_mul((int)n, (int)(n * Nq), 0, inv, A + sa, M + sa);
+        }
+
+        for (d = 1; d <= Na; d++){
+            L[d - 1] = oti_tangent_dot(inv_t, A + d * sa, sa);
+        }
+
+    } else {
+
+        memcpy(M + sa, A + sa, (size_t)(Na * sa) * sizeof(coeff_t));
+        oti_dgetrs('N', (int)n, (int)(n * Na), lu, (int)n, ipiv, M + sa, (int)n, &info);
+
+        if (info != 0){
+            return OTI_ERR_ARGUMENT;
+        }
+
+        for (d = 1; d <= Na; d++){
+
+            tr = 0.0;
+
+            for (r = 0; r < n; r++){
+                tr += M[d * sa + r + r * n];
+            }
+
+            L[d - 1] = tr;
+
+        }
+
+    }
+
+    for (d = Na; d < sshelp_ndir_total(k, trc); d++){
+        L[d] = 0.0;
+    }
+
+    if (trc == 1){
+        return OTI_OK;
+    }
+
+    for (d = 1; d <= Nq; d++){
+        oti_tangent_transpose(M + d * sa, Mt + d * sa, n);
+    }
+
+    // S_1 = -M_1: only half of the pairs of order 2.
+    dnol_trace_pairs(M, Mt, n, k, 1, 1, -0.5, 1, L, dhl);
+
+    if (trc == 2){
+        return OTI_OK;
+    }
+
+    // S_p = -M_p - sum_s M_s S_{p-s}.
+    for (d = 1; d <= Nq; d++){
+        for (r = 0; r < sa; r++){
+            S[d * sa + r] = -M[d * sa + r];
+        }
+    }
+
+    if (top > qtop){
+        memset(S + (1 + Nq) * sa, 0, (size_t)((sshelp_ndir_total(k, top) - Nq) * sa) * sizeof(coeff_t));
+    }
+
+    for (p = 2; p <= trc; p++){
+
+        for (q = 1; q < p && q <= qtop; q++){
+
+            if (p < trc){
+
+                status = oarr_kernel_matmul_acc(M, q, q, S, (ord_t)(p - q), (ord_t)(p - q), k, top, n, n, n,
+                                                -1.0, S, work, dhl);
+
+                if (status != OTI_OK){
+                    return status;
+                }
+
+            }
+
+            if (p > 2){
+                dnol_trace_pairs(S, Mt, n, k, (ord_t)(p - q), q, (coeff_t)q / p, 0, L, dhl);
+            }
+
+        }
+
+    }
+
+    return OTI_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -815,24 +859,19 @@ static int dnol_det_lu(const oarr_t* A, otinum_t* res, dhelpl_t dhl){
 
     uint64_t n, sa, r;
     bases_t k;
-    ord_t trc, atop, mo;
+    ord_t trc, atop;
     ndir_t nimag = 0, nimag_a = 0, d;
-    coeff_t *LU = NULL, *M = NULL, *P = NULL, *Q = NULL, *work = NULL, *M1T = NULL, *tmp, det0;
-    const coeff_t* Pcur;
+    coeff_t *LU = NULL, *M = NULL, det0;
     coeff_t sign = 1.0, logabs = 0.0;
     coeff_t t_stack[DNOL_DET_STACK];
     int *ipiv = NULL, info = 0, status = DN_OK, t_heap = 0;
     otinum_t t = oti_init();
-    ndarr_t lu_hold, ipiv_hold, m_hold, p_hold, q_hold, work_hold, m1t_hold;
+    ndarr_t lu_hold, ipiv_hold, m_hold;
     void* vp = NULL;
 
     nd_init_empty(&lu_hold);
     nd_init_empty(&ipiv_hold);
     nd_init_empty(&m_hold);
-    nd_init_empty(&p_hold);
-    nd_init_empty(&q_hold);
-    nd_init_empty(&work_hold);
-    nd_init_empty(&m1t_hold);
 
     n   = oarr_nrows(A);
     sa  = n * n;
@@ -912,26 +951,9 @@ static int dnol_det_lu(const oarr_t* A, otinum_t* res, dhelpl_t dhl){
 
     }
 
-    // M = A_re^-1 (A - A_re): imaginary blocks only, all solved with one dgetrs.
-    status = dnol_scratch_reals(1 + nimag, sa, &m_hold, &M);
-
-    if (status != DN_OK){
-        goto cleanup;
-    }
-
-    memset(M, 0, (size_t)sa * sizeof(coeff_t));
-    memcpy(M + sa, oarr_data(A) + sa, (size_t)(nimag_a * sa) * sizeof(coeff_t));
-
-    if (nimag > nimag_a){
-        memset(M + (1 + nimag_a) * sa, 0, (size_t)((nimag - nimag_a) * sa) * sizeof(coeff_t));
-    }
-
-    oti_dgetrs('N', (int)n, (int)(n * nimag_a), LU, (int)n, ipiv, M + sa, (int)n, &info);
-
-    // t = sum_m (-1)^(m+1) tr(M^m) / m (stack-backed up to DNOL_DET_STACK imaginary entries).
+    // t = log(det A / det0) (stack-backed up to DNOL_DET_STACK imaginary entries).
     if (nimag <= DNOL_DET_STACK){
 
-        memset(t_stack, 0, (size_t)nimag * sizeof(coeff_t));
         t.re        = 0.0;
         t.p_im      = t_stack;
         t.nbases    = k;
@@ -951,7 +973,15 @@ static int dnol_det_lu(const oarr_t* A, otinum_t* res, dhelpl_t dhl){
 
     }
 
-    dnol_trace_acc(M, n, 1, 1.0, &t);
+    status = dnol_scratch_reals(oti_soa_logdet_blocks(k, atop, trc), sa, &m_hold, &M);
+
+    if (status == DN_OK){
+        status = oti_soa_logdet(oarr_data(A), n, k, atop, trc, LU, ipiv, M, t.p_im, dhl);
+    }
+
+    if (status != DN_OK){
+        goto cleanup;
+    }
 
     if (trc == 1){
 
@@ -972,74 +1002,6 @@ static int dnol_det_lu(const oarr_t* A, otinum_t* res, dhelpl_t dhl){
 
         goto cleanup;
 
-    } else if (trc == 2){
-
-        status = dnol_scratch_reals(k, sa, &m1t_hold, &M1T);
-
-        if (status != DN_OK){
-            goto cleanup;
-        }
-
-        dnol_transpose_blocks(M + sa, n, k, M1T);
-        dnol_trace_mul_acc(M, M1T, n, k, 1, -0.5, 1, &t, dhl);
-
-    } else {
-
-        status = dnol_scratch_reals(1 + nimag, sa, &q_hold, &Q);
-
-        if (status == DN_OK){
-            status = dnol_scratch_reals(dnol_max_ndir(k, trc), sa, &work_hold, &work);
-        }
-
-        if (status == DN_OK){
-            status = dnol_scratch_reals(k, sa, &m1t_hold, &M1T);
-        }
-
-        if (status == DN_OK && trc >= 4){
-            status = dnol_scratch_reals(1 + nimag, sa, &p_hold, &P);
-        }
-
-        if (status != DN_OK){
-            goto cleanup;
-        }
-
-        Pcur = M;
-
-        for (mo = 2; mo < trc; mo++){
-
-            memset(Q, 0, (size_t)((1 + nimag) * sa) * sizeof(coeff_t));
-            status = oarr_kernel_matmul_acc(Pcur, (ord_t)(mo - 1), trc, M, 1, atop, k, trc, n, n,
-                                            n, 1.0, Q, work, dhl);
-
-            if (status != DN_OK){
-                goto cleanup;
-            }
-
-            dnol_trace_acc(Q, n, mo, ((mo % 2) ? 1.0 : -1.0) / mo, &t);
-
-            if (mo + 1 < trc){
-
-                if (Pcur == M){
-                    Pcur = Q;
-                    Q    = P;
-                } else {
-                    tmp  = (coeff_t*)Pcur;
-                    Pcur = Q;
-                    Q    = tmp;
-                }
-
-            } else {
-
-                Pcur = Q;
-
-            }
-
-        } // end for
-
-        dnol_transpose_blocks(M + sa, n, k, M1T);
-        dnol_trace_mul_acc(Pcur, M1T, n, k, (ord_t)(trc - 1),
-                           ((trc % 2) ? 1.0 : -1.0) / trc, 0, &t, dhl);
-
     }
 
     t.act_order = trc;
@@ -1059,10 +1021,6 @@ cleanup:
     nd_release(&lu_hold);
     nd_release(&ipiv_hold);
     nd_release(&m_hold);
-    nd_release(&p_hold);
-    nd_release(&q_hold);
-    nd_release(&work_hold);
-    nd_release(&m1t_hold);
 
     return status;
 

@@ -502,34 +502,6 @@ int oarrss_inv_to(const oarrss_t* A, oarrss_t* res, dhelpl_t dhl){
 
 
 // *******************************************************************************************************
-// Adds scale * trace of every imaginary block of P (orders lo..trc) to the coefficients of t.
-static void oarrss_linalg_trace_acc(const coeff_t* P, uint64_t n, ord_t lo, coeff_t scale,
-                                    ssotinum_t* t){
-
-    ndir_t d, d0 = sshelp_order_offset(t->nbases, lo);
-    ndir_t nimag = sshelp_ndir_total(t->nbases, t->trc_order);
-    uint64_t r, sa = n * n;
-    const coeff_t* Pd;
-    coeff_t tr;
-
-    for (d = d0; d < nimag; d++){
-
-        Pd = P + (1 + d) * sa;
-        tr = 0.0;
-
-        for (r = 0; r < n; r++){
-            tr += Pd[r + r * n];
-        }
-
-        t->p_im[d] += scale * tr;
-
-    }
-
-}
-// -------------------------------------------------------------------------------------------------------
-
-
-// *******************************************************************************************************
 // Singular check for n <= 3 closed forms (only invoked when the real determinant is exactly 0).
 static int oarrss_linalg_small_info(const coeff_t* a, int64_t step, uint64_t n){
 
@@ -738,126 +710,16 @@ static int oarrss_det_closed(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
 
 
 // *******************************************************************************************************
-// Transposes nblocks column-major n x n matrices from src into dst so tr(A * B) becomes a contiguous
-// dot product over sa = n * n reals.
-static void oarrss_linalg_transpose_blocks(const coeff_t* src, uint64_t n, ndir_t nblocks, coeff_t* dst){
-
-    uint64_t sa = n * n, r, c;
-    ndir_t b;
-
-    for (b = 0; b < nblocks; b++){
-        const coeff_t* sb = src + (size_t)b * sa;
-        coeff_t* db       = dst + (size_t)b * sa;
-        for (c = 0; c < n; c++){
-            for (r = 0; r < n; r++){
-                db[c + r * n] = sb[r + c * n];
-            }
-        }
-    }
-
-}
-// -------------------------------------------------------------------------------------------------------
-
-
-// *******************************************************************************************************
-// Final trace step of oarrss_det_lu(): accumulates scale * tr(P_{p_ord, i} * M_{1, j}) into order
-// p_ord + 1 of t, using the transposed order-1 blocks M1T (k blocks of size n * n). When sym_m1 is
-// nonzero (trc == 2, p_ord == 1, P == M), only j >= i is computed.
-static int oarrss_linalg_trace_mul_acc(const coeff_t* P, const coeff_t* M1T, uint64_t n, bases_t k,
-                                       ord_t p_ord, coeff_t scale, int sym_m1, ssotinum_t* t,
-                                       dhelpl_t dhl){
-
-    uint64_t sa = n * n, bp, bpq, e;
-    ndir_t Np = sshelp_ndir_order(k, p_ord), i, j;
-    oarrss_pairsrc_t src;
-    int status;
-
-    if (Np == 0 || k == 0){
-        return OTI_OK;
-    }
-
-    bp  = oarrss_block_index(k, p_ord, 0);
-    bpq = oarrss_block_index(k, (ord_t)(p_ord + 1), 0);
-    status = oarrss_pairsrc_init(k, p_ord, 1, dhl, &src);
-
-    if (status != OTI_OK){
-        return status;
-    }
-
-    if (sym_m1){
-
-        for (i = 0; i < k; i++){
-
-            const coeff_t* Pi = P + (size_t)(1 + i) * sa;
-
-            if (oarrss_all_zero(Pi, sa)){
-                continue;
-            }
-
-            for (j = i; j < k; j++){
-
-                const coeff_t* M1Tj = M1T + (size_t)j * sa;
-                coeff_t tr = 0.0;
-                coeff_t w  = (j == i) ? scale : 2.0 * scale;
-
-                for (e = 0; e < sa; e++){
-                    tr += Pi[e] * M1Tj[e];
-                }
-
-                t->p_im[(bpq - 1) + oarrss_pairsrc_idx(&src, i, j)] += w * tr;
-
-            }
-
-        }
-
-    } else {
-
-        for (i = 0; i < Np; i++){
-
-            const coeff_t* Pi = P + (size_t)(bp + i) * sa;
-
-            if (!oarrss_all_zero(Pi, sa)){
-
-                for (j = 0; j < k; j++){
-
-                    const coeff_t* M1Tj = M1T + (size_t)j * sa;
-                    coeff_t tr = 0.0;
-
-                    for (e = 0; e < sa; e++){
-                        tr += Pi[e] * M1Tj[e];
-                    }
-
-                    t->p_im[(bpq - 1) + oarrss_pairsrc_idx(&src, i, j)] += scale * tr;
-
-                }
-
-            }
-
-        }
-
-    }
-
-    oarrss_pairsrc_free(&src);
-
-    return OTI_OK;
-
-}
-// -------------------------------------------------------------------------------------------------------
-
-
-// *******************************************************************************************************
 // LU det (n >= 4) for OARR_DET_ERROR with NumPy's slogdet rule sign * exp(sum log|u_ii|).
 static int oarrss_det_lu(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
 
     uint64_t n = oarrss_nrows(A), sa = n * n, r;
     bases_t k = oarrss_nbases(A);
     ord_t trc = oarrss_trc_order(A), act_a = oarrss_act_order(A);
-    ord_t atop = (act_a < trc) ? act_a : trc, mo;
+    ord_t atop = (act_a < trc) ? act_a : trc;
     const coeff_t* ad = oarrss_data(A);
     ndir_t nimag = 0, nimag_a = 0, d;
-    coeff_t *LU = NULL, *M = NULL, *P_buf = NULL, *Q_buf = NULL, *work = NULL, *M1T = NULL;
-    coeff_t *Qcur, *tmp;
-    const coeff_t* Pcur;
+    coeff_t *LU = NULL, *M = NULL;
     coeff_t sign = 1.0, logabs = 0.0, det0;
     int *ipiv = NULL, info = 0, status = 0;
     ssotinum_t t = ssoti_init();
@@ -913,29 +775,17 @@ static int oarrss_det_lu(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
         goto cleanup;
     }
 
-    M = oarrss_linalg_alloc(1 + nimag, sa);
+    M      = oarrss_linalg_alloc(oti_soa_logdet_blocks(k, atop, trc), sa);
+    status = (M == NULL) ? OTI_LINALG_ERR_MEMORY : ssoti_create_empty_to(oarrss_bases(A), k, trc, &t);
 
-    if (M == NULL){
-        status = OTI_LINALG_ERR_MEMORY;
-        goto cleanup;
+    // t = log(det A / det0).
+    if (status == OTI_OK){
+        status = oti_soa_logdet(ad, n, k, atop, trc, LU, ipiv, M, t.p_im, dhl);
     }
-
-    memset(M, 0, (size_t)sa * sizeof(coeff_t));
-    memcpy(M + sa, ad + sa, (size_t)(nimag_a * sa) * sizeof(coeff_t));
-
-    if (nimag > nimag_a){
-        memset(M + (1 + nimag_a) * sa, 0, (size_t)((nimag - nimag_a) * sa) * sizeof(coeff_t));
-    }
-
-    oti_dgetrs('N', (int)n, (int)(n * nimag_a), LU, (int)n, ipiv, M + sa, (int)n, &info);
-
-    status = ssoti_create_empty_to(oarrss_bases(A), k, trc, &t);
 
     if (status != OTI_OK){
         goto cleanup;
     }
-
-    oarrss_linalg_trace_acc(M, n, 1, 1.0, &t);
 
     if (trc == 1){
 
@@ -951,75 +801,6 @@ static int oarrss_det_lu(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
         }
 
         goto cleanup;
-
-    } else if (trc == 2){
-
-        M1T = oarrss_linalg_alloc(k, sa);
-
-        if (M1T == NULL){
-            status = OTI_LINALG_ERR_MEMORY;
-            goto cleanup;
-        }
-
-        oarrss_linalg_transpose_blocks(M + sa, n, k, M1T);
-        status = oarrss_linalg_trace_mul_acc(M, M1T, n, k, 1, -0.5, 1, &t, dhl);
-
-        if (status != OTI_OK){
-            goto cleanup;
-        }
-
-    } else {
-
-        Q_buf = oarrss_linalg_alloc(1 + nimag, sa);
-        work  = oarrss_linalg_alloc(oarrss_linalg_max_ndir(k, trc), sa);
-        M1T   = oarrss_linalg_alloc(k, sa);
-
-        if (trc >= 4){
-            P_buf = oarrss_linalg_alloc(1 + nimag, sa);
-        }
-
-        if (Q_buf == NULL || work == NULL || M1T == NULL || (trc >= 4 && P_buf == NULL)){
-            status = OTI_LINALG_ERR_MEMORY;
-            goto cleanup;
-        }
-
-        Pcur = M;
-        Qcur = Q_buf;
-
-        for (mo = 2; mo < trc; mo++){
-
-            memset(Qcur, 0, (size_t)((1 + nimag) * sa) * sizeof(coeff_t));
-            status = oarrss_kernel_matmul_acc(Pcur, (ord_t)(mo - 1), trc, M, 1, atop, k, trc, n, n,
-                                              n, 1.0, Qcur, work, dhl);
-
-            if (status != 0){
-                goto cleanup;
-            }
-
-            oarrss_linalg_trace_acc(Qcur, n, mo, ((mo % 2) ? 1.0 : -1.0) / mo, &t);
-
-            if (mo + 1 < trc){
-                if (Pcur == M){
-                    Pcur = Qcur;
-                    Qcur = P_buf;
-                } else {
-                    tmp  = (coeff_t*)Pcur;
-                    Pcur = Qcur;
-                    Qcur = tmp;
-                }
-            } else {
-                Pcur = Qcur;
-            }
-
-        }
-
-        oarrss_linalg_transpose_blocks(M + sa, n, k, M1T);
-        status = oarrss_linalg_trace_mul_acc(Pcur, M1T, n, k, (ord_t)(trc - 1),
-                                             ((trc % 2) ? 1.0 : -1.0) / trc, 0, &t, dhl);
-
-        if (status != OTI_OK){
-            goto cleanup;
-        }
 
     }
 
@@ -1037,10 +818,6 @@ cleanup:
     free(LU);
     free(ipiv);
     free(M);
-    free(P_buf);
-    free(Q_buf);
-    free(work);
-    free(M1T);
 
     return status;
 

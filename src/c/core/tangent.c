@@ -27,6 +27,35 @@ static double otn_asum(const coeff_t* x, uint64_t cnt){
 
 
 // *******************************************************************************************************
+// sum_i x[i] * y[i] with 8 partial sums (fixed summation order; vectorizes without -ffast-math).
+double oti_tangent_dot(const coeff_t* x, const coeff_t* y, uint64_t cnt){
+    double r[8] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    uint64_t i = 0;
+    int j;
+    for (; i + 8 <= cnt; i += 8){
+        for (j = 0; j < 8; j++){ r[j] += x[i + (uint64_t)j] * y[i + (uint64_t)j]; }
+    }
+    for (; i < cnt; i++){ r[0] += x[i] * y[i]; }
+    return ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// b = a^T for n x n column-major matrices, in strips of 16 rows of b.
+void oti_tangent_transpose(const coeff_t* a, coeff_t* b, uint64_t n){
+    uint64_t jb, i, j;
+    for (jb = 0; jb < n; jb += 16){
+        uint64_t je = (jb + 16 < n) ? jb + 16 : n;
+        for (i = 0; i < n; i++){
+            for (j = jb; j < je; j++){ b[j + i * n] = a[i + j * n]; }
+        }
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // max_j sum_i |a_ij| for an n x n matrix with strides rs, cs (in elements); NaN if any entry is NaN.
 double oti_tangent_norm1(const coeff_t* a, int64_t rs, int64_t cs, uint64_t n){
     double mx = 0.0;
@@ -133,6 +162,119 @@ static uint64_t otn_cancelled(const coeff_t* r, const coeff_t* x, uint64_t n, ui
         }
     }
     return c;
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// x = A0^{-1} x (trans 0) or x = A0^{-T} x (trans 1) for one vector, given the factors of dgetrf. Costs less
+// than dgetrs, whose overhead for one vector is large.
+static void otn_solve_vec(const coeff_t* lu, const int* ipiv, int n, int trans, coeff_t* x){
+    int i, j;
+
+    if (trans){
+
+        for (j = 0; j < n; j++){
+            x[j] = (x[j] - oti_tangent_dot(lu + (size_t)j * (size_t)n, x, (uint64_t)j))
+                   / lu[(size_t)j * (size_t)n + (size_t)j];
+        }
+
+        for (j = n - 2; j >= 0; j--){
+            x[j] -= oti_tangent_dot(lu + (size_t)j * (size_t)n + j + 1, x + j + 1, (uint64_t)(n - 1 - j));
+        }
+
+    }
+
+    for (i = 0; i < n; i++){
+        int k = trans ? n - 1 - i : i, q = ipiv[k] - 1;
+        double v = x[k];
+        x[k] = x[q];
+        x[q] = v;
+    }
+
+    if (!trans){
+
+        for (j = 0; j < n; j++){
+            const coeff_t* c = lu + (size_t)j * (size_t)n;
+            double v = x[j];
+            for (i = j + 1; i < n; i++){ x[i] -= c[i] * v; }
+        }
+
+        for (j = n - 1; j >= 0; j--){
+            const coeff_t* c = lu + (size_t)j * (size_t)n;
+            double v = x[j] / c[j];
+            for (i = 0; i < j; i++){ x[i] -= c[i] * v; }
+            x[j] = v;
+        }
+
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Tells whether a lower bound of cond_1(A0) is above the limit, from up to 5 solves of one vector: Hager's
+// estimate of |A0^{-1}|_1 (as in dgecon), started from x = (1, -1, 1, ...). na0 = |A0|_1; x and y are
+// scratch vectors.
+static int otn_ill_conditioned(const coeff_t* lu, const int* ipiv, int n, double na0, double limit,
+                               coeff_t* x, coeff_t* y){
+    int i, j, last = -1, round;
+    double big, sum;
+
+    for (i = 0; i < n; i++){ x[i] = (i & 1) ? -1.0 : 1.0; }
+
+    for (round = 0; ; round++){
+
+        // |A0^{-T} x|_inf <= |A0^{-1}|_1 for entries of x in {-1, 1}. Written so that NaN is rejected.
+        otn_solve_vec(lu, ipiv, n, 1, x);
+        for (i = 0, j = 0, big = 0.0; i < n; i++){
+            double v = fabs(x[i]);
+            if (!(v <= big)){ big = v; j = i; }
+        }
+        if (!(na0 * big <= limit)){ return 1; }
+        // A first bound far below the limit is seldom wrong by that much.
+        if (round == 2 || j == last || 8.0 * na0 * big <= limit){ return 0; }
+        last = j;
+
+        // The norm of column j of A0^{-1}.
+        memset(y, 0, (size_t)n * sizeof(coeff_t));
+        y[j] = 1.0;
+        otn_solve_vec(lu, ipiv, n, 0, y);
+        for (i = 0, sum = 0.0; i < n; i++){ sum += fabs(y[i]); }
+        if (!(na0 * sum <= limit)){ return 1; }
+        for (i = 0; i < n; i++){ x[i] = (y[i] < 0.0) ? -1.0 : 1.0; }
+
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oti_tangent_inverse(const coeff_t* A0, const coeff_t* lu, const int* ipiv, uint64_t n, coeff_t* inv,
+                        coeff_t* inv_t){
+    double umax = 0.0, umin = HUGE_VAL, na;
+    uint64_t i;
+    int info = 0;
+
+    // Two cheap lower bounds skip nearly all ill-conditioned matrices before paying for the inverse. The
+    // first: max |u_ii| / min |u_ii| <= cond(U).
+    for (i = 0; i < n; i++){
+        double x = fabs(lu[i + i * n]);
+        if (x > umax){ umax = x; }
+        if (x < umin){ umin = x; }
+    }
+    if (!(umax <= OTI_TANGENT_DET_COND * umin)){ return 0; }
+    na = oti_tangent_norm1(A0, 1, (int64_t)n, n);
+    if (otn_ill_conditioned(lu, ipiv, (int)n, na, OTI_TANGENT_DET_COND, inv_t, inv)){ return 0; }
+
+    // Solve A0^T X = I rather than A0 X = I: each row of the computed inverse then has a small residual
+    // in inv A0 = I, the side that multiplies A_q.
+    memset(inv_t, 0, (size_t)(n * n) * sizeof(coeff_t));
+    for (i = 0; i < n; i++){ inv_t[i + i * n] = 1.0; }
+    oti_dgetrs('T', (int)n, (int)n, lu, (int)n, ipiv, inv_t, (int)n, &info);
+    if (info != 0){ return 0; }
+    oti_tangent_transpose(inv_t, inv, n);
+    return na * oti_tangent_norm1(inv, 1, (int64_t)n, n) <= OTI_TANGENT_DET_COND;
 }
 // -------------------------------------------------------------------------------------------------------
 

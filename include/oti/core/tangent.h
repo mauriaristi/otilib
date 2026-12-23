@@ -25,6 +25,9 @@ extern "C" {
 /// when A_q is A0 with scaled columns.
 #define OTI_TANGENT_GROWTH 15.0
 
+/// Largest cond_1(A0) for which the determinants multiply by A0^{-1} (oti_tangent_inverse()).
+#define OTI_TANGENT_DET_COND 300.0
+
 /// Columns multiplied at a time by solves in place (at least the matrix size).
 #ifndef OTI_TANGENT_COLS
 #define OTI_TANGENT_COLS 256
@@ -76,6 +79,51 @@ void oti_tangent_mul(int n, int m, int sub, const coeff_t* A, const coeff_t* B, 
  * @return The norm, NaN if any entry is NaN.
  */
 double oti_tangent_norm1(const coeff_t* a, int64_t rs, int64_t cs, uint64_t n);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief sum_i x[i] y[i] with 8 partial sums (a fixed summation order).
+ *
+ * @param[in] x   First vector.
+ * @param[in] y   Second vector.
+ * @param[in] cnt Number of elements.
+ *
+ * @return The dot product.
+ */
+double oti_tangent_dot(const coeff_t* x, const coeff_t* y, uint64_t cnt);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief b = a^T for contiguous n x n matrices.
+ *
+ * @param[in]  a Matrix.
+ * @param[out] b Its transpose. Must not overlap @p a.
+ * @param[in]  n Matrix size.
+ */
+void oti_tangent_transpose(const coeff_t* a, coeff_t* b, uint64_t n);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Inverse of the real block for the determinant, when it can replace dgetrs.
+ *
+ * The products A0^{-1} A_q are as accurate as dgetrs (within 2x) only for a well-conditioned A0. When
+ * A_q cancels against A0^{-1} (A_q = A0 D, D diagonal), the error is 1.6x that of dgetrs at
+ * cond_1(A0) = 300, 2-4x at 1e4 and 3-7x at 1e10.
+ *
+ * @param[in]  A0    Real block (contiguous, column-major).
+ * @param[in]  lu    Its LU factors.
+ * @param[in]  ipiv  Pivots of dgetrf.
+ * @param[in]  n     Matrix size (n >= 1, fits a LAPACK int).
+ * @param[out] inv   A0^{-1} (n x n).
+ * @param[out] inv_t A0^{-T} (n x n).
+ *
+ * @return 1 if cond_1(A0) <= OTI_TANGENT_DET_COND; else 0, with the contents of inv and inv_t undefined.
+ */
+int oti_tangent_inverse(const coeff_t* A0, const coeff_t* lu, const int* ipiv, uint64_t n, coeff_t* inv,
+                        coeff_t* inv_t);
 // -------------------------------------------------------------------------------------------------------
 
 

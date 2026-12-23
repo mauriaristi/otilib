@@ -242,8 +242,8 @@ these local documents and are for context only.
     buffer. Strided input is gathered first. `/` stays a division (not a product with `1/val`).
   - **Determinant** (`soa/linalg.c`, `singular='error'`): n = 2, 3 use closed forms on truncated
     polynomials; n >= 4 uses `det0 * exp(L)` with `L` from traces (`dgol_det_log_basis`). `M_q = A0^-1 A_q`
-    comes from a product with `A0^-1` only when cond_1(A0) <= `DGOL_DET_INV_COND` (300), else from
-    `dgetrs`: at higher condition numbers the product is measurably less accurate when `A_q` is `A0` with
+    comes from a product with `A0^-1` only when cond_1(A0) <= `OTI_TANGENT_DET_COND` (300, `oti_tangent_inverse()` in
+    `src/c/core/tangent.c`), else from `dgetrs`: at higher condition numbers the product is measurably less accurate when `A_q` is `A0` with
     scaled columns. `singular='exact'` is Bird's algorithm for every n.
   - **Inverse** (`soa/linalg.c`, `dgol_inv_2d`): order by order from the residual `A X - I`. The tangent
     solve is the product `-X_0 r_p`, checked column by column: where `|X_0| |r_p| > DGOL_INV_GROWTH |X_p|`
@@ -673,6 +673,10 @@ these local documents and are for context only.
   - SoA `inv`, dense and semi-sparse, solves the orders above 0 with `oti_tangent_solve()`
     (`oti/core/tangent.h`): the product with `A0^-1`, and `dgetrs` for the columns that cancel. Its limit is
     `OTI_TANGENT_GROWTH` (15); the diagonal engine keeps 30. `solve` uses `dgetrs` throughout.
+  - SoA `det` for n >= 4, dense and semi-sparse, is `det0 * exp(L)` with `L` from `oti_soa_logdet()`
+    (`dense/soa/linalg.c`), as in the diagonal engine: `S_p = -M_p - sum M_s S_{p-s}`, then traces only at the
+    highest order. `M_q = A0^-1 A_q` is a product when cond_1(A0) <= `OTI_TANGENT_DET_COND` (300), estimated
+    before the inverse is formed, else `dgetrs`; also `dgetrs` for one or two derivative blocks.
   - `det` uses division-free closed forms for n <= 3 and the real LU above. In the default mode
     (`singular='error'`) an exactly singular real part is `info > 0` at every n: at n <= 3 a real
     determinant of exactly 0 is confirmed by a pivoting elimination, so an underflowing determinant
@@ -914,7 +918,7 @@ ctest --output-on-failure
 ./tests/c/test_c_dense_scalar      # otinum_t vs the sotinum_t oracle and semi-sparse (k=11 child)
 ./tests/c/test_c_dense_soa         # oarr_t (SoA) vs the arrso_t oracle and semi-sparse
 ./tests/c/test_c_dense_linalg      # LU / solve / inv / det of oarr_t
-./tests/c/test_c_inv_tangent       # tangent solves of inv, dense and semi-sparse, at all condition numbers
+./tests/c/test_c_inv_tangent       # tangent solves of inv and inverse of det, dense and semi-sparse, at all condition numbers
 ./tests/c/test_c_dense_aos         # arro_t (AoS) vs arrso_t / arrss_t, mixed element orders
 ./tests/c/test_c_dense_utils       # extract, trunc_sub/matmul, dot_product, rom_eval, global layouts,
                                    #   moving_average, interp1d

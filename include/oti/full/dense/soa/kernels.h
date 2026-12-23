@@ -213,6 +213,47 @@ int oti_soa_matmul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, 
 // -------------------------------------------------------------------------------------------------------
 
 
+/**
+ * @brief Scratch blocks of oti_soa_logdet(), each of n * n reals.
+ *
+ * @param[in] k   Number of bases (k >= 1).
+ * @param[in] act Highest order of A that can be nonzero (1 <= act <= trc).
+ * @param[in] trc Truncation order.
+ *
+ * @return The number of blocks.
+ */
+uint64_t oti_soa_logdet_blocks(bases_t k, ord_t act, ord_t trc);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Imaginary coefficients of log(det A) = log(det A0) + L, given the LU factors of the real block.
+ *
+ * Shared by the dense and semi-sparse determinants. With E the operator that multiplies order p by p,
+ * E log(det A) = tr(A^{-1} E A). With M_q = A0^{-1} A_q and I + S = (I + M)^{-1}:
+ *   S_p = -M_p - sum_{s=1}^{p-1} M_s S_{p-s}
+ *   L_p = tr(M_p) + (1/p) sum_{q=1}^{p-1} q tr(S_{p-q} M_q)
+ * so the highest order needs only traces. M_q is a product with A0^{-1}, or dgetrs when
+ * oti_tangent_inverse() rejects A0 or A has few blocks.
+ *
+ * @param[in]     A    Contiguous column-major n x n blocks, real block first.
+ * @param[in]     n    Matrix size (n >= 1; n times the blocks of orders 1..act fits a LAPACK int).
+ * @param[in]     k    Number of bases (k >= 1).
+ * @param[in]     act  Highest order of A that can be nonzero (1 <= act <= trc).
+ * @param[in]     trc  Truncation order.
+ * @param[in]     lu   LU factors of the real block.
+ * @param[in]     ipiv Pivots of dgetrf.
+ * @param[in,out] buf  Scratch of oti_soa_logdet_blocks() blocks.
+ * @param[out]    L    Coefficients of orders 1..trc.
+ * @param[in]     dhl  Direction helper list.
+ *
+ * @return OTI_OK, or the status of oti_soa_matmul_acc().
+ */
+int oti_soa_logdet(const coeff_t* A, uint64_t n, bases_t k, ord_t act, ord_t trc, const coeff_t* lu,
+                   const int* ipiv, coeff_t* buf, coeff_t* L, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
 // -------------------------------------------------------------------------------------------------------
 // ------------------   SHARED RESIDUAL-BASED TIER-2 SOLVERS & KRONECKER   -------------------------------
 // -------------------------------------------------------------------------------------------------------

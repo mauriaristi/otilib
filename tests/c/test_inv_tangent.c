@@ -4,7 +4,10 @@
  *
  * The oracle is the residual, A X - I against |A| |X|, which must stay at rounding level at every
  * condition number. Without the cancellation check it grows with cond(A0) when A_p = A0 D (D diagonal),
- * so random A_p alone would not find a missing check. */
+ * so random A_p alone would not find a missing check.
+ *
+ * Also the inverse used by the determinants, which is accepted only up to a condition number, and the
+ * determinants of both engines. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -382,6 +385,80 @@ static void test_special(void){
 
 
 // *******************************************************************************************************
+// oti_tangent_inverse accepts A0 exactly when cond_1(A0) <= OTI_TANGENT_DET_COND, on both sides of the limit
+// and with NaN; the inverse it returns is accurate, and det gives the same bits in both engines.
+static void test_det(void){
+
+    const bases_t bs[4] = {2, 3, 5, 9};
+    uint64_t n, i;
+    int c, info, accepted = 0, rejected = 0;
+
+    for (n = 4; n <= 40; n += 1 + n / 8){
+        for (c = 0; c < 60; c++){
+
+            const uint64_t nn = n * n;
+            const ord_t m = (ord_t)(1 + c % 4);
+            const uint64_t sz = (1 + sshelp_ndir_total(4, m)) * nn;
+            coeff_t* w = (coeff_t*)malloc((size_t)(5 * nn) * sizeof(coeff_t));
+            coeff_t *LU = w, *X = w + nn, *inv = w + 2 * nn, *inv_t = w + 3 * nn, *A0;
+            int* ipiv = (int*)malloc((size_t)n * sizeof(int));
+            oarr_t A = oarr_init();
+            oarrss_t S = oarrss_zeros(bs, 4, n, n, m);
+            otinum_t d = oti_init();
+            ssotinum_t e = ssoti_init();
+            double cond;
+            int ok;
+
+            CHECK(oarr_zeros_to(4, n, n, m, &A) == OTI_OK, "zeros");
+            A0 = oarr_data(&A);
+
+            for (i = 0; i < sz; i++){ A0[i] = rnd(); }
+            for (i = 0; i < n; i++){ A0[i + i * n] += (c % 2) * 0.05 * (c % 10) * (double)n; }
+
+            memcpy(LU, A0, (size_t)nn * sizeof(coeff_t));
+            oti_dgetrf((int)n, (int)n, LU, (int)n, ipiv, &info);
+            memset(X, 0, (size_t)nn * sizeof(coeff_t));
+            for (i = 0; i < n; i++){ X[i + i * n] = 1.0; }
+            oti_dgetrs('N', (int)n, (int)n, LU, (int)n, ipiv, X, (int)n, &info);
+            cond = oti_tangent_norm1(A0, 1, (int64_t)n, n) * oti_tangent_norm1(X, 1, (int64_t)n, n);
+
+            ok = oti_tangent_inverse(A0, LU, ipiv, n, inv, inv_t);
+            CHECK(ok == (cond <= OTI_TANGENT_DET_COND), "accepted by condition number");
+            accepted += ok;
+            rejected += !ok;
+
+            for (i = 0; ok && i < nn; i++){
+                CHECK(inv[i] == inv_t[(i % n) * n + i / n], "transpose");
+                CHECK(fabs(inv[i] - X[i]) <= 1e-12 * oti_tangent_norm1(X, 1, (int64_t)n, n), "inverse");
+            }
+
+            oarr_set_act_order(&A, m);
+            memcpy(oarrss_data(&S), A0, (size_t)sz * sizeof(coeff_t));
+            oarrss_set_act_order(&S, m);
+            CHECK(oarr_det_to(&A, &d, dhl) == OTI_OK && oarrss_det_to(&S, &e, dhl) == OTI_OK, "det");
+            CHECK(d.re == e.re && memcmp(d.p_im, e.p_im, (size_t)(sz / nn - 1) * sizeof(coeff_t)) == 0,
+                  "semi-sparse det equals dense");
+
+            LU[nn - 1] = NAN;
+            CHECK(!oti_tangent_inverse(A0, LU, ipiv, n, inv, inv_t), "NaN is rejected");
+
+            free(w);
+            free(ipiv);
+            oarr_free(&A);
+            oarrss_free(&S);
+            oti_free(&d);
+            ssoti_free(&e);
+
+        }
+    }
+
+    CHECK(accepted > 100 && rejected > 100, "both sides of the limit");
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 int main(void){
 
     dhelp_load("", &dhl);
@@ -389,6 +466,7 @@ int main(void){
     test_solve();
     test_inv();
     test_special();
+    test_det();
 
     dhelp_free(&dhl);
 

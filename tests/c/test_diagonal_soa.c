@@ -1249,6 +1249,111 @@ static void test_real_operand_rules(void){
 // -------------------------------------------------------------------------------------------------------
 
 
+// *******************************************************************************************************
+// Product by the serial path: a stack of one matrix never runs its bases in parallel. The result is
+// (1, m, n) in F order, so its blocks compare byte by byte with an (m, n) F-order result.
+static int matmul_serial(const oarrdss_t* a, const oarrdss_t* b, oarrdss_t* res){
+    int64_t sh[3] = { 1, a->blocks.shape[1], a->blocks.shape[2] };
+    oarrdss_t v = oarrdss_init();
+    int st = oarrdss_zeros_nd_to(oarrdss_bases(a), oarrdss_nbases(a), 3, sh, ND_LAYOUT_F,
+                                 oarrdss_trc_order(a), &v);
+
+    if (st == OTI_OK){
+        int64_t nb = a->blocks.shape[0], q, i, j;
+        for (q = 0; q < nb; q++){
+            for (j = 0; j < sh[2]; j++){
+                for (i = 0; i < sh[1]; i++){
+                    oarrdss_data(&v)[q * v.blocks.strides[0] + i * v.blocks.strides[2] + j * v.blocks.strides[3]]
+                        = oarrdss_data(a)[q * a->blocks.strides[0] + i * a->blocks.strides[1]
+                                          + j * a->blocks.strides[2]];
+                }
+            }
+        }
+        oarrdss_set_act_order(&v, oarrdss_act_order(a));
+        st = oarrdss_matmul_OO_to(&v, b, res);
+    }
+    oarrdss_free(&v);
+    return st;
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Compares a * b (into a new result, a reused one full of garbage, and a itself) with the serial path.
+static void matmul_check(const oarrdss_t* a, const oarrdss_t* b, const char* label){
+    oarrdss_t ref = oarrdss_init(), r = oarrdss_init();
+    size_t nbytes, i;
+
+    CHECK(matmul_serial(a, b, &ref) == OTI_OK, label);
+    nbytes = (size_t)ref.blocks.shape[0] * (size_t)oarrdss_size(&ref) * sizeof(coeff_t);
+
+    CHECK(oarrdss_matmul_OO_to(a, b, &r) == OTI_OK, label);
+    CHECK(oarrdss_size(&r) == oarrdss_size(&ref) && r.blocks.shape[0] == ref.blocks.shape[0]
+          && oarrdss_act_order(&r) == oarrdss_act_order(&ref), label);
+    CHECK(memcmp(oarrdss_data(&r), oarrdss_data(&ref), nbytes) == 0, label);
+
+    for (i = 0; i < nbytes / sizeof(coeff_t); i++){ oarrdss_data(&r)[i] = NAN; }
+    CHECK(oarrdss_matmul_OO_to(a, b, &r) == OTI_OK, label);
+    CHECK(memcmp(oarrdss_data(&r), oarrdss_data(&ref), nbytes) == 0, label);
+
+    CHECK(oarrdss_copy_to(a, &r) == OTI_OK && oarrdss_matmul_OO_to(&r, b, &r) == OTI_OK, label);
+    CHECK(memcmp(oarrdss_data(&r), oarrdss_data(&ref), nbytes) == 0, label);
+    oarrdss_free(&r);
+    oarrdss_free(&ref);
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// The bases of one matmul may run in parallel (dgoa_mmb_plan): same bytes as the serial path for every
+// thread count, for sizes on both sides of its limits (with OpenBLAS and with Accelerate).
+static void test_matmul_parallel_bases(void){
+    static const struct { int64_t m, k_in, n; bases_t k; } S[] = {
+        { 8, 8, 8, 24 }, { 16, 17, 16, 24 }, { 33, 40, 29, 9 }, { 64, 64, 64, 5 }, { 90, 70, 1, 16 },
+        { 101, 97, 103, 8 }, { 130, 120, 64, 9 }, { 200, 100, 50, 4 }
+    };
+    static const ord_t ORD[][4] = { { 1, 1, 1, 1 }, { 3, 3, 3, 3 }, { 3, 1, 3, 2 }, { 2, 2, 3, 3 }, { 3, 3, 1, 1 },
+                                   { 2, 0, 2, 2 } };
+    static const int TH[] = { 1, 2, 8 };
+    bases_t b1[24], b2[24], b3[24];
+    uint64_t seed = 20261223;
+    size_t is, io, it;
+    int u, set;
+
+    for (u = 0; u < 24; u++){
+        b1[u] = (bases_t)(2 * u + 1);
+        b2[u] = (bases_t)(3 * u + 1);       // some bases in common with b1
+        b3[u] = (bases_t)(2 * u + 2);       // none in common
+    }
+    for (is = 0; is < sizeof(S) / sizeof(S[0]); is++){
+        for (io = 0; io < sizeof(ORD) / sizeof(ORD[0]); io++){
+            for (set = 0; set < 3; set++){
+                const bases_t* bb = (set == 0) ? b1 : ((set == 1) ? b2 : b3);
+                oarrdss_t a = oarrdss_zeros(b1, S[is].k, S[is].m, S[is].k_in, ORD[io][0]);
+                // Different bases also come in a different number.
+                oarrdss_t b = oarrdss_zeros(bb, (set == 0) ? S[is].k : (bases_t)(S[is].k - 1), S[is].k_in, S[is].n, ORD[io][2]);
+                char label[128];
+
+                fill_rand(&a, &seed, -1.0, 1.0, 1.0, ORD[io][1]);
+                fill_rand(&b, &seed, -1.0, 1.0, 1.0, ORD[io][3]);
+                oarrdss_data(&a)[1] = -0.0;
+                for (it = 0; it < sizeof(TH) / sizeof(TH[0]); it++){
+#ifdef _OPENMP
+                    omp_set_num_threads(TH[it]);
+#endif
+                    snprintf(label, sizeof(label), "matmul bases %dx%dx%d k=%d orders %d bases %d threads %d",
+                             (int)S[is].m, (int)S[is].k_in, (int)S[is].n, (int)S[is].k, (int)io, set, TH[it]);
+                    matmul_check(&a, &b, label);
+                }
+                oarrdss_free(&b);
+                oarrdss_free(&a);
+            }
+        }
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
 int main(void){
     dhelpl_t dhl;
     dhelp_load("", &dhl);
@@ -1261,6 +1366,7 @@ int main(void){
     test_real_operand_bits();
     test_real_operand_rules();
     test_products_and_utils(dhl);
+    test_matmul_parallel_bases();
     dhelp_free(&dhl);
 
     if (g_fails == 0){

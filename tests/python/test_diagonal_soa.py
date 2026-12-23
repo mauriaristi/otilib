@@ -221,3 +221,27 @@ def test_real_number_rejects_other_types(mod):
     for bad in ("2", None, 1.0 + 2.0j, [1]):
         with pytest.raises(TypeError):
             a * bad
+
+
+@pytest.mark.parametrize("mod", [dg, dd], ids=["semisparse", "dense"])
+@pytest.mark.parametrize("n", [16, 48, 100])
+def test_matmul_same_bits_as_serial(mod, n):
+    # The bases of one product may run in parallel; a stack of one matrix always takes the serial path.
+    rng = np.random.default_rng(7)
+
+    def rand(labels):
+        a = mod.array(rng.standard_normal((n, n)))
+        for u in labels:
+            a = a + rng.standard_normal((n, n)) * mod.e(u, order=2)
+        return a * a
+
+    a, b = rand(range(1, 9)), rand(range(3, 12))
+    r, ref = a @ b, (a.reshape(1, n, n) @ b)[0]
+    out = mod.zeros((n, n), bases=range(1, 12), order=2) if mod is dg else mod.zeros((n, n), nbases=11, order=2)
+    mod.matmul(a, b, out=out)
+
+    for x in (r, out):
+        np.testing.assert_array_equal(x.real, ref.real)
+        for u in range(1, 12):
+            for d in ([u], [u, u]):
+                np.testing.assert_array_equal(x.get_im(d).real, ref.get_im(d).real)

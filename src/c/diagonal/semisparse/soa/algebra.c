@@ -13,6 +13,16 @@
 #define DGOA_STACK_ELEMS     2048u
 #define DGOA_STACK_TABLE     4096u
 #define DGOA_STACK_TILE_ORD    16u
+// Bases of one matmul in parallel (dgoa_mmb_plan). Least dimension; nanoseconds per dgemm call and per
+// multiply-add; multiply-adds per thread that a threaded dgemm loses to overhead; least bases * order,
+// least multiply-adds and speedup of its own threads with Accelerate, whose matrix units are shared by cores.
+#define DGOA_MMB_MIN_DIM          16
+#define DGOA_MMB_NS_CALL        25.0
+#define DGOA_MMB_NS_MAC         0.05
+#define DGOA_MMB_BLAS_LOSS     6.0e4
+#define DGOA_MMB_ACCEL_BLOCKS      8
+#define DGOA_MMB_ACCEL_MACS    9.0e5
+#define DGOA_MMB_ACCEL_SPEEDUP   1.9
 #define DGOA_INV_LN10       0.4342944819032518276511289 // 1 / ln(10).
 
 static int dgoa_par_elems(uint64_t m, double ns_per_elem, oti_chunk_fn fn, void* arg){
@@ -2012,7 +2022,118 @@ int oarrdss_pow_to(const oarrdss_t* arr1, coeff_t e, oarrdss_t* res){
 // -------------------------     MATMUL, TRANSPOSE, TENSORDOT, KRON     ----------------------------------
 // -------------------------------------------------------------------------------------------------------
 
-static int dgoa_matmul_2d(const oarrdss_t* A, const oarrdss_t* B, oarrdss_t* res){
+// One 2-D product whose bases run in parallel: chunk c computes bases [c * u_chunk, (c + 1) * u_chunk).
+typedef struct {
+    const coeff_t *A, *B;
+    coeff_t* R;
+    const dgok_pair_plan_t* plan;
+    bases_t  ka, kb, u_chunk;
+    ord_t    aa, ab, trc;
+    uint64_t sa, sb, sr;
+    int      m, k_in, n;
+} dgoa_mmb_arg_t;
+
+// R_{u,p} += A_{ia,s} * B_{ib,t} (order 0 is the shared real block).
+static inline void dgoa_mmb_acc(const dgoa_mmb_arg_t* g, bases_t u, int32_t ia, ord_t s, int32_t ib, ord_t t){
+    const coeff_t* As = g->A + ((s == 0) ? 0u : oarrdss_block_index(g->ka, s, (bases_t)ia)) * g->sa;
+    const coeff_t* Bt = g->B + ((t == 0) ? 0u : oarrdss_block_index(g->kb, t, (bases_t)ib)) * g->sb;
+    coeff_t* Rp = g->R + oarrdss_block_index(g->plan->nu, (ord_t)(s + t), u) * g->sr;
+    oti_dgemm('N', 'N', g->m, g->n, g->k_in, 1.0, As, g->m, Bt, g->k_in, 1.0, Rp, g->m);
+}
+
+// All orders >= 1 of the chunk's bases, zeroed first. The products are added in the order of the serial
+// path (A0 * B_t first when the bases are shared, last otherwise), so both paths round alike.
+static int dgoa_mmb_chunk(void* varg, int64_t c, int32_t worker){
+    const dgoa_mmb_arg_t* g = (const dgoa_mmb_arg_t*)varg;
+    bases_t nu = g->plan->nu, u, u0, u1;
+    ord_t p, s, t;
+    (void)worker;
+
+    u0 = (bases_t)((uint64_t)c * g->u_chunk);
+    u1 = (nu - u0 > g->u_chunk) ? (bases_t)(u0 + g->u_chunk) : nu;
+    for (u = u0; u < u1; u++){
+        int path0  = g->plan->path0;
+        int32_t ia = path0 ? (int32_t)u : g->plan->ia[u];
+        int32_t ib = path0 ? (int32_t)u : g->plan->ib[u];
+
+        for (p = 1; p <= g->trc; p++){
+            memset(g->R + oarrdss_block_index(nu, p, u) * g->sr, 0, (size_t)g->sr * sizeof(coeff_t));
+        }
+        if (path0){
+            for (t = 1; t <= g->ab; t++){ dgoa_mmb_acc(g, u, ia, 0, ib, t); }
+        }
+        if (ia >= 0){
+            for (s = 1; s <= g->aa; s++){
+                ord_t thi = (ord_t)(g->trc - s);
+                if (g->ab < thi){ thi = g->ab; }
+                if (ib < 0){ thi = 0; }
+                for (t = 0; t <= thi; t++){ dgoa_mmb_acc(g, u, ia, s, ib, t); }
+            }
+        }
+        if (!path0 && ib >= 0){
+            for (t = 1; t <= g->ab; t++){ dgoa_mmb_acc(g, u, ia, 0, ib, t); }
+        }
+    }
+    return OTI_OK;
+}
+
+// Workers and chunks for the bases of one product, or 0 to keep the serial path, where BLAS may use its
+// own threads. The limits were measured on an Apple M4 Pro; both paths give the same result.
+// Thin products always stay serial: BLAS computes them by other routines, and the serial path, which
+// passes all A0 * B_t to one dgemm, could then round differently.
+static int32_t dgoa_mmb_plan(dgoa_mmb_arg_t* g, int64_t* p_nch){
+    double macs = (double)g->m * (double)g->k_in * (double)g->n;
+    double both = 0.0, total = 0.0, ns, uc, speedup, blas, wmax;
+    bases_t nu = g->plan->nu, u;
+    int32_t w;
+    ord_t s;
+    int accel;
+
+    if (nu < 2 || g->trc < 1 || g->m < DGOA_MMB_MIN_DIM || g->k_in < DGOA_MMB_MIN_DIM
+        || g->n < DGOA_MMB_MIN_DIM){
+        return 0;
+    }
+    if ((oti_blas_caps() & (OTI_BLAS_CAP_LOCAL_CONTROL | OTI_BLAS_CAP_OMP_NESTED)) == 0){
+        return 0;
+    }
+    accel = (oti_lapack_provider()->vendor == OTI_LAPACK_VENDOR_ACCELERATE);
+    if (accel && ((uint64_t)nu * g->trc < DGOA_MMB_ACCEL_BLOCKS || macs < DGOA_MMB_ACCEL_MACS)){
+        return 0;
+    }
+
+    // Products of all bases: (s, t) with 1 <= s + t <= trc in a shared basis, aa or ab of them in a
+    // basis of one operand. ns is the average cost of a basis.
+    for (s = 0; s <= g->aa; s++){
+        ord_t thi = (ord_t)(g->trc - s);
+        both += (double)((g->ab < thi) ? g->ab : thi) + ((s > 0) ? 1.0 : 0.0);
+    }
+    if (g->plan->path0){
+        total = both * (double)nu;
+    } else {
+        for (u = 0; u < nu; u++){
+            total += (g->plan->ib[u] < 0) ? (double)g->aa : ((g->plan->ia[u] < 0) ? (double)g->ab : both);
+        }
+    }
+    ns = total / (double)nu * (DGOA_MMB_NS_CALL + DGOA_MMB_NS_MAC * macs);
+    if (!(ns > 0.0)){ return 0; }
+
+    uc = DGOA_TASK_TARGET_NS / ns;
+    g->u_chunk = (uc < 1.0) ? 1 : ((uc >= (double)nu) ? nu : (bases_t)uc);
+    *p_nch = oti_exec_nchunks((int64_t)nu, (int64_t)g->u_chunk);
+    w = oti_exec_plan(NULL, *p_nch, 1, ns * (double)g->u_chunk);
+    if (w < 2){ return 0; }
+
+    // Few bases or very large matrices: the threads of BLAS (as many as ours, if the user did not say
+    // otherwise) do as well as one thread per basis, or better. 1.2 is the margin of the estimate.
+    wmax    = (double)oti_exec_max_workers(NULL);
+    speedup = (double)nu / ((double)oti_exec_nchunks(*p_nch, w) * (double)g->u_chunk);
+    if (speedup * both > total){ speedup = total / both; }      // a shared basis is one task.
+    blas    = accel ? DGOA_MMB_ACCEL_SPEEDUP : 1.2 * wmax / (1.0 + DGOA_MMB_BLAS_LOSS * wmax * wmax / macs);
+    return (speedup > blas) ? w : 0;
+}
+
+// par: the bases may run in parallel (a single matmul; the other callers stay serial).
+static int dgoa_matmul_2d(const oarrdss_t* A, const oarrdss_t* B, int par, oarrdss_t* res){
     oarrdss_t pa, pb, local;
     const oarrdss_t *ua = A, *ub = B;
     dgok_pair_plan_t plan;
@@ -2021,6 +2142,9 @@ static int dgoa_matmul_2d(const oarrdss_t* A, const oarrdss_t* B, oarrdss_t* res
     dgob_shape_t S;
     coeff_t *R;
     bases_t u;
+    dgoa_mmb_arg_t g;
+    int64_t nch = 0;
+    int32_t workers = 0;
     int st;
 
     oarrdss_init_empty(&pa);
@@ -2080,11 +2204,27 @@ static int dgoa_matmul_2d(const oarrdss_t* A, const oarrdss_t* B, oarrdss_t* res
     sb = k_in * n;
     sr = m * n;
     R  = oarrdss_data(&local);
+    if (par && oti_lapack_fits(m) && oti_lapack_fits(k_in) && oti_lapack_fits(n)){
+        g.A = oarrdss_data(ua); g.B = oarrdss_data(ub); g.R = R;
+        g.plan = &plan;
+        g.ka = oarrdss_nbases(ua); g.kb = oarrdss_nbases(ub);
+        g.aa = aa; g.ab = ab; g.trc = trc;
+        g.sa = sa; g.sb = sb; g.sr = sr;
+        g.m = (int)m; g.k_in = (int)k_in; g.n = (int)n;
+        workers = dgoa_mmb_plan(&g, &nch);
+    }
     if (sr > 0){
-        memset(R, 0, (size_t)local.blocks.shape[0] * (size_t)sr * sizeof(coeff_t));
+        // The chunks zero their own blocks.
+        size_t nz = (workers >= 2) ? (size_t)1 : (size_t)local.blocks.shape[0];
+        memset(R, 0, nz * (size_t)sr * sizeof(coeff_t));
     }
 
-    if (m > 0 && n > 0 && k_in > 0){
+    if (workers >= 2){
+        oti_ctx run = *oti_ctx_default();
+        run.exec.nthreads = workers;
+        oti_dgemm('N', 'N', g.m, g.n, g.k_in, 1.0, g.A, g.m, g.B, g.k_in, 1.0, R, g.m);
+        st = oti_parallel_for_blas(&run, nch, dgoa_mmb_chunk, &g);
+    } else if (m > 0 && n > 0 && k_in > 0){
         if (plan.path0){
             st = oarrdss_kernel_matmul_acc(oarrdss_data(ua), 0, aa,
                                            oarrdss_data(ub), 0, ab,
@@ -2188,7 +2328,7 @@ static int dgoa_bmm_chunk(void* varg, int64_t idx, int32_t worker){
     vb.meta = g->B->meta; vb.cap = g->B->cap; vb.flags = OARR_VIEW;
     nd_update_flags(&vb.blocks);
 
-    st = dgoa_matmul_2d(&va, &vb, &tmp);
+    st = dgoa_matmul_2d(&va, &vb, 0, &tmp);
     if (st == OTI_OK){
         uint64_t b, nb = (uint64_t)g->R->blocks.shape[0];
         uint64_t sr = g->m * g->n;
@@ -2259,7 +2399,7 @@ int oarrdss_matmul_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t
     }
 
     if (na == 2 && nb == 2){
-        st = dgoa_matmul_2d(arr1, arr2, &local);
+        st = dgoa_matmul_2d(arr1, arr2, 1, &local);
         if (st == OTI_OK && (promote_a || promote_b)){
             int64_t sh[2];
             int32_t rdim = 0;
@@ -2499,7 +2639,7 @@ int oarrdss_tensordot_to(const oarrdss_t* A, const oarrdss_t* B, int32_t naxes,
     sh_b2[0] = K; sh_b2[1] = N;
     if (st == OTI_OK){ st = oarrdss_reshape_copy_to(&va, 2, sh_a2, ND_LAYOUT_C, &m1); }
     if (st == OTI_OK){ st = oarrdss_reshape_copy_to(&vb, 2, sh_b2, ND_LAYOUT_C, &m2); }
-    if (st == OTI_OK){ st = dgoa_matmul_2d(&m1, &m2, &prod); }
+    if (st == OTI_OK){ st = dgoa_matmul_2d(&m1, &m2, 0, &prod); }
     if (st == OTI_OK){
         oarrdss_t out_r;
         oarrdss_init_empty(&out_r);

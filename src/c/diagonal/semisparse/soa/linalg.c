@@ -833,7 +833,7 @@ static int dgol_det_bird(const oarrdss_t* A, dssotinum_t* res){
             if (st != OTI_OK){ break; }
             oarrdss_set_act_order(&mu, oarrdss_act_order(&X));
         }
-        st = dgoa_matmul_2d(&mu, &As, &tmp);
+        st = dgoa_matmul_2d(&mu, &As, 0, &tmp);
         if (st == OTI_OK){
             dgob_move(&tmp, &X);
         }

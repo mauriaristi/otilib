@@ -133,9 +133,63 @@ static void test_concurrent_pthreads(void){
     }
 }
 
+// One matmul large enough to run its bases in parallel, called from several user threads at once.
+typedef struct {
+    const oarrdss_t *a, *b, *ref;
+    int fails;
+} matmul_arg_t;
+
+static void* matmul_worker(void* varg){
+    matmul_arg_t* w = (matmul_arg_t*)varg;
+    size_t nbytes = (size_t)w->ref->blocks.shape[0] * (size_t)oarrdss_size(w->ref) * sizeof(coeff_t);
+    int iter;
+    for (iter = 0; iter < 10; iter++){
+        oarrdss_t r = oarrdss_init();
+        if (oarrdss_matmul_OO_to(w->a, w->b, &r) != OTI_OK
+            || memcmp(oarrdss_data(&r), oarrdss_data(w->ref), nbytes) != 0){ w->fails++; }
+        oarrdss_free(&r);
+    }
+    return NULL;
+}
+
+static void test_matmul_bases(void){
+    enum { NTHREADS = 4, N = 100, K = 8, M = 2 };
+    const bases_t bs[K] = {1, 2, 3, 4, 5, 6, 7, 8};
+    int64_t sh[3] = {1, N, N};
+    oarrdss_t a = oarrdss_zeros(bs, K, N, N, M), a1 = oarrdss_init(), ref = oarrdss_init();
+    size_t nc = (size_t)(1 + K * M) * N * N, i;
+    pthread_t th[NTHREADS];
+    matmul_arg_t args[NTHREADS];
+    int t;
+
+    // The reference is a stack of one matrix, which always takes the serial path.
+    CHECK(oarrdss_zeros_nd_to(bs, K, 3, sh, ND_LAYOUT_F, M, &a1) == OTI_OK, "alloc stack");
+    for (i = 0; i < nc; i++){ oarrdss_data(&a)[i] = oarrdss_data(&a1)[i] = sin(0.37 * (double)i); }
+    oarrdss_set_act_order(&a, M);
+    oarrdss_set_act_order(&a1, M);
+    CHECK(oarrdss_matmul_OO_to(&a1, &a, &ref) == OTI_OK, "matmul reference");
+
+    for (t = 0; t < NTHREADS; t++){
+        args[t].a = &a; args[t].b = &a; args[t].ref = &ref; args[t].fails = 0;
+    }
+    matmul_worker(&args[0]);
+    CHECK(args[0].fails == 0, "matmul bases bit-identical");
+    for (t = 0; t < NTHREADS; t++){
+        CHECK(pthread_create(&th[t], NULL, matmul_worker, &args[t]) == 0, "pthread_create");
+    }
+    for (t = 0; t < NTHREADS; t++){
+        pthread_join(th[t], NULL);
+        CHECK(args[t].fails == 0, "concurrent matmul bit-identical");
+    }
+    oarrdss_free(&ref);
+    oarrdss_free(&a1);
+    oarrdss_free(&a);
+}
+
 int main(void){
     test_determinism_large();
     test_concurrent_pthreads();
+    test_matmul_bases();
     oti_exec_shutdown();
 
     if (g_fails == 0){

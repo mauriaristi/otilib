@@ -251,6 +251,12 @@ these local documents and are for context only.
     grows with cond(A0) when `A_q` is `A0` with scaled columns; test changes with that case, random `A_q`
     hides it. `solve` and `lu_solve` never form `A0^-1`. `dgol_mul` replaces `dgemm` by unrolled loops for
     small n (up to 15 on arm64, 8 elsewhere).
+  - **Matrix product** (`soa/algebra.c`, `dgoa_matmul_2d`): a single 2-D `matmul` may run its bases in
+    parallel through `oti_parallel_for_blas` (`dgoa_mmb_chunk`). `dgoa_mmb_plan` keeps the serial path, with
+    BLAS's own threads, for small, thin (a dimension below 16) or very large matrices and for few bases;
+    Accelerate has its own limits because cores share its matrix units. Both paths must add the products
+    in the same order (results are compared byte by byte). `tensordot`, exact `det` and the matrices of a
+    stack pass `par = 0`. This covers `matmul` only: threading `inv`, `det` or `solve` needs a decision.
   - **Conversions, I/O, FEM, and benchmarks**: closed-form hockey-stick conversions (`sshelp_comb`)
     to/from `full.{dense,semisparse,sparse}` (lossless diagonal -> full embedding; full -> diagonal
     projection); `'OTG'` v1 binary format (`DGIO_SUB_BASES = 1`, `DGIO_SUB_DENSE = 2`, reserved
@@ -453,7 +459,8 @@ these local documents and are for context only.
   constants are declared in `dense.pxi` only to avoid duplicate Cython enum names.
 - **OpenMP vs. threaded BLAS: don't nest them.** Elementwise operations (scalar kernels run over
   array elements) parallelize with OpenMP; SoA `matmul` and `solve`/`inv`/`det` (one `dgemm` /
-  `dgetrf` per order) rely on BLAS's own threading instead. Running both nested oversubscribes the
+  `dgetrf` per order) rely on BLAS's own threading instead (exception: the bases of one diagonal
+  `matmul`, with BLAS kept serial inside the workers). Running both nested oversubscribes the
   machine. Set `OMP_NUM_THREADS` for the OpenMP side and `OPENBLAS_NUM_THREADS` /
   `VECLIB_MAXIMUM_THREADS` (OpenBLAS / Accelerate, matching the linked LAPACK vendor -- see
   "Choosing the LAPACK" above) for the BLAS side; don't set both to the machine's full core count

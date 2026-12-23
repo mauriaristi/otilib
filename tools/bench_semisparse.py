@@ -33,6 +33,10 @@ ORDERS = (1, 2, 3, 4, 6, 8, 10)
 SIZES = (10, 100, 1000)
 SCALAR_OPS = ("mul", "add", "div", "sin", "exp", "pow")
 ARRAY_OPS = ("mul", "matmul", "solve", "inv", "det")
+# (op, relation) of the element assignment cases, run with ASSIGN_K bases at order ASSIGN_ORDER.
+ASSIGN_CASES = (("from_scalar", "same"), ("set_item", "same"), ("set_item", "interleaved"))
+ASSIGN_K = 5
+ASSIGN_ORDER = 16
 FILLS = ("full", "separable", "first")
 RELATIONS = ("same", "leading", "interleaved")
 BACKENDS = ("sparse", "dense", "semisparse_scalar", "semisparse_aos", "semisparse_soa")
@@ -364,6 +368,21 @@ def run_case(case, repeat):
                      "exp": lambda: module.exp(left), "pow": lambda: left ** 1.5}
             call = calls[op]
 
+        elif kind == "assign":
+
+            # left's bases and right's: a relation other than "same" makes the write a remap
+            mat = module.array([left + right])
+
+            if op == "from_scalar":
+
+                call = lambda: module.array(left)
+
+            else:
+
+                call = lambda: mat.__setitem__(0, right)
+
+            # end if
+
         else:
 
             mat = matrix(module, case, left)
@@ -606,6 +625,20 @@ def grid(args):
     sizes = (10,) if args.quick else SIZES
     fills = ("full", "separable") if args.quick else FILLS
     relations = ("same", "leading") if args.quick else RELATIONS
+
+    if "semisparse_soa" in args.backends:
+
+        slots = coefficient_count(ASSIGN_K, ASSIGN_ORDER)
+
+        for op, relation in ASSIGN_CASES:
+
+            case = {"backend": "semisparse_soa", "kind": "assign", "op": op, "n": 1, "k": ASSIGN_K,
+                    "order": ASSIGN_ORDER, "fill": "full", "relation": relation}
+            yield case, "coefficient_cap" if slots > args.coeff_cap else None
+
+        # end for
+
+    # end if
 
     for backend, k, order in itertools.product(args.backends, bases, orders):
 

@@ -1436,21 +1436,19 @@ static int dgob_get_elem_offset(const oarrdss_t* arr, int64_t off, dssotinum_t* 
     return OTI_OK;
 }
 
-int oarrdss_get_elem_to(const oarrdss_t* arr, int32_t n, const int64_t* index, dssotinum_t* res){
-    int64_t off = 0;
+// Offset (in reals from element 0 of a block) of the element at `index` of `a`.
+static int dgob_elem_offset(const oarrdss_t* a, int32_t n, const int64_t* index, int64_t* off){
+    int64_t o = 0;
     int32_t d;
 
-    if (arr == NULL || res == NULL || dgob_check_kind(arr) != OTI_OK){
-        return OTI_ERR_ARGUMENT;
-    }
-    if (n != oarrdss_ndim(arr)){
+    if (n != oarrdss_ndim(a)){
         return OTI_ERR_INDEX;
     }
     if (n > 0 && index == NULL){
         return OTI_ERR_ARGUMENT;
     }
     for (d = 0; d < n; d++){
-        int64_t ext = arr->blocks.shape[1 + d];
+        int64_t ext = a->blocks.shape[1 + d];
         int64_t idx = index[d];
         if (idx < 0){
             idx += ext;
@@ -1458,9 +1456,34 @@ int oarrdss_get_elem_to(const oarrdss_t* arr, int32_t n, const int64_t* index, d
         if (idx < 0 || idx >= ext){
             return OTI_ERR_INDEX;
         }
-        off += idx * arr->blocks.strides[1 + d];
+        o += idx * a->blocks.strides[1 + d];
     }
-    return dgob_get_elem_offset(arr, off, res);
+    *off = o;
+    return OTI_OK;
+}
+
+// Offset of element (i, j) of an array of rank 0, 1 or 2 (OTI_ERR_INDEX above).
+static int dgob_item_offset(const oarrdss_t* a, uint64_t i, uint64_t j, int64_t* off){
+    int64_t idx[2];
+    int32_t n = oarrdss_ndim(a);
+
+    if (i >= oarrdss_nrows(a) || j >= oarrdss_ncols(a)){
+        return OTI_ERR_INDEX;
+    }
+    idx[0] = (int64_t)i;
+    idx[1] = (int64_t)j;
+    return dgob_elem_offset(a, (n < 2) ? n : 2, idx, off);
+}
+
+int oarrdss_get_elem_to(const oarrdss_t* arr, int32_t n, const int64_t* index, dssotinum_t* res){
+    int64_t off = 0;
+    int st;
+
+    if (arr == NULL || res == NULL || dgob_check_kind(arr) != OTI_OK){
+        return OTI_ERR_ARGUMENT;
+    }
+    st = dgob_elem_offset(arr, n, index, &off);
+    return (st == OTI_OK) ? dgob_get_elem_offset(arr, off, res) : st;
 }
 
 int oarrdss_get_item_to(uint64_t i, uint64_t j, const oarrdss_t* arr, dssotinum_t* res){
@@ -1491,39 +1514,93 @@ dssotinum_t oarrdss_get_item(uint64_t i, uint64_t j, const oarrdss_t* arr){
     return r;
 }
 
-static void dgob_put_elem(oarrdss_t* dst, int64_t off, const dssotinum_t* num){
-    bases_t kd = oarrdss_nbases(dst), u;
+// Writes `num` into element offset `off` of `dst`, whose layout already holds num's: OTI_ERR_ARGUMENT if
+// a base is missing (orders above dst's are dropped). On error the element is unchanged.
+static int dgob_put_elem(oarrdss_t* dst, int64_t off, const dssotinum_t* num){
+    bases_t kd = oarrdss_nbases(dst), kn = num->nbases, u;
+    const bases_t *ab = oarrdss_bases(dst), *nb = num->p_bases;
+    int32_t pos_stk[128], *pos = pos_stk;
     ord_t trc = oarrdss_trc_order(dst), top, p;
-    uint64_t nb = 1u + (uint64_t)kd * (uint64_t)trc, b;
+    uint64_t nblocks = 1u + (uint64_t)kd * (uint64_t)trc, b;
     int64_t bs = oarrdss_bstride(dst);
     coeff_t* d = oarrdss_data(dst) + off;
+    int leading = 1;
 
-    for (b = 1; b < nb; b++){
-        d[(int64_t)b * bs] = 0.0;
-    }
-    d[0] = num->re;
     top = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
     if (top > trc){
         top = trc;
     }
-    if (top > 0 && num->nbases > 0 && num->p_im != NULL){
-        for (u = 0; u < num->nbases; u++){
-            bases_t base = (num->p_bases != NULL) ? num->p_bases[u] : (bases_t)(u + 1u);
-            int32_t du = dgob_find_base(dst, base);
-            if (du < 0){
-                continue;
-            }
-            for (p = 1; p <= top; p++){
-                uint64_t blk = oarrdss_block_index(kd, p, (bases_t)du);
-                d[(int64_t)blk * bs] = num->p_im[dssoti_im_index(num->nbases, p, u)];
+    if (kn == 0 || num->p_im == NULL){
+        top = 0;
+    }
+
+    // Leading bases keep their positions. NULL labels are 1..k; labels are strictly increasing, so a
+    // list is 1..kn when its last one is kn.
+    if (top > 0){
+        if (kn > kd){
+            leading = 0;
+        } else if (nb != NULL && ab != NULL){
+            leading = (memcmp(nb, ab, (size_t)kn * sizeof(bases_t)) == 0);
+        } else {
+            leading = ((nb == NULL || nb[kn - 1] == kn) && (ab == NULL || ab[kn - 1] == kn));
+        }
+    }
+
+    // Everything that can fail comes before the first write.
+    if (!leading){
+        if (kn > 128){
+            pos = (int32_t*)malloc((size_t)kn * sizeof(int32_t));
+            if (pos == NULL){
+                return OTI_ERR_MEMORY;
             }
         }
+        for (u = 0; u < kn; u++){
+            pos[u] = dgob_find_base(dst, (nb != NULL) ? nb[u] : (bases_t)(u + 1u));
+            if (pos[u] < 0){
+                if (pos != pos_stk){ free(pos); }
+                return OTI_ERR_ARGUMENT;
+            }
+        }
+    }
+
+    for (b = 1; b < nblocks; b++){
+        d[(int64_t)b * bs] = 0.0;
+    }
+    d[0] = num->re;
+
+    for (p = 1; p <= top; p++){
+        const coeff_t* S = num->p_im + dssoti_im_index(kn, p, 0);
+        coeff_t* D = d + (int64_t)oarrdss_block_index(kd, p, 0) * bs;
+        if (leading){
+            for (u = 0; u < kn; u++){
+                D[(int64_t)u * bs] = S[u];
+            }
+        } else {
+            for (u = 0; u < kn; u++){
+                D[(int64_t)pos[u] * bs] = S[u];
+            }
+        }
+    }
+
+    if (pos != pos_stk){ free(pos); }
+    if (top > 0){
         oarrdss_raise_act(dst, top);
     }
+    return OTI_OK;
+}
+
+// Grows `dst` to num's bases and truncation order (OTI_ERR_BUSY through a view), then writes the element.
+static int dgob_grow_put(oarrdss_t* dst, int64_t off, const dssotinum_t* num){
+    // Implicit labels 1..k can only grow a dense layout; dgob_put_elem() checks them otherwise.
+    bases_t k = (num->p_bases == NULL && !oarrdss_is_dense(dst)) ? 0 : num->nbases;
+    int st = oarrdss_grow_layout(dst, num->p_bases, k, num->trc_order);
+
+    // A growth moves the buffer, not the element offsets.
+    return (st == OTI_OK) ? dgob_put_elem(dst, off, num) : st;
 }
 
 int oarrdss_set_item(const dssotinum_t* num, uint64_t i, uint64_t j, oarrdss_t* arr){
-    int64_t off;
+    int64_t off = 0;
     int st;
     if (num == NULL || arr == NULL || dgob_check_kind(arr) != OTI_OK){
         return OTI_ERR_ARGUMENT;
@@ -1531,30 +1608,13 @@ int oarrdss_set_item(const dssotinum_t* num, uint64_t i, uint64_t j, oarrdss_t* 
     if (!(arr->blocks.flags & ND_WRITEABLE)){
         return OTI_ERR_READONLY;
     }
-    if (i >= oarrdss_nrows(arr) || j >= oarrdss_ncols(arr)){
-        return OTI_ERR_INDEX;
-    }
-    if (num->nbases > 0){
-        if (num->p_bases != NULL){
-            st = oarrdss_grow_layout(arr, num->p_bases, num->nbases, oarrdss_trc_order(arr));
-            if (st != OTI_OK){
-                return st;
-            }
-        }
-    }
-    if (oarrdss_ndim(arr) == 0){
-        off = 0;
-    } else if (oarrdss_ndim(arr) == 1){
-        off = (int64_t)i * arr->blocks.strides[1];
-    } else {
-        off = (int64_t)i * arr->blocks.strides[1] + (int64_t)j * arr->blocks.strides[2];
-    }
-    dgob_put_elem(arr, off, num);
-    return OTI_OK;
+    st = dgob_item_offset(arr, i, j, &off);
+    return (st == OTI_OK) ? dgob_grow_put(arr, off, num) : st;
 }
 
 int oarrdss_set_item_r(coeff_t val, uint64_t i, uint64_t j, oarrdss_t* arr){
-    int64_t off, bs;
+    int64_t off = 0, bs;
+    int st;
     uint64_t nb, b;
     coeff_t* d;
 
@@ -1564,15 +1624,9 @@ int oarrdss_set_item_r(coeff_t val, uint64_t i, uint64_t j, oarrdss_t* arr){
     if (!(arr->blocks.flags & ND_WRITEABLE)){
         return OTI_ERR_READONLY;
     }
-    if (i >= oarrdss_nrows(arr) || j >= oarrdss_ncols(arr)){
-        return OTI_ERR_INDEX;
-    }
-    if (oarrdss_ndim(arr) == 0){
-        off = 0;
-    } else if (oarrdss_ndim(arr) == 1){
-        off = (int64_t)i * arr->blocks.strides[1];
-    } else {
-        off = (int64_t)i * arr->blocks.strides[1] + (int64_t)j * arr->blocks.strides[2];
+    st = dgob_item_offset(arr, i, j, &off);
+    if (st != OTI_OK){
+        return st;
     }
     bs = oarrdss_bstride(arr);
     nb = (uint64_t)arr->blocks.shape[0];
@@ -3194,13 +3248,52 @@ int oarrdss_index_set(oarrdss_t* dst, int32_t nidx, const nd_index_t* idx, const
     return st;
 }
 
+// Tells whether a key is one integer per axis; then `off` is that element's offset.
+static int dgob_key_elem(const oarrdss_t* a, int32_t nidx, const nd_index_t* idx, int64_t* off,
+                         int* is_elem){
+    int64_t index[OTI_ND_MAXDIM];
+    int32_t i;
+
+    *is_elem = 0;
+    if (nidx != oarrdss_ndim(a)){
+        return OTI_OK;
+    }
+    for (i = 0; i < nidx; i++){
+        if (idx[i].kind != ND_IDX_INT){
+            return OTI_OK;
+        }
+        index[i] = idx[i].start;
+    }
+    *is_elem = 1;
+    return dgob_elem_offset(a, nidx, index, off);
+}
+
 int oarrdss_index_set_o(oarrdss_t* dst, int32_t nidx, const nd_index_t* idx,
                         const dssotinum_t* num){
     oarrdss_t sc;
-    int st;
-    if (num == NULL){
+    int64_t off = 0;
+    int is_elem, st;
+
+    if (dst == NULL || num == NULL || dst->meta == NULL || dgob_check_kind(dst) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
+    if (!(dst->blocks.flags & ND_WRITEABLE)){
+        return OTI_ERR_READONLY;
+    }
+    if (nidx > 0 && idx == NULL){
+        return OTI_ERR_INDEX;
+    }
+
+    // One element: written in place (the common assembly case).
+    st = dgob_key_elem(dst, nidx, idx, &off, &is_elem);
+    if (st != OTI_OK){
+        return st;
+    }
+    if (is_elem){
+        return dgob_grow_put(dst, off, num);
+    }
+
+    // Any other key: the value as a 0-D array, assigned.
     oarrdss_init_empty(&sc);
     st = oarrdss_from_dssoti_to(num, &sc);
     if (st == OTI_OK){
@@ -3211,16 +3304,10 @@ int oarrdss_index_set_o(oarrdss_t* dst, int32_t nidx, const nd_index_t* idx,
 }
 
 int oarrdss_index_set_r(oarrdss_t* dst, int32_t nidx, const nd_index_t* idx, coeff_t val){
-    oarrdss_t sc;
-    int st;
-    oarrdss_init_empty(&sc);
-    st = oarrdss_zeros_nd_to(NULL, 0, 0, NULL, ND_LAYOUT_F, 0, &sc);
-    if (st == OTI_OK){
-        oarrdss_data(&sc)[0] = val;
-        st = oarrdss_index_set(dst, nidx, idx, &sc);
-    }
-    oarrdss_free(&sc);
-    return st;
+    dssotinum_t num = dssoti_init();
+
+    num.re = val;
+    return oarrdss_index_set_o(dst, nidx, idx, &num);
 }
 
 int oarrdss_is_shared(const oarrdss_t* arr){

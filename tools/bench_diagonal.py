@@ -458,6 +458,33 @@ def suite_plain_soa(quick: bool = False) -> dict[str, Any]:
                 _check_finite(fn())
                 drow["ops"][op][alg] = _bench_op(fn, quick=quick)
         results["disjoint"].append(drow)
+
+    # Element assignment: a list of one scalar, and A[0] = z over the same bases or into a gap layout
+    results["assign"] = []
+    for k, m in [(10, 6), (100, 8)]:
+        arow: dict[str, Any] = {"k": k, "m": m, "ops": {op: {} for op in ("array([z])", "set", "set_gap")}}
+        print(f"  assign: k={k:3d}, m={m:2d}", flush=True)
+        for alg in ALGEBRAS:
+            is_d = _is_diag(alg)
+            sk = None if is_d else _skip_full(k + 1, m, size=1, kind="scalar")
+            if sk is not None:
+                for op in arow["ops"]:
+                    arow["ops"][op][alg] = sk
+                continue
+            mod = mods[alg]
+            rng = np.random.default_rng(2700 + k + m)
+            z = _make_scalar(mod, is_d, list(range(1, k + 1)), m, rng)
+            gap = _make_scalar(mod, is_d, list(range(2, k + 2)), m, rng)
+            same = mod.array([z])
+            wide = _make_soa(mod, is_d, (1,), list(range(1, k + 2)), m, rng)
+            fns = {
+                "array([z])": lambda mod=mod, z=z: mod.array([z]),
+                "set": lambda a=same, z=z: a.__setitem__(0, z),
+                "set_gap": lambda a=wide, z=gap: a.__setitem__(0, z),
+            }
+            for op, fn in fns.items():
+                arow["ops"][op][alg] = _bench_op(fn, quick=quick)
+        results["assign"].append(arow)
     return results
 
 
@@ -1380,6 +1407,21 @@ def build_markdown(data: dict[str, Any]) -> str:
                         f"| `{row['label']}` | `{op}` | {cell(fss)} | {cell(dd)} | {cell(dss)} | "
                         f"{_ratio_val(fss, dss)} | {_ratio_val(dd, dss)} |"
                     )
+            lines.append("")
+
+        if ps.get("assign"):
+            lines.append("### Element Assignment (1 element)")
+            lines.append("")
+            lines.append("| k | m | op | full.dense | full.semisparse | diag.dense | diag.semisparse |")
+            lines.append("|---:|---:|:---|---:|---:|---:|---:|")
+            for row in ps["assign"]:
+                for op, ops in row["ops"].items():
+                    cells = []
+                    for alg in ("full.dense", "full.semisparse", "diagonal.dense", "diagonal.semisparse"):
+                        e = ops.get(alg, {})
+                        cells.append(f"skip ({e['nblocks']:,})" if "skipped" in e
+                                     else _fmt_us(e.get("median_us")))
+                    lines.append(f"| {row['k']} | {row['m']} | `{op}` | " + " | ".join(cells) + " |")
             lines.append("")
 
     # 3. plain_linalg

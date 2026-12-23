@@ -937,7 +937,7 @@ static int dgol_detnd_chunk(void* varg, int64_t idx, int32_t worker){
 
     st = oarrdss_det_ex_to(&va, g->singular, &val);
     if (st == OTI_OK){
-        dgob_put_elem(g->res, roff, &val);
+        st = dgob_put_elem(g->res, roff, &val);
     }
     dssoti_free(&val);
     g->statuses[idx] = st;

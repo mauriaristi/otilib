@@ -2281,6 +2281,185 @@ static void test_det_multiplicative(dhelpl_t dhl){
 // -------------------------------------------------------------------------------------------------------
 
 
+// -------------------------------------------------------------------------------------------------------
+// --------------------------------------     ELEMENT ASSIGNMENT     -------------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+// *******************************************************************************************************
+/* Checks that element (i, j) of `arr` is exactly `num`: each direction of the array's layout is mapped
+ * base label by base label into num's layout (never through a global index, which overflows 64 bits
+ * for large labels), so a direction with a base num does not have must be zero. */
+static void check_elem_is(const oarrss_t* arr, int32_t n, const int64_t* index, const ssotinum_t* num,
+                          const char* name){
+
+    ssotinum_t got = ssoti_init();
+    sshelp_rank_tab_t tab = {NULL, 0, 0};
+    ord_t top = (num->act_order < num->trc_order) ? num->act_order : num->trc_order, p, q;
+    ndir_t idx, nz_num = 0, nz_got = 0;
+    int ok = (oarrss_get_elem_to(arr, n, index, &got) == OTI_OK && got.re == num->re);
+
+    ok = ok && sshelp_rank_tab_init(&tab, num->nbases, num->trc_order) == SSHELP_OK;
+
+    for (p = 1; ok && p <= got.trc_order; p++){
+
+        for (idx = 0; idx < sshelp_ndir_order(got.nbases, p); idx++){
+
+            bases_t u[256], v[256], b;
+            coeff_t val = got.p_im[sshelp_order_offset(got.nbases, p) + idx], expected = 0.0;
+            int found = (p <= top);
+
+            sshelp_unrank(idx, p, u);
+
+            for (q = 0; q < p && found; q++){
+
+                for (b = 0; b < num->nbases && num->p_bases[b] != got.p_bases[u[q]]; b++){}
+
+                found = (b < num->nbases);
+                v[q]  = b;
+
+            }
+
+            if (found){
+                expected = num->p_im[sshelp_order_offset(num->nbases, p) + sshelp_rank(v, p, &tab)];
+            }
+
+            nz_got += (val != 0.0);
+            ok = ok && (val == expected);
+
+        }
+
+    }
+
+    // Nothing of num may be missing from the array's layout.
+    for (p = 1; ok && p <= top; p++){
+
+        for (idx = 0; idx < sshelp_ndir_order(num->nbases, p); idx++){
+            nz_num += (num->p_im[sshelp_order_offset(num->nbases, p) + idx] != 0.0);
+        }
+
+    }
+
+    check(ok && nz_num == nz_got && oarrss_act_order(arr) >= top, name);
+
+    sshelp_rank_tab_free(&tab);
+    ssoti_free(&got);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+/* A scalar whose coefficients of orders 0..act are all nonzero and distinct. */
+static ssotinum_t build_full_ssoti(const bases_t* bases, bases_t k, ord_t trc, ord_t act, coeff_t re){
+
+    ssotinum_t num = ssoti_create_empty(bases, k, trc);
+    ndir_t i;
+
+    num.re        = re;
+    num.act_order = act;
+
+    for (i = 0; i < sshelp_ndir_total(k, act); i++){
+        num.p_im[i] = re + 1.0 + (coeff_t)i;
+    }
+
+    return num;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+/* Writes scalars over the same bases, a prefix, a gap and large labels (whose global direction index
+ * does not fit in 64 bits) into one element of F and C arrays, over a dense element. */
+static void test_put_elem(void){
+
+    static const bases_t DST[4] = {1, 2, 3, 5}, PRE[2] = {1, 2}, GAP[2] = {2, 5}, NEW[2] = {4, 9};
+    static const bases_t BIG[2] = {999, 1000}, HUGE_L[2] = {64999, 65000}, BIG_GAP[2] = {7, 65000};
+    static const struct { const bases_t* bases; bases_t k; ord_t trc, act; const char* name; } CASES[] = {
+        {DST,     4, 4, 4, "same bases"},
+        {DST,     4, 4, 1, "same bases, lower active order"},
+        {DST,     4, 2, 2, "same bases, lower truncation order"},
+        {PRE,     2, 4, 4, "prefix"},
+        {GAP,     2, 4, 4, "gap"},
+        {GAP,     2, 3, 2, "gap, lower orders"},
+        {NEW,     2, 4, 4, "new bases"},
+        {GAP,     2, 6, 6, "gap, higher order"},
+        {BIG,     2, 8, 8, "labels 999, 1000 at order 8"},
+        {HUGE_L,  2, 5, 5, "labels 64999, 65000 at order 5"},
+        {BIG_GAP, 2, 8, 8, "labels 7, 65000 at order 8"},
+        {DST,     0, 4, 0, "no bases"}
+    };
+    static const int32_t LAYOUTS[2] = {ND_LAYOUT_F, ND_LAYOUT_C};
+    int64_t shape[2] = {2, 3}, i, j;
+    ssotinum_t old = build_full_ssoti(DST, 4, 4, 4, 100.0);
+    size_t c;
+    int l;
+    char name[160];
+
+    for (c = 0; c < sizeof(CASES) / sizeof(CASES[0]); c++){
+
+        ssotinum_t num = build_full_ssoti(CASES[c].bases, CASES[c].k, CASES[c].trc, CASES[c].act, 2.0);
+        oarrss_t one = oarrss_init();
+
+        snprintf(name, sizeof(name), "from_ssoti: %s", CASES[c].name);
+        check(oarrss_from_ssoti_to(&num, &one) == OTI_OK, name);
+        check_elem_is(&one, 0, NULL, &num, name);
+        oarrss_free(&one);
+
+        for (l = 0; l < 2; l++){
+
+            oarrss_t arr = oarrss_init();
+            nd_index_t key[2];
+            int st = oarrss_zeros_nd_to(DST, 4, 2, shape, LAYOUTS[l], 4, &arr);
+
+            memset(key, 0, sizeof(key));
+            key[0].kind = ND_IDX_INT;
+            key[1].kind = ND_IDX_INT;
+
+            for (i = 0; i < 2; i++){
+
+                for (j = 0; j < 3; j++){
+
+                    key[0].start = i;
+                    key[1].start = j;
+                    st = (st == OTI_OK) ? oarrss_index_set_o(&arr, 2, key, &old) : st;
+
+                }
+
+            }
+
+            key[0].start = 1;
+            key[1].start = 1;
+            st = (st == OTI_OK) ? oarrss_index_set_o(&arr, 2, key, &num) : st;
+            snprintf(name, sizeof(name), "put_elem (%s): %s", l == 0 ? "F" : "C", CASES[c].name);
+            check(st == OTI_OK, name);
+
+            for (i = 0; i < 2 && st == OTI_OK; i++){
+
+                for (j = 0; j < 3; j++){
+
+                    int64_t index[2] = {i, j};
+
+                    check_elem_is(&arr, 2, index, (i == 1 && j == 1) ? &num : &old, name);
+
+                }
+
+            }
+
+            oarrss_free(&arr);
+
+        }
+
+        ssoti_free(&num);
+
+    }
+
+    ssoti_free(&old);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
 // *******************************************************************************************************
 int main(void){
 
@@ -2290,6 +2469,7 @@ int main(void){
     rng_seed(0xC0FFEE1234567890ULL);
 
     test_memory_and_access();
+    test_put_elem();
     test_conversion_roundtrip(dhl);
     test_add_bases(dhl);
     test_elementwise_OO(dhl);

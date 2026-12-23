@@ -44,8 +44,28 @@ header, the Fortran module, the Python package and the conda recipe. Use
   1-line forwarding headers remain at `include/oti/{dense,semisparse,sparse,diagonal}.h`.
   `pyoti.diagonal` exposes submodules only (`dense`, `semisparse`).
 
+### Fixed
+
+- **Semi-sparse arrays silently lost coefficients with large base labels:** `array(z)`, `array([z])`
+  and `A[i] = z` in `pyoti.semisparse` (`oarrss_from_ssoti_to()`, `oarrss_set_item()`,
+  `oarrss_index_set_o()`) dropped every direction whose global index does not fit in 64 bits (e.g.
+  labels 999 and 1000 at order 8) without an error. `oarrss_put_elem()` now maps directions between
+  the two local layouts and never forms a global index.
+- **Diagonal C element writes lost data silently:** `oarrdss_set_item()` and `oarrd_set_item()` dropped
+  the orders above the array's truncation order; they now grow the array, as `oarrdss_index_set_o()`
+  does. A write that would have to grow the array through a view returns `OTI_ERR_BUSY`, a base missing
+  from the layout returns `OTI_ERR_ARGUMENT`, and `(i, j)` writes to an array of rank above 2 return
+  `OTI_ERR_INDEX`. Python results are unchanged.
+
 ### Performance
 
+- **Semi-sparse element assignment:** the same change removes a search per factor of every direction.
+  Writing a scalar with 5 bases at order 16 (20,349 coefficients) into an element with the same bases
+  took about `70 ms` and now takes `0.005 ms`; into 6 bases with a gap it takes `0.18 ms`.
+  `tools/bench_semisparse.py` has new `assign` cases for the `semisparse_soa` backend.
+- **Diagonal element assignment:** `A[i] = z` in `pyoti.diagonal.{semisparse,dense}` writes the element
+  in place instead of through a temporary array: `30 us` to about `0.5 us` with 100 bases at order 8,
+  `2.5 us` to `0.1 us` with 10 bases at order 6 (`tools/bench_diagonal.py`, element assignment table).
 - **Compact local table dispatch in `sshelp_get_pair()` (`src/c/core/semisparse_helper.c`):**
   Stopped eagerly triggering `dhelp_get_multtabl()` for small `k` at order `>= 4`; `sshelp_get_pair()`
   now reuses a global `dhelp` table only when it is already materialized and its stride is within

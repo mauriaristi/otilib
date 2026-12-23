@@ -2917,59 +2917,109 @@ int oarrss_view_matrix(const oarrss_t* arr, uint64_t nrows, uint64_t ncols, oarr
 
 
 // *******************************************************************************************************
-// Writes `num` into element offset `off` of `dst` (whose layout already holds num's).
-static void oarrss_put_elem(oarrss_t* dst, int64_t off, const ssotinum_t* num){
+// Writes `num` into element offset `off` of `dst` (whose layout already holds num's: OTI_ERR_ARGUMENT
+// if a base is missing). Directions are mapped local to local through base positions, never through a
+// global index, which does not fit in 64 bits for large labels. On error the element is unchanged.
+static int oarrss_put_elem(oarrss_t* dst, int64_t off, const ssotinum_t* num){
 
-    bases_t kd = oarrss_nbases(dst);
+    bases_t kd = oarrss_nbases(dst), kn = num->nbases, i, j;
     const bases_t* abases = oarrss_bases(dst);
-    ord_t trc = oarrss_trc_order(dst), p, top;
+    ord_t trc = oarrss_trc_order(dst), p, q, top;
     uint64_t b, nb = 1 + (uint64_t)sshelp_ndir_total(kd, trc);
     int64_t bs = oarrss_bstride(dst);
     coeff_t* d = oarrss_data(dst) + off;
+    bases_t* pos = NULL;
+    sshelp_rank_tab_t tab = {NULL, 0, 0};
+    bases_t u[256], v[256];
     ndir_t idx;
+    int leading, status;
+
+    top = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
+
+    if (top > trc){
+        top = trc;
+    }
+
+    // Leading set: every direction keeps its local index (prefix property).
+    leading = (kn == 0 || top == 0
+               || (kn <= kd && memcmp(num->p_bases, abases, (size_t)kn * sizeof(bases_t)) == 0));
+
+    // Everything that can fail comes before the first write.
+    if (!leading){
+
+        sshelp_ws_t* ws = ssoti_ws();
+
+        status = ssoti_ws_need(ws, 0, 0, kn);
+
+        if (status != OTI_OK){
+            return status;
+        }
+
+        pos = ws->p_bases;
+
+        for (i = 0, j = 0; i < kn; i++, j++){
+
+            while (j < kd && abases[j] < num->p_bases[i]){
+                j++;
+            }
+
+            if (j == kd || abases[j] != num->p_bases[i]){
+                return OTI_ERR_ARGUMENT;
+            }
+
+            pos[i] = j;
+
+        }
+
+        if (sshelp_rank_tab_init(&tab, kd, top) != SSHELP_OK){
+            return OTI_ERR_MEMORY;
+        }
+
+    }
 
     for (b = 1; b < nb; b++){
         d[(int64_t)b * bs] = 0.0;
     }
 
     d[0] = num->re;
-    top  = (num->act_order < num->trc_order) ? num->act_order : num->trc_order;
 
-    if (top > trc){
-        top = trc;
-    }
+    for (p = 1; p <= top && kn > 0; p++){
 
-    for (p = 1; p <= top && num->nbases > 0; p++){
+        ndir_t np = sshelp_ndir_order(kn, p);
+        const coeff_t* S = num->p_im + sshelp_order_offset(kn, p);
+        coeff_t* D = d + (int64_t)oarrss_block_index(kd, p, 0) * bs;
 
-        ndir_t np   = sshelp_ndir_order(num->nbases, p);
-        ndir_t offp = sshelp_order_offset(num->nbases, p);
-        uint64_t b0 = oarrss_block_index(kd, p, 0);
+        if (leading){
+
+            for (idx = 0; idx < np; idx++){
+                D[(int64_t)idx * bs] = S[idx];
+            }
+
+            continue;
+
+        }
+
+        for (q = 0; q < p; q++){
+            u[q] = 0;
+        }
 
         for (idx = 0; idx < np; idx++){
 
-            coeff_t val = num->p_im[offp + idx];
-            imdir_t gidx;
-            ndir_t aidx;
-
-            if (val == 0.0){
-                continue;
+            for (q = 0; q < p; q++){
+                v[q] = pos[u[q]];
             }
 
-            if (sshelp_local_to_global(idx, p, num->p_bases, num->nbases, &gidx) != SSHELP_OK){
-                continue;
-            }
-
-            if (sshelp_global_to_local(gidx, p, abases, kd, &aidx) != 1){
-                continue;
-            }
-
-            d[(int64_t)(b0 + aidx) * bs] = val;
+            D[(int64_t)sshelp_rank(v, p, &tab) * bs] = S[idx];
+            sshelp_next_dir(u, p, kn);
 
         }
 
     }
 
+    sshelp_rank_tab_free(&tab);
     oarrss_raise_act(dst, top);
+
+    return OTI_OK;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -2988,7 +3038,13 @@ int oarrss_from_ssoti_to(const ssotinum_t* num, oarrss_t* res){
                                 num->trc_order, res);
 
     if (status == OTI_OK){
-        oarrss_put_elem(res, 0, num);
+
+        status = oarrss_put_elem(res, 0, num);
+
+        if (status != OTI_OK){
+            oarrss_free(res);
+        }
+
     }
 
     return status;
@@ -4397,7 +4453,7 @@ int oarrss_index_set_o(oarrss_t* dst, int32_t nidx, const nd_index_t* idx, const
         status = oarrss_assign_grow(dst, num->p_bases, num->nbases, num->trc_order);
 
         if (status == OTI_OK){
-            oarrss_put_elem(dst, off, num);
+            status = oarrss_put_elem(dst, off, num);
         }
 
         return status;

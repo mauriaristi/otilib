@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sp_sparse
 
+import pyoti.diagonal.dense as dd
 import pyoti.diagonal.semisparse as dg
 import pyoti.full.semisparse as ss
 
@@ -123,3 +124,70 @@ def test_lil_csr_and_solve():
     for base in (1, 2):
         for p in (1, 2):
             np.testing.assert_allclose(r.get_block([[base, p]]), 0.0, atol=1e-12)
+
+
+def _full(mod, labels, order, real=2.0):
+    """Scalar whose pure derivatives over every label are all nonzero and distinct."""
+    z = mod.number(real, order=order)
+    for i, b in enumerate(labels):
+        for p in range(1, order + 1):
+            z = z + (real + 10.0 * i + p) * mod.e(b, order=order) ** p
+    return z
+
+
+def _check_element(x, z, labels, order):
+    """x holds z's coefficients (z built by _full over labels) and nothing else."""
+    assert x.real == z.real
+    for i, b in enumerate(labels):
+        for p in range(1, order + 1):
+            assert x.get_im([[b, p]]) == pytest.approx(z.real + 10.0 * i + p, rel=1e-14)
+    for b in set(x.active_bases) - set(labels):
+        for p in range(1, x.order + 1):
+            assert x.get_im([[b, p]]) == 0.0
+    for p in range(order + 1, x.order + 1):
+        for b in labels:
+            assert x.get_im([[b, p]]) == 0.0
+
+
+@pytest.mark.parametrize("mod", [dg, dd], ids=["semisparse", "dense"])
+@pytest.mark.parametrize("labels, order", [((1, 2, 3, 5), 3), ((1, 2), 3), ((2, 5), 3), ((2, 5), 1),
+                                           ((4, 9), 3), ((2, 5), 6), (tuple(range(2, 202)), 2)])
+def test_element_assignment_keeps_every_coefficient(mod, labels, order):
+    old_labels = (1, 2, 3, 5)
+    z, old = _full(mod, labels, order), _full(mod, old_labels, 3, real=7.0)
+    _check_element(mod.array(z)[()], z, labels, order)
+    _check_element(mod.array([z])[0], z, labels, order)
+    for layout in ("F", "C"):
+        a = mod.zeros((2, 3), layout=layout)
+        a[:, :] = old
+        a[-1, 1] = z
+        _check_element(a[1, 1], z, labels, order)
+        _check_element(a[0, 1], old, old_labels, 3)
+        _check_element(a[1, 2], old, old_labels, 3)
+        a[1, 1] = 4.0
+        _check_element(a[1, 1], mod.number(4.0), (), 0)
+        _check_element(a[0, 1], old, old_labels, 3)
+
+
+@pytest.mark.parametrize("mod", [dg, dd], ids=["semisparse", "dense"])
+def test_element_assignment_through_view(mod):
+    old_labels = (1, 2, 3, 5)
+    old, z = _full(mod, old_labels, 3, real=7.0), _full(mod, (2, 5), 2)
+    a = mod.zeros((3, 4))
+    a[:, :] = old
+    v = a.T[::2, 1:]
+    v[1, 1] = z
+    for i in range(3):
+        for j in range(4):
+            if (i, j) == (2, 2):
+                _check_element(a[i, j], z, (2, 5), 2)
+            else:
+                _check_element(a[i, j], old, old_labels, 3)
+    # Neither a new base nor a higher order can grow an array with a live view.
+    for bad in (_full(mod, (9,), 2), _full(mod, (2,), 5)):
+        for target in (v, a):
+            with pytest.raises(BufferError):
+                target[0, 0] = bad
+    _check_element(a[0, 0], old, old_labels, 3)
+    with pytest.raises(IndexError):
+        a[3, 0] = z

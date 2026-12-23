@@ -74,7 +74,19 @@ dssotinum_t oarrdss_get_item(uint64_t i, uint64_t j, const oarrdss_t* arr);
 /** @brief Writes element `(i, j)` into @p res. */
 int         oarrdss_get_item_to(uint64_t i, uint64_t j, const oarrdss_t* arr, dssotinum_t* res);
 
-/** @brief Writes scalar @p num into element `(i, j)` of @p arr. */
+/**
+ * @brief Writes scalar @p num into element `(i, j)` of @p arr (rank 0, 1 or 2).
+ *
+ * Grows @p arr to the bases and truncation order of @p num when needed.
+ *
+ * @param[in]     num Scalar.
+ * @param[in]     i   Row.
+ * @param[in]     j   Column.
+ * @param[in,out] arr Destination. On error the element keeps its value.
+ *
+ * @return OTI_OK; OTI_ERR_ARGUMENT; OTI_ERR_INDEX (out of range, or rank above 2);
+ *         OTI_ERR_READONLY; OTI_ERR_BUSY (growth through or under a view); OTI_ERR_MEMORY.
+ */
 int         oarrdss_set_item(const dssotinum_t* num, uint64_t i, uint64_t j, oarrdss_t* arr);
 /** @brief Writes real value @p val into element `(i, j)` of @p arr. */
 int         oarrdss_set_item_r(coeff_t val, uint64_t i, uint64_t j, oarrdss_t* arr);
@@ -182,6 +194,16 @@ int oarrdss_index_get_to(const oarrdss_t* src, int32_t nidx, const nd_index_t* i
 
 int oarrdss_index_set(oarrdss_t* dst, int32_t nidx, const nd_index_t* idx, const oarrdss_t* src);
 
+/**
+ * @brief dst[idx] = num (broadcast to the indexed region; a single element is written in place).
+ *
+ * @param[in,out] dst  Destination, grown to num's bases and truncation order when needed.
+ * @param[in]     nidx Number of items.
+ * @param[in]     idx  Items.
+ * @param[in]     num  Scalar.
+ *
+ * @return As oarrdss_set_item(), and as oarrdss_index_set() for a region.
+ */
 int oarrdss_index_set_o(oarrdss_t* dst, int32_t nidx, const nd_index_t* idx,
                         const dssotinum_t* num);
 

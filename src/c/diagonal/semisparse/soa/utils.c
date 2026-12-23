@@ -783,7 +783,7 @@ int oarrdss_interp1d_O_to(const oarrdss_t* xvals, const oarrdss_t* yvals, const 
                         st = oarrdss_grow_layout(&local, yv.p_bases, yv.nbases, yv.trc_order);
                     }
                     if (st == OTI_OK){
-                        dgob_put_elem(&local, (int64_t)e, &yv);
+                        st = dgob_put_elem(&local, (int64_t)e, &yv);
                     }
                     dssoti_free(&xv);
                     dssoti_free(&yv);

@@ -48,7 +48,7 @@ dotinum_t oarrd_get_item(uint64_t i, uint64_t j, const oarrd_t* arr);
 int       oarrd_get_item_to(uint64_t i, uint64_t j, const oarrd_t* arr, dotinum_t* res);
 /** @brief Reads the n-D element at @p index into @p res. */
 int       oarrd_get_elem_to(const oarrd_t* arr, int32_t n, const int64_t* index, dotinum_t* res);
-/** @brief Writes scalar @p num into entry `(i, j)` of @p arr. */
+/** @brief Writes @p num into entry `(i, j)` of @p arr, grown as needed (see oarrdss_set_item()). */
 int       oarrd_set_item(const dotinum_t* num, uint64_t i, uint64_t j, oarrd_t* arr);
 /** @brief Assigns scalar @p num to an indexed view slice of @p dst. */
 int       oarrd_index_set_o(oarrd_t* dst, int32_t nidx, const nd_index_t* idx,

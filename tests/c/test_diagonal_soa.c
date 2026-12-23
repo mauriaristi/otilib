@@ -520,10 +520,148 @@ static void test_products_and_utils(dhelpl_t dhl){
     oarrdss_free(&A); oarrdss_free(&B); oarrdss_free(&R);
 }
 
+// Element (i, j) of `a` holds exactly `num`: each of its directions, zero for bases num lacks.
+static int elem_is(const oarrdss_t* a, uint64_t i, uint64_t j, const dssotinum_t* num){
+    dssotinum_t g = dssoti_init();
+    bases_t u, w, found = 0;
+    ord_t p;
+    int ok = (oarrdss_get_item_to(i, j, a, &g) == OTI_OK && g.re == num->re
+              && g.trc_order >= num->act_order);
+    for (u = 0; ok && u < g.nbases; u++){
+        for (w = 0; w < num->nbases && num->p_bases[w] != g.p_bases[u]; w++){}
+        found += (w < num->nbases);
+        for (p = 1; p <= g.trc_order; p++){
+            double e = (w < num->nbases && p <= num->act_order)
+                       ? num->p_im[dssoti_im_index(num->nbases, p, w)] : 0.0;
+            ok = ok && (p <= g.act_order ? g.p_im[dssoti_im_index(g.nbases, p, u)] : 0.0) == e;
+        }
+    }
+    dssoti_free(&g);
+    return ok && found == num->nbases;
+}
+
+static dssotinum_t full_scalar(const bases_t* b, bases_t k, ord_t trc, ord_t act, double re){
+    dssotinum_t z = dssoti_create_empty(b, k, trc);
+    size_t i;
+    z.re = re;
+    z.act_order = act;
+    for (i = 0; i < (size_t)k * act; i++){ z.p_im[i] = re + 1.0 + (double)i; }
+    return z;
+}
+
+// Element assignment: same bases, prefix, gap, new bases, lower/higher orders, over a dense element,
+// for both metadata kinds, both layouts and both entry points.
+static void test_put_elem(void){
+    static const bases_t D[4] = {1, 2, 3, 5}, P[2] = {1, 2}, G[2] = {2, 5}, N[2] = {4, 9};
+    static const struct { const bases_t* b; bases_t k; ord_t trc, act; const char* name; } C[] = {
+        {D, 4, 4, 4, "same bases"}, {D, 4, 4, 1, "lower active order"}, {P, 2, 4, 4, "prefix"},
+        {G, 2, 4, 4, "gap"}, {G, 2, 2, 2, "gap, lower order"}, {N, 2, 4, 4, "new bases"},
+        {G, 2, 6, 6, "gap, higher order"}, {D, 4, 6, 6, "same bases, higher order"},
+        {D, 0, 4, 0, "no bases"}
+    };
+    int64_t shape[2] = {2, 3};
+    size_t c;
+    int v;
+
+    for (c = 0; c < sizeof(C) / sizeof(C[0]); c++){
+        dssotinum_t z = full_scalar(C[c].b, C[c].k, C[c].trc, C[c].act, 2.0);
+        for (v = 0; v < 8; v++){
+            int dense = v & 1, layout = (v & 2) ? ND_LAYOUT_C : ND_LAYOUT_F, item = v & 4;
+            dssotinum_t old = full_scalar(D, 4, 4, 4, 100.0);
+            nd_index_t key[2] = {{0}, {0}};
+            oarrdss_t a;
+            int st, ok = 1;
+            uint64_t i, j;
+            char msg[160];
+
+            oarrdss_init_empty(&a);
+            st = dense ? oarrd_zeros_nd_to(5, 2, shape, layout, 4, &a)
+                       : oarrdss_zeros_nd_to(D, 4, 2, shape, layout, 4, &a);
+            for (i = 0; i < 2; i++){
+                for (j = 0; j < 3; j++){
+                    if (st == OTI_OK){ st = oarrdss_set_item(&old, i, j, &a); }
+                }
+            }
+            key[0].kind = key[1].kind = ND_IDX_INT;
+            key[0].start = -1;
+            key[1].start = 1;
+            if (st == OTI_OK){
+                st = item ? oarrdss_set_item(&z, 1, 1, &a) : oarrdss_index_set_o(&a, 2, key, &z);
+            }
+            snprintf(msg, sizeof(msg), "%s, %s, %s: %s", item ? "set_item" : "index_set_o",
+                     dense ? "dense" : "bases", (v & 2) ? "C" : "F", C[c].name);
+            CHECK(st == OTI_OK, msg);
+            for (i = 0; i < 2 && st == OTI_OK; i++){
+                for (j = 0; j < 3; j++){
+                    ok = ok && elem_is(&a, i, j, (i == 1 && j == 1) ? &z : &old);
+                }
+            }
+            CHECK(ok, msg);
+
+            key[1].start = 3;
+            CHECK(oarrdss_index_set_o(&a, 2, key, &z) == OTI_ERR_INDEX, "index_set_o: out of range");
+            key[1].start = 1;
+            CHECK(oarrdss_index_set_r(&a, 2, key, 3.0) == OTI_OK, "index_set_r status");
+            {
+                dssotinum_t r = dssoti_create_r(3.0, 0);
+                CHECK(elem_is(&a, 1, 1, &r) && elem_is(&a, 0, 1, &old), "index_set_r clears one element");
+                dssoti_free(&r);
+            }
+            dssoti_free(&old);
+            oarrdss_free(&a);
+        }
+        dssoti_free(&z);
+    }
+
+    // dotinum_t entry points: the order grows with the number.
+    {
+        dotinum_t d = doti_init(), g = doti_init();
+        dssotinum_t z = full_scalar(G, 2, 6, 6, 2.0);
+        oarrd_t a = oarrd_init();
+        CHECK(doti_from_dssoti_to(&z, &d) == OTI_OK, "doti_from_dssoti_to");
+        CHECK(oarrd_zeros_nd_to(1, 2, shape, ND_LAYOUT_F, 2, &a) == OTI_OK, "oarrd zeros");
+        CHECK(oarrd_set_item(&d, 1, 2, &a) == OTI_OK && elem_is(&a, 1, 2, &z), "oarrd_set_item grows");
+        doti_free(&d); doti_free(&g); dssoti_free(&z); oarrdss_free(&a);
+    }
+
+    // A base the array does not have and cannot get is an error, not a silent drop; a view and a
+    // rank above 2 are rejected; a failed call leaves the element alone.
+    {
+        dssotinum_t old = full_scalar(P, 2, 2, 2, 7.0), hi = full_scalar(P, 2, 3, 3, 1.0), nob = old;
+        oarrdss_t a = oarrdss_zeros(P, 2, 2, 2, 2), v, b3;
+        int64_t sh3[3] = {2, 2, 2};
+        nd_index_t row = {0};
+        double im[6] = {1, 2, 3, 4, 5, 6};
+
+        CHECK(oarrdss_set_item(&old, 0, 0, &a) == OTI_OK, "set_item");
+        nob.p_bases = NULL;
+        nob.nbases  = 3;
+        nob.p_im    = im;
+        CHECK(oarrdss_set_item(&nob, 0, 0, &a) == OTI_ERR_ARGUMENT, "missing base is an error");
+        CHECK(elem_is(&a, 0, 0, &old), "failed set_item leaves the element unchanged");
+
+        oarrdss_init_empty(&v);
+        row.kind = ND_IDX_INT;
+        CHECK(oarrdss_view_index(&a, 1, &row, &v) == OTI_OK, "view_index");
+        CHECK(oarrdss_set_item(&hi, 0, 0, &v) == OTI_ERR_BUSY, "set_item: growth through a view");
+        CHECK(oarrdss_index_set_o(&v, 1, &row, &hi) == OTI_ERR_BUSY, "index_set_o: growth via view");
+        CHECK(elem_is(&a, 0, 0, &old), "failed growth leaves the element unchanged");
+        oarrdss_free(&v);
+
+        oarrdss_init_empty(&b3);
+        CHECK(oarrdss_zeros_nd_to(P, 2, 3, sh3, ND_LAYOUT_F, 2, &b3) == OTI_OK, "3-D zeros");
+        CHECK(oarrdss_set_item(&old, 1, 1, &b3) == OTI_ERR_INDEX, "set_item: 3-D is rejected");
+        CHECK(oarrdss_set_item_r(1.0, 1, 1, &b3) == OTI_ERR_INDEX, "set_item_r: 3-D is rejected");
+        oarrdss_free(&b3); oarrdss_free(&a);
+        dssoti_free(&old); dssoti_free(&hi);
+    }
+}
+
 int main(void){
     dhelpl_t dhl;
     dhelp_load("", &dhl);
     test_lifecycle_and_views();
+    test_put_elem();
     test_arithmetic_and_large_paths(dhl);
     test_elementary_functions();
     test_products_and_utils(dhl);

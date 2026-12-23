@@ -87,6 +87,12 @@ header, the Fortran module, the Python package and the conda recipe. Use
   factors, so ill-conditioned matrices gain less, and some take longer than before: up to 12% with
   OpenBLAS and 30% with Accelerate. The real part is bit-identical; derivatives can differ in the last
   digits.
+- **Diagonal arrays with real numbers:** `a * 2.0`, `a / 2.0`, `a + 2.0`, `a - 2.0`, `2.0 - a` and `-a` in
+  `pyoti.diagonal.{semisparse,dense}` compute the result in one pass instead of copying the array first,
+  and work in place without a temporary array when the output is the input (`mul(a, 2.0, out=a)`). Python
+  floats and integers also skip a slow type check. With 4 bases at order 2 on an Apple M4 Pro,
+  `a * 2.0` is about 2 times as fast for 1 to 256 elements and 2 to 3.5 times for 1,024 to 16,384.
+  Results are bit-identical.
 - **Compact local table dispatch in `sshelp_get_pair()` (`src/c/core/semisparse_helper.c`):**
   Stopped eagerly triggering `dhelp_get_multtabl()` for small `k` at order `>= 4`; `sshelp_get_pair()`
   now reuses a global `dhelp` table only when it is already materialized and its stride is within

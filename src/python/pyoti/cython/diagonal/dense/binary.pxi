@@ -15,6 +15,7 @@ cdef object _array_binary(domat left, object other, str op, bint reverse, object
     cdef dotinum scalar
     cdef oarrd_t *dst
     cdef bint direct = False
+    cdef bint is_num
     cdef tuple rshape
     cdef double rval
     cdef int op_code
@@ -38,7 +39,11 @@ cdef object _array_binary(domat left, object other, str op, bint reverse, object
 
     # end if
 
-    if not isinstance(other, domat) and isinstance(other, np.ndarray) and _is_real_ndarray(other):
+    # Checking the builtin types first avoids the slow abstract-class check (numbers.Real).
+    is_num = isinstance(other, (float, int))
+
+    if (not is_num and not isinstance(other, domat) and isinstance(other, np.ndarray)
+            and _is_real_ndarray(other)):
 
         other = _soa_from_numpy(other, 0)
 
@@ -191,7 +196,7 @@ cdef object _array_binary(domat left, object other, str op, bint reverse, object
 
         # end with
 
-    elif isinstance(other, Real):
+    elif is_num or isinstance(other, Real):
 
         rval = float(other)
 

@@ -610,20 +610,95 @@ int oarrdss_div_Oo_to(const oarrdss_t* arr1, const dssotinum_t* num, oarrdss_t* 
     return st;
 }
 
-int oarrdss_sum_rO_to(coeff_t val, const oarrdss_t* arr1, oarrdss_t* res){
-    oarrdss_t local; oarrdss_t* dst; uint64_t sz, e; int st;
+// Operands of an operation between a real number and an array (res = val op arr1), done in one pass.
+typedef struct {
+    const coeff_t* A;      ///< Input coefficients; equal to R when the operation runs in place.
+    coeff_t*       R;      ///< Output coefficients.
+    oarrdss_t*     out;    ///< res, or &local when res cannot be written directly.
+    oarrdss_t      local;
+    uint64_t       sz;     ///< Coefficients in the real block.
+    uint64_t       n;      ///< Leading coefficients the caller computes; the others are already in R.
+} dgoa_ro_t;
+
+// Lays out the result as arr1 and copies the coefficients the operation leaves unchanged: all the
+// imaginary blocks when real_only is set, otherwise only the blocks above the active order.
+static int dgoa_ro_begin(const oarrdss_t* arr1, oarrdss_t* res, int real_only, dgoa_ro_t* w){
+    size_t nreals = 0;
+    int direct, layout, st;
+
     if (arr1 == NULL || res == NULL || dgob_check_kind(arr1) != OTI_OK || dgob_check_kind(res) != OTI_OK){
         return OTI_ERR_ARGUMENT;
     }
-    oarrdss_init_empty(&local);
-    dst = (dgob_res_direct(res) && arr1 != res) ? res : &local;
-    st = oarrdss_copy_to(arr1, dst);
-    if (st == OTI_OK){
-        coeff_t* d = oarrdss_data(dst);
-        sz = oarrdss_size(dst);
-        for (e = 0; e < sz; e++){ d[e] += val; }
+    oarrdss_init_empty(&w->local);
+    direct = dgob_res_direct(res);
+    layout = (oarrdss_data(arr1) != NULL) ? dgob_compact_layout(arr1) : DGOB_LAYOUT_NONE;
+
+    if (arr1 == res && direct && layout != DGOB_LAYOUT_NONE){
+        w->out = res;
+        w->A   = oarrdss_data(res);
+    } else {
+        w->out = (direct && arr1 != res) ? res : &w->local;
+        if (layout == DGOB_LAYOUT_NONE
+            || (oarrdss_data(w->out) != NULL
+                && nd_may_share_memory(&w->out->blocks, &arr1->blocks) != ND_SHARE_NONE)){
+            // Strided or overlapping input: gather it first, then work in place.
+            st = oarrdss_copy_to(arr1, w->out);
+            if (st != OTI_OK){
+                oarrdss_free(&w->local);
+                return st;
+            }
+            w->A = oarrdss_data(w->out);
+        } else {
+            dgob_shape_t s = dgob_shape_of(arr1);
+            s.layout = (layout == DGOB_LAYOUT_C) ? ND_LAYOUT_C : ND_LAYOUT_F;
+            st = dgob_result_shape_kind(w->out, dgob_kind_of(arr1), oarrdss_bases(arr1),
+                                        oarrdss_nbases(arr1), &s, oarrdss_trc_order(arr1), &nreals);
+            if (st != OTI_OK){
+                oarrdss_free(&w->local);
+                return st;
+            }
+            oarrdss_set_act_order(w->out, oarrdss_act_order(arr1));
+            w->A = oarrdss_data(arr1);
+        }
     }
-    return (dst == &local) ? (st == OTI_OK ? dgob_store(&local, res) : (oarrdss_free(&local), st)) : st;
+
+    w->R  = oarrdss_data(w->out);
+    w->sz = oarrdss_size(w->out);
+    w->n  = w->sz;
+    if (!real_only){
+        w->n *= 1u + (uint64_t)oarrdss_nbases(w->out) * (uint64_t)oarrdss_act_order(w->out);
+    }
+    if (nreals > w->n){
+        memcpy(w->R + w->n, w->A + w->n, (nreals - (size_t)w->n) * sizeof(coeff_t));
+    }
+    return OTI_OK;
+}
+
+static int dgoa_ro_finish(dgoa_ro_t* w, oarrdss_t* res){
+    return (w->out == &w->local) ? dgob_store(&w->local, res) : OTI_OK;
+}
+
+// R[i] = EXPR(x) with x = A[i], for i in [I0, I1). The in-place loop is separate because the compiler
+// only vectorizes the general one when A and R do not overlap.
+#define DGOA_RO_LOOP(W, I0, I1, EXPR) do {                                                                \
+    const coeff_t* A_ = (W)->A;                                                                           \
+    coeff_t* R_ = (W)->R;                                                                                 \
+    uint64_t i_, i1_ = (I1);                                                                              \
+    if (A_ == R_){                                                                                        \
+        for (i_ = (I0); i_ < i1_; i_++){ coeff_t x = R_[i_]; R_[i_] = (EXPR); }                           \
+    } else {                                                                                              \
+        for (i_ = (I0); i_ < i1_; i_++){ coeff_t x = A_[i_]; R_[i_] = (EXPR); }                           \
+    }                                                                                                     \
+} while (0)
+
+int oarrdss_sum_rO_to(coeff_t val, const oarrdss_t* arr1, oarrdss_t* res){
+    dgoa_ro_t w;
+    int st = dgoa_ro_begin(arr1, res, 1, &w);
+    if (st != OTI_OK){
+        return st;
+    }
+    DGOA_RO_LOOP(&w, 0, w.n, x + val);
+    return dgoa_ro_finish(&w, res);
 }
 
 int oarrdss_sub_Or_to(const oarrdss_t* arr1, coeff_t val, oarrdss_t* res){
@@ -631,65 +706,37 @@ int oarrdss_sub_Or_to(const oarrdss_t* arr1, coeff_t val, oarrdss_t* res){
 }
 
 int oarrdss_sub_rO_to(coeff_t val, const oarrdss_t* arr1, oarrdss_t* res){
-    oarrdss_t local; oarrdss_t* dst; uint64_t sz, e, b, nb; int st;
-    if (arr1 == NULL || res == NULL || dgob_check_kind(arr1) != OTI_OK || dgob_check_kind(res) != OTI_OK){
-        return OTI_ERR_ARGUMENT;
+    dgoa_ro_t w;
+    int st = dgoa_ro_begin(arr1, res, 0, &w);
+    if (st != OTI_OK){
+        return st;
     }
-    oarrdss_init_empty(&local);
-    dst = (dgob_res_direct(res) && arr1 != res) ? res : &local;
-    st = oarrdss_copy_to(arr1, dst);
-    if (st == OTI_OK){
-        coeff_t* d = oarrdss_data(dst);
-        sz = oarrdss_size(dst);
-        nb = (uint64_t)(1u + (uint64_t)oarrdss_nbases(dst) * (uint64_t)oarrdss_act_order(dst));
-        for (e = 0; e < sz; e++){ d[e] = val - d[e]; }
-        for (b = 1; b < nb; b++){
-            coeff_t* blk = d + b * sz;
-            for (e = 0; e < sz; e++){ blk[e] = -blk[e]; }
-        }
-    }
-    return (dst == &local) ? (st == OTI_OK ? dgob_store(&local, res) : (oarrdss_free(&local), st)) : st;
+    DGOA_RO_LOOP(&w, 0, w.sz, val - x);
+    DGOA_RO_LOOP(&w, w.sz, w.n, -x);
+    return dgoa_ro_finish(&w, res);
 }
 
 int oarrdss_mul_rO_to(coeff_t val, const oarrdss_t* arr1, oarrdss_t* res){
-    oarrdss_t local; oarrdss_t* dst; uint64_t sz, e, b, nb; int st;
-    if (arr1 == NULL || res == NULL || dgob_check_kind(arr1) != OTI_OK || dgob_check_kind(res) != OTI_OK){
-        return OTI_ERR_ARGUMENT;
+    dgoa_ro_t w;
+    int st = dgoa_ro_begin(arr1, res, 0, &w);
+    if (st != OTI_OK){
+        return st;
     }
-    oarrdss_init_empty(&local);
-    dst = (dgob_res_direct(res) && arr1 != res) ? res : &local;
-    st = oarrdss_copy_to(arr1, dst);
-    if (st == OTI_OK){
-        coeff_t* d = oarrdss_data(dst);
-        sz = oarrdss_size(dst);
-        nb = (uint64_t)(1u + (uint64_t)oarrdss_nbases(dst) * (uint64_t)oarrdss_act_order(dst));
-        for (b = 0; b < nb; b++){
-            coeff_t* blk = d + b * sz;
-            for (e = 0; e < sz; e++){ blk[e] *= val; }
-        }
-    }
-    return (dst == &local) ? (st == OTI_OK ? dgob_store(&local, res) : (oarrdss_free(&local), st)) : st;
+    DGOA_RO_LOOP(&w, 0, w.n, x * val);
+    return dgoa_ro_finish(&w, res);
 }
 
 int oarrdss_div_Or_to(const oarrdss_t* arr1, coeff_t val, oarrdss_t* res){
-    oarrdss_t local; oarrdss_t* dst; uint64_t sz, e, b, nb; int st;
-    if (arr1 == NULL || res == NULL || dgob_check_kind(arr1) != OTI_OK || dgob_check_kind(res) != OTI_OK){
-        return OTI_ERR_ARGUMENT;
+    dgoa_ro_t w;
+    int st = dgoa_ro_begin(arr1, res, 0, &w);
+    if (st != OTI_OK){
+        return st;
     }
-    oarrdss_init_empty(&local);
-    dst = (dgob_res_direct(res) && arr1 != res) ? res : &local;
-    st = oarrdss_copy_to(arr1, dst);
-    if (st == OTI_OK){
-        coeff_t* d = oarrdss_data(dst);
-        sz = oarrdss_size(dst);
-        nb = (uint64_t)(1u + (uint64_t)oarrdss_nbases(dst) * (uint64_t)oarrdss_act_order(dst));
-        for (b = 0; b < nb; b++){
-            coeff_t* blk = d + b * sz;
-            for (e = 0; e < sz; e++){ blk[e] /= val; }
-        }
-    }
-    return (dst == &local) ? (st == OTI_OK ? dgob_store(&local, res) : (oarrdss_free(&local), st)) : st;
+    DGOA_RO_LOOP(&w, 0, w.n, x / val);
+    return dgoa_ro_finish(&w, res);
 }
+
+#undef DGOA_RO_LOOP
 
 int oarrdss_div_rO_to(coeff_t val, const oarrdss_t* arr1, oarrdss_t* res){
     oarrdss_t sc; int st;

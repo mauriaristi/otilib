@@ -1,5 +1,7 @@
 """Tests for pyoti.diagonal SoA/AoS arrays, indexing, order helpers, Gauss, and CSR."""
 
+from fractions import Fraction
+
 import numpy as np
 import pytest
 import scipy.sparse as sp_sparse
@@ -191,3 +193,31 @@ def test_element_assignment_through_view(mod):
     _check_element(a[0, 0], old, old_labels, 3)
     with pytest.raises(IndexError):
         a[3, 0] = z
+
+
+@pytest.mark.parametrize("mod", [dg, dd], ids=["semisparse", "dense"])
+@pytest.mark.parametrize("make", [float, int, bool, np.float64, np.float32, np.int64, Fraction],
+                         ids=lambda t: t.__name__)
+def test_real_number_types(mod, make):
+    val = make(3)
+    x = mod.array([[1.5, -2.0], [0.25, 4.0]]) + 0.5 * mod.e(1, order=2)
+    a = x * x
+    ref = float(val)
+    cases = [(a + val, a.real + ref, 1.0), (val + a, a.real + ref, 1.0), (a - val, a.real - ref, 1.0),
+             (val - a, ref - a.real, -1.0), (a * val, a.real * ref, ref), (val * a, a.real * ref, ref),
+             (a / val, a.real / ref, 1.0 / ref)]
+
+    for r, real, slope in cases:
+        assert type(r) is type(a)
+        np.testing.assert_array_equal(r.real, real)
+        for d in ([1], [1, 1]):
+            np.testing.assert_allclose(r.get_im(d).real, slope * np.asarray(a.get_im(d).real), rtol=1e-15)
+
+
+@pytest.mark.parametrize("mod", [dg, dd], ids=["semisparse", "dense"])
+def test_real_number_rejects_other_types(mod):
+    a = mod.array([1.0, 2.0]) + mod.e(1, order=1)
+
+    for bad in ("2", None, 1.0 + 2.0j, [1]):
+        with pytest.raises(TypeError):
+            a * bad

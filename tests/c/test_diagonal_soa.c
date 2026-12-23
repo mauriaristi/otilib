@@ -1063,6 +1063,192 @@ static void test_elementwise_threads(void){
 // -------------------------------------------------------------------------------------------------------
 
 
+// *******************************************************************************************************
+// Coefficient (i, j) of block blk, for any strides.
+static double* ro_at(const oarrdss_t* a, int64_t blk, int64_t i, int64_t j){
+    const int64_t* st = a->blocks.strides;
+    return oarrdss_data(a) + blk * st[0] + i * st[1] + j * st[2];
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Calls operation op (0..5: val + a, val - a, a - val, val * a, a / val, -a).
+static int ro_call(int op, double val, const oarrdss_t* a, oarrdss_t* r){
+    switch (op){
+        case 0:  return oarrdss_sum_rO_to(val, a, r);
+        case 1:  return oarrdss_sub_rO_to(val, a, r);
+        case 2:  return oarrdss_sub_Or_to(a, val, r);
+        case 3:  return oarrdss_mul_rO_to(val, a, r);
+        case 4:  return oarrdss_div_Or_to(a, val, r);
+        default: return oarrdss_neg_to(a, r);
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Expected coefficient of operation op, for the input coefficient x; is_re marks the real block.
+static double ro_ref(int op, double val, double x, int is_re){
+    volatile double r;
+    switch (op){
+        case 0:  r = is_re ? x + val : x;  break;
+        case 1:  r = is_re ? val - x : -x; break;
+        case 2:  r = is_re ? x - val : x;  break;
+        case 3:  r = x * val;              break;
+        case 4:  r = x / val;              break;
+        default: r = -x;                   break;
+    }
+    return r;
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Runs one operation from a into r (r may be a) and compares every coefficient with the reference.
+// Blocks above the active order must stay exactly +0. Returns the status of the call.
+static int ro_check(int op, double val, const oarrdss_t* a, oarrdss_t* r, const char* label){
+    int64_t nb = a->blocks.shape[0], n = a->blocks.shape[1], m = a->blocks.shape[2], b, i, j;
+    int64_t active = 1 + (int64_t)oarrdss_nbases(a) * oarrdss_act_order(a), bad = 0;
+    ord_t act = oarrdss_act_order(a), trc = oarrdss_trc_order(a);
+    int dense = oarrdss_is_dense(a), owned = !oarrdss_is_view(r), st;
+    double* x = (double*)malloc((size_t)(nb * n * m + 1) * sizeof(double));
+
+    for (b = 0; b < nb; b++){
+        for (j = 0; j < m; j++){
+            for (i = 0; i < n; i++){ x[(b * m + j) * n + i] = *ro_at(a, b, i, j); }
+        }
+    }
+    st = ro_call(op, val, a, r);
+    if (st == OTI_OK){
+        CHECK(r->blocks.ndim == 3 && r->blocks.shape[0] == nb && r->blocks.shape[1] == n
+              && r->blocks.shape[2] == m, label);
+        CHECK(oarrdss_trc_order(r) == trc && oarrdss_is_dense(r) == dense, label);
+        CHECK(!owned || oarrdss_act_order(r) == act, label);
+        for (b = 0; b < nb; b++){
+            for (j = 0; j < m; j++){
+                for (i = 0; i < n; i++){
+                    double v = x[(b * m + j) * n + i];
+                    double e = (b < active) ? ro_ref(op, val, v, b == 0) : 0.0;
+                    bad += !op_same(*ro_at(r, b, i, j), e);
+                    bad += (a != r) && !op_same(*ro_at(a, b, i, j), v);
+                }
+            }
+        }
+        CHECK(bad == 0, label);
+    }
+    free(x);
+    return st;
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Operations with a real number: same bits as the scalar reference for F, C, transposed and strided
+// inputs, written to a new array, a used one, a strided view and the input itself.
+static void test_real_operand_bits(void){
+    const double vals[7] = {2.5, -1.0, 0.0, -0.0, HUGE_VAL, NAN, 1e300};
+    const int64_t shapes[5][2] = {{1, 1}, {3, 5}, {17, 8}, {40, 33}, {0, 3}};
+    const bases_t labels[3] = {2, 5, 9}, other[4] = {1, 3, 5, 7};
+    uint64_t seed = 31;
+    int is, m, act, kind, op, layout, iv;
+
+    for (is = 0; is < 5; is++) for (m = 0; m <= 4; m++) for (act = 0; act <= m; act += (m > 2) ? 2 : 1)
+    for (kind = 0; kind < 2; kind++) for (layout = 0; layout < 4; layout++){
+        // Layouts: F, C, transposed view, every second row of a parent.
+        int64_t n = shapes[is][0], c = shapes[is][1];
+        int64_t ps[2] = {(layout == 3) ? 2 * n : ((layout == 2) ? c : n), (layout == 2) ? n : c};
+        int64_t qs[2] = {2 * n, c};
+        int32_t lay = (layout == 1) ? ND_LAYOUT_C : ND_LAYOUT_F;
+        for (op = 0; op < 6; op++){
+            oarrdss_t p = oarrdss_init(), v = oarrdss_init(), q = oarrdss_init(), w = oarrdss_init();
+            oarrdss_t r = oarrdss_init(), u = oarrdss_zeros(other, 4, 2, 3, 2), *a = &p;
+            nd_index_t idx[2];
+            memset(idx, 0, sizeof(idx));
+            idx[0].kind = ND_IDX_SLICE; idx[0].has = ND_HAS_STEP; idx[0].step = 2;
+            idx[1].kind = ND_IDX_SLICE; idx[1].step = 1;
+            iv = (is + m + act + op) % 7;
+
+            if (kind == 0){
+                CHECK(oarrdss_zeros_nd_to(labels, 3, 2, ps, lay, (ord_t)m, &p) == OTI_OK, "zeros");
+                CHECK(oarrdss_zeros_nd_to(labels, 3, 2, qs, lay, (ord_t)m, &q) == OTI_OK, "zeros");
+            } else {
+                CHECK(oarrd_zeros_nd_to(3, 2, ps, lay, (ord_t)m, &p) == OTI_OK, "zeros dense");
+                CHECK(oarrd_zeros_nd_to(3, 2, qs, lay, (ord_t)m, &q) == OTI_OK, "zeros dense");
+            }
+            fill_rand(&p, &seed, -1.5, 1.5, 0.7, (ord_t)act);
+            if (op & 1){ op_put_special(&p); }
+            if (layout == 2){
+                CHECK(oarrdss_view_transpose(&p, 0, NULL, &v) == OTI_OK, "transpose view");
+                a = &v;
+            } else if (layout == 3){
+                CHECK(oarrdss_view_index(&p, 2, idx, &v) == OTI_OK, "strided view");
+                a = &v;
+            }
+
+            CHECK(ro_check(op, vals[iv], a, &r, "real operand: new result") == OTI_OK, "status new");
+            CHECK(ro_check(op, vals[(iv + 1) % 7], a, &r, "real operand: reused result") == OTI_OK, "status reused");
+            CHECK(ro_check(op, vals[(iv + 2) % 7], a, &u, "real operand: other layout") == OTI_OK, "status other");
+            CHECK(oarrdss_view_index(&q, 2, idx, &w) == OTI_OK, "output view");
+            CHECK(ro_check(op, vals[(iv + 3) % 7], a, &w, "real operand: into a view") == OTI_OK, "status view");
+            CHECK(ro_check(op, vals[(iv + 4) % 7], a, a, "real operand: in place") == OTI_OK, "status in place");
+
+            oarrdss_free(&w); oarrdss_free(&v); oarrdss_free(&u);
+            oarrdss_free(&r); oarrdss_free(&q); oarrdss_free(&p);
+        }
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Error codes, overlapping operands and buffer reuse of the operations with a real number.
+static void test_real_operand_rules(void){
+    const bases_t labels[2] = {1, 4};
+    uint64_t seed = 77;
+    int op;
+
+    for (op = 0; op < 6; op++){
+        oarrdss_t a = oarrdss_zeros(labels, 2, 6, 4, 3), v = oarrdss_init(), r = oarrdss_init();
+        const coeff_t* data;
+        fill_rand(&a, &seed, 0.5, 1.5, 0.7, 3);
+
+        // In place: a sole owner keeps its buffer.
+        data = oarrdss_data(&a);
+        CHECK(ro_check(op, 1.25, &a, &a, "in place, sole owner") == OTI_OK, "in place status");
+        CHECK(oarrdss_data(&a) == data, "in place keeps the buffer");
+
+        // Another array still refers to the buffer: the result goes to the same memory.
+        CHECK(oarrdss_view_transpose(&a, 0, NULL, &v) == OTI_OK, "view");
+        CHECK(ro_check(op, 1.25, &a, &a, "in place, shared") == OTI_OK, "shared status");
+        CHECK(oarrdss_data(&a) == data && oarrdss_data(&v) == data, "shared buffer kept");
+        CHECK(ro_check(op, 1.25, &v, &a, "shape mismatch") == OTI_ERR_SIZE, "shape mismatch status");
+        oarrdss_free(&v);
+
+        // The input is a temporary (borrowed) view of the output.
+        CHECK(oarrdss_view_matrix(&a, 6, 4, &v) == OTI_OK, "borrowed view");
+        CHECK(oarrdss_copy_to(&a, &r) == OTI_OK, "copy");
+        CHECK(ro_call(op, 1.25, &r, &r) == OTI_OK && ro_call(op, 1.25, &v, &a) == OTI_OK, "overlap status");
+        CHECK(memcmp(oarrdss_data(&a), oarrdss_data(&r), (size_t)(7 * 24) * sizeof(coeff_t)) == 0,
+              "overlap result");
+
+        // Read-only results.
+        a.blocks.flags &= ~ND_WRITEABLE;
+        CHECK(ro_call(op, 1.25, &a, &a) == OTI_ERR_READONLY, "read-only in place");
+        CHECK(ro_call(op, 1.25, &r, &a) == OTI_ERR_READONLY, "read-only result");
+        CHECK(memcmp(oarrdss_data(&a), oarrdss_data(&r), (size_t)(7 * 24) * sizeof(coeff_t)) == 0,
+              "read-only result unchanged");
+        a.blocks.flags |= ND_WRITEABLE;
+
+        CHECK(ro_call(op, 1.25, NULL, &r) == OTI_ERR_ARGUMENT, "NULL input");
+        CHECK(ro_call(op, 1.25, &r, NULL) == OTI_ERR_ARGUMENT, "NULL result");
+        oarrdss_free(&r);
+        oarrdss_free(&a);
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
 int main(void){
     dhelpl_t dhl;
     dhelp_load("", &dhl);
@@ -1072,6 +1258,8 @@ int main(void){
     test_elementary_functions();
     test_elementwise_bits();
     test_elementwise_threads();
+    test_real_operand_bits();
+    test_real_operand_rules();
     test_products_and_utils(dhl);
     dhelp_free(&dhl);
 

@@ -13,6 +13,7 @@
 #define DGOA_STACK_ELEMS     2048u
 #define DGOA_STACK_TABLE     4096u
 #define DGOA_STACK_TILE_ORD    16u
+#define DGOA_INV_LN10       0.4342944819032518276511289 // 1 / ln(10).
 
 static int dgoa_par_elems(uint64_t m, double ns_per_elem, oti_chunk_fn fn, void* arg){
     int64_t nch = oti_exec_nchunks((int64_t)m, OTI_EXEC_CHUNK_ELEMS);
@@ -415,8 +416,10 @@ int oarrdss_mul_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* r
         arg.sb       = 1.0;
         st = dgoa_par_elems(ctx.m, 0.8, dgoa_mul_real_chunk, &arg);
         if (st == OTI_OK && ctx.plan.nu > 0 && ctx.trc > 0){
-            dgoa_par_2d_init(ctx.m, ctx.plan.nu,
-                             0.4 * (double)act * (double)((uint64_t)act + 1u) + 0.5, &grid);
+            double cost = dgok_onepass(ctx.trc, ctx.aa, ctx.ab)
+                          ? dgok_onepass_ns(ctx.trc)
+                          : (0.4 * (double)act * (double)((uint64_t)act + 1u) + 0.5);
+            dgoa_par_2d_init(ctx.m, ctx.plan.nu, cost, &grid);
             st = dgoa_par_2d_run(&grid, dgoa_mul_chunk, &arg);
         }
     }
@@ -447,6 +450,17 @@ static int dgoa_div_chunk(void* varg, int64_t chunk, int32_t worker){
     for (u = u0; u < u1; u++){
         int32_t ia = g->plan->path0 ? (int32_t)u : g->plan->ia[u];
         int32_t ib = g->plan->path0 ? (int32_t)u : g->plan->ib[u];
+        if (ia >= 0 && ib >= 0 && dgok_onepass(g->trc, g->aa, g->ab)){
+            dgk1_div_table[g->trc - DGK1_MIN_ORDER](
+                g->R + e0, g->inv_b0 + e0,
+                g->A + oarrdss_block_index(g->ka, 1, (bases_t)ia) * g->m + e0,
+                (size_t)g->ka * (size_t)g->m,
+                g->B + oarrdss_block_index(g->kb, 1, (bases_t)ib) * g->m + e0,
+                (size_t)g->kb * (size_t)g->m,
+                g->R + oarrdss_block_index(nu, 1, u) * g->m + e0, (size_t)nu * (size_t)g->m,
+                (size_t)(e1 - e0));
+            continue;
+        }
         for (t0 = e0; t0 < e1; t0 += DGOK_TILE_ELEMS){
             const coeff_t* inv_b0 = g->inv_b0 + t0;
             t1 = t0 + DGOK_TILE_ELEMS;
@@ -533,8 +547,10 @@ int oarrdss_div_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* r
         arg.sb       = 1.0;
         st = dgoa_par_elems(ctx.m, 3.0, dgoa_div_real_chunk, &arg);
         if (st == OTI_OK && ctx.plan.nu > 0 && ctx.trc > 0){
-            dgoa_par_2d_init(ctx.m, ctx.plan.nu,
-                             0.5 * (double)act * (double)((uint64_t)act + 1u) + 0.5, &grid);
+            double cost = dgok_onepass(ctx.trc, ctx.aa, ctx.ab)
+                          ? dgok_onepass_ns(ctx.trc)
+                          : (0.5 * (double)act * (double)((uint64_t)act + 1u) + 0.5);
+            dgoa_par_2d_init(ctx.m, ctx.plan.nu, cost, &grid);
             st = dgoa_par_2d_run(&grid, dgoa_div_chunk, &arg);
         }
         if (inv_buf != inv_stk){
@@ -1097,6 +1113,95 @@ static int dgoa_fn_real_chunk(void* varg, int64_t chunk, int32_t worker){
     return OTI_OK;
 }
 
+// Cost of the one-pass kernel of a function in ns per (basis, element); 0 if there is none for these
+// orders. paired: sine and cosine are both requested.
+static double dgoa_onepass_cost(int fn, ord_t trc, ord_t act, int paired){
+    if (!dgok_onepass(trc, act, act)){
+        return 0.0;
+    }
+    switch (fn){
+        case DGOA_FN_EXP:
+        case DGOA_FN_LOG:
+        case DGOA_FN_LOG10:
+        case DGOA_FN_LOGB:
+        case DGOA_FN_SQRT:
+            return dgok_onepass_ns(trc);
+        case DGOA_FN_SIN:
+        case DGOA_FN_SINH:
+            if (paired && trc > DGK1_SINCOS_MAX_ORDER){
+                return 0.0;
+            }
+            if (paired){
+                // Its 2 trc output blocks compete for cache sets from order 5 on.
+                return ((trc < 5) ? 2.0 : 4.0) * dgok_onepass_ns(trc);
+            }
+            return 1.3 * dgok_onepass_ns(trc);
+        case DGOA_FN_COS:
+        case DGOA_FN_COSH:
+            return 1.3 * dgok_onepass_ns(trc);
+        default:
+            return 0.0;
+    }
+}
+
+// One-pass kernels of Method A for bases [u0, u1) and elements [e0, e1). Returns 0, having done nothing,
+// if there is none for this function and these orders.
+static int dgoa_fn_onepass(const dgoa_fn_arg_t* g, bases_t u0, bases_t u1, uint64_t e0, uint64_t e1){
+    size_t sk = (size_t)g->k * (size_t)g->m, n = (size_t)(e1 - e0);
+    size_t im = (size_t)oarrdss_block_index(g->k, 1, 0) * (size_t)g->m + (size_t)e0;
+    const coeff_t* A0 = g->A + e0;
+    const coeff_t* R0 = g->R + e0;
+    ord_t i;
+    bases_t u;
+
+    if (!(dgoa_onepass_cost(g->fn, g->trc, g->act, g->R2 != NULL) > 0.0)){
+        return 0;
+    }
+    i = (ord_t)(g->trc - DGK1_MIN_ORDER);
+
+    for (u = u0; u < u1; u++){
+        size_t off        = im + (size_t)u * (size_t)g->m;
+        const coeff_t* Au = g->A + off;
+        coeff_t* Ru       = g->R + off;
+
+        switch (g->fn){
+            case DGOA_FN_EXP:
+                dgk1_exp_table[i](R0, Au, sk, Ru, sk, n);
+                break;
+            case DGOA_FN_LOG:
+                dgk1_log_table[i](A0, Au, sk, Ru, sk, 1.0, n);
+                break;
+            case DGOA_FN_LOG10:
+                dgk1_log_table[i](A0, Au, sk, Ru, sk, DGOA_INV_LN10, n);
+                break;
+            case DGOA_FN_LOGB:
+                dgk1_log_table[i](A0, Au, sk, Ru, sk, g->param, n);
+                break;
+            case DGOA_FN_SQRT:
+                dgk1_sqrt_table[i](R0, Au, sk, Ru, sk, n);
+                break;
+            case DGOA_FN_SIN:
+            case DGOA_FN_SINH: {
+                coeff_t sgn = (g->fn == DGOA_FN_SIN) ? -1.0 : 1.0;
+                if (g->R2 != NULL){
+                    dgk1_sincos_table[i](R0, g->R2 + e0, Au, sk, Ru, g->R2 + off, sk, sgn, n);
+                } else {
+                    dgk1_sin_table[i](R0, g->aux0 + e0, Au, sk, Ru, sk, sgn, n);
+                }
+                break;
+            }
+            case DGOA_FN_COS:
+            case DGOA_FN_COSH:
+                dgk1_cos_table[i](g->aux0 + e0, R0, Au, sk, Ru, sk,
+                                  (g->fn == DGOA_FN_COS) ? -1.0 : 1.0, n);
+                break;
+            default:
+                return 0;
+        }
+    }
+    return 1;
+}
+
 // Method A imaginary pass: tiled element-innermost unit-stride SIMD ODE recurrences.
 static int dgoa_fn_ode_chunk(void* varg, int64_t chunk, int32_t worker){
     dgoa_fn_arg_t* g = (dgoa_fn_arg_t*)varg;
@@ -1117,6 +1222,9 @@ static int dgoa_fn_ode_chunk(void* varg, int64_t chunk, int32_t worker){
     (void)worker;
 
     dgoa_grid_bounds(g->grid, chunk, &u0, &u1, &e0, &e1);
+    if (dgoa_fn_onepass(g, u0, u1, e0, e1)){
+        return OTI_OK;
+    }
     if (need_W && trc > DGOA_STACK_TILE_ORD){
         W = (coeff_t*)malloc((size_t)trc * (size_t)DGOK_TILE_ELEMS * sizeof(coeff_t));
         if (W == NULL){
@@ -1162,7 +1270,7 @@ static int dgoa_fn_ode_chunk(void* varg, int64_t chunk, int32_t worker){
                 case DGOA_FN_LOG:
                 case DGOA_FN_LOG10:
                 case DGOA_FN_LOGB: {
-                    coeff_t sc = (g->fn == DGOA_FN_LOG10) ? 0.4342944819032518276511289
+                    coeff_t sc = (g->fn == DGOA_FN_LOG10) ? DGOA_INV_LN10
                                  : ((g->fn == DGOA_FN_LOGB) ? g->param : 1.0);
                     for (e = 0; e < n; e++){
                         tmp0[e] = 1.0 / A0[e];
@@ -1671,7 +1779,10 @@ static int dgoa_run_fn(const oarrdss_t* arr1, int fn, coeff_t param, const coeff
                     st = dgoa_par_elems(m, 8.0, dgoa_fn_real_chunk, &arg);
                 }
                 if (st == OTI_OK){
-                    double cost = (double)trc * (double)(trc + 1u) * 0.6 + 1.0;
+                    double cost = dgoa_onepass_cost(fn, trc, act, arg.R2 != NULL);
+                    if (!(cost > 0.0)){
+                        cost = (double)trc * (double)(trc + 1u) * 0.6 + 1.0;
+                    }
                     dgoa_par_2d_init(m, k, cost, &grid);
                     st = dgoa_par_2d_run(&grid, dgoa_fn_ode_chunk, &arg);
                 }

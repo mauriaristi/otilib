@@ -30,6 +30,7 @@
 // -------------------------------------------------------------------------------------------------------
 
 #include "semisparse/soa/base.c"
+#include "semisparse/soa/kernels_onepass.c"
 #include "semisparse/soa/kernels.c"
 #include "semisparse/soa/algebra.c"
 #include "semisparse/soa/linalg.c"

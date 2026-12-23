@@ -8,6 +8,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include "oti/diagonal.h"
 
 static int g_fails = 0;
@@ -657,6 +661,408 @@ static void test_put_elem(void){
     }
 }
 
+// -------------------------------------------------------------------------------------------------------
+// ---------------------------------     BIT-EXACT ELEMENTWISE KERNELS     -------------------------------
+// -------------------------------------------------------------------------------------------------------
+//
+// The general loops and the one-pass kernels (kernels_onepass.c) must give the same bits. Both are
+// compared with the scalar references below, which add the terms in the documented order.
+
+#define OP_MAX_ORDER 8
+
+// *******************************************************************************************************
+// Product rounded on its own: the volatile store keeps the compiler from fusing it into an FMA.
+static double op_mul(double x, double y){
+    volatile double r = x * y;
+    return r;
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Same bits, or both NaN (the sign and payload of a NaN depend on the operand order the compiler picks).
+static int op_same(double x, double y){
+    return (x != x && y != y) || memcmp(&x, &y, sizeof(x)) == 0;
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// r = a * b for one element and one basis; has_a / has_b tell whether each operand has the basis.
+static void op_ref_mul(const double* a, int aa, int has_a, const double* b, int ab, int has_b, int trc,
+                       double* r){
+    int act = (aa + ab < trc) ? aa + ab : trc, p, q;
+
+    r[0] = op_mul(a[0], b[0]);
+    for (p = 1; p <= trc; p++){
+        r[p] = 0.0;
+        if (has_a && has_b){
+            int qlo = (p > ab) ? p - ab : 0, qhi = (p < aa) ? p : aa;
+            for (q = qlo; p <= act && q <= qhi; q++){
+                double t = op_mul(a[q], b[p - q]);
+                r[p] = (q == qlo) ? t : r[p] + t;
+            }
+        } else if (has_a && p <= aa){
+            r[p] = op_mul(a[p], b[0]);
+        } else if (has_b && p <= ab){
+            r[p] = op_mul(a[0], b[p]);
+        }
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// r = a / b, with the same conventions as op_ref_mul.
+static void op_ref_div(const double* a, int aa, int has_a, const double* b, int ab, int has_b, int trc,
+                       double* r){
+    int act = (ab > 0) ? trc : aa, p, q;
+    volatile double iv = 1.0 / b[0];
+
+    r[0] = op_mul(a[0], iv);
+    for (p = 1; p <= trc; p++){
+        double acc = (has_a && p <= aa) ? a[p] : 0.0;
+        r[p] = 0.0;
+        if (p > act || (!has_b && p > aa)){
+            continue;
+        }
+        for (q = 1; has_b && q <= p && q <= ab; q++){
+            acc -= op_mul(b[q], r[p - q]);
+        }
+        r[p] = op_mul(acc, iv);
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Recurrences of the elementary functions for one element and one basis. r[0] (and s[0] for the second
+// output) hold the real parts on entry. sc scales log; sgn is -1 for sin / cos, 1 for sinh / cosh.
+typedef enum { OP_EXP, OP_LOG, OP_SQRT, OP_SINCOS } op_fn_t;
+
+static void op_ref_fn(op_fn_t fn, const double* a, int act, int trc, double sc, double sgn, double* r,
+                      double* s){
+    int p, q;
+    volatile double iv = (fn == OP_SQRT) ? 0.5 / r[0] : 1.0 / a[0];
+
+    for (p = 1; p <= trc; p++){
+        volatile double ip = 1.0 / (double)p;
+        double acc = 0.0, acc2 = 0.0;
+        double ap = (p <= act) ? a[p] : 0.0;
+
+        for (q = 1; q <= p; q++){
+            if (fn == OP_EXP && q <= act){
+                double t = op_mul(op_mul((double)q, a[q]), r[p - q]);
+                acc = (q == 1) ? t : acc + t;
+            } else if (fn == OP_LOG && q < p && p - q <= act){
+                acc += op_mul(op_mul((double)q, r[q]), a[p - q]);
+            } else if (fn == OP_SQRT && q < p){
+                acc += op_mul(r[q], r[p - q]);
+            } else if (fn == OP_SINCOS && q <= act){
+                acc  += op_mul(op_mul((double)q, a[q]), s[p - q]);
+                acc2 += op_mul(op_mul((double)q, a[q]), r[p - q]);
+            }
+        }
+        if (fn == OP_EXP){
+            r[p] = op_mul(acc, ip);
+        } else if (fn == OP_LOG){
+            acc  = op_mul(acc, ip);
+            r[p] = op_mul((p <= act) ? ap - acc : -acc, iv);
+        } else if (fn == OP_SQRT){
+            r[p] = op_mul((p <= act) ? ap - acc : -acc, iv);
+        } else {
+            r[p] = op_mul(acc, ip);
+            s[p] = op_mul(op_mul(sgn, acc2), ip);
+        }
+    }
+    for (p = 1; fn == OP_LOG && p <= trc; p++){
+        r[p] = op_mul(r[p], sc);
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Position of a basis in the array, or -1.
+static int op_find(const oarrdss_t* a, bases_t base){
+    bases_t k = oarrdss_nbases(a), u;
+    const bases_t* ub = oarrdss_bases(a);
+
+    for (u = 0; u < k; u++){
+        if ((ub != NULL ? ub[u] : (bases_t)(u + 1u)) == base){
+            return (int)u;
+        }
+    }
+    return -1;
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Coefficients 0..trc of one element and one basis position (-1: the basis is missing).
+static void op_load(const oarrdss_t* a, uint64_t e, int u, int trc, double* c){
+    uint64_t sz = oarrdss_size(a);
+    int p;
+
+    c[0] = oarrdss_data(a)[e];
+    for (p = 1; p <= trc; p++){
+        c[p] = 0.0;
+        if (u >= 0){
+            uint64_t blk = oarrdss_block_index(oarrdss_nbases(a), (ord_t)p, (bases_t)u);
+            c[p] = oarrdss_data(a)[blk * sz + e];
+        }
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Compares every coefficient of r = a (op) b with the reference; reports the first difference only.
+static void op_check_bin(const oarrdss_t* a, const oarrdss_t* b, const oarrdss_t* r, int is_div,
+                         const char* label){
+    uint64_t sz = oarrdss_size(r), e;
+    bases_t k = oarrdss_nbases(r), u;
+    int trc = oarrdss_trc_order(r), p;
+
+    CHECK(sz == oarrdss_size(a) && trc == oarrdss_trc_order(a), label);
+    for (u = 0; u < k; u++){
+        bases_t base = (oarrdss_bases(r) != NULL) ? oarrdss_bases(r)[u] : (bases_t)(u + 1u);
+        int ia = op_find(a, base), ib = op_find(b, base);
+        for (e = 0; e < sz; e++){
+            double ca[OP_MAX_ORDER + 1], cb[OP_MAX_ORDER + 1], got[OP_MAX_ORDER + 1];
+            double ref[OP_MAX_ORDER + 1];
+            op_load(a, e, ia, trc, ca);
+            op_load(b, e, ib, trc, cb);
+            op_load(r, e, (int)u, trc, got);
+            (is_div ? op_ref_div : op_ref_mul)(ca, oarrdss_act_order(a), ia >= 0, cb,
+                                               oarrdss_act_order(b), ib >= 0, trc, ref);
+            for (p = 0; p <= trc; p++){
+                if (!op_same(got[p], ref[p])){
+                    fprintf(stderr, "FAIL %s: trc=%d act=%d,%d size=%d e=%d u=%d p=%d: %.17g vs %.17g\n",
+                            label, trc, (int)oarrdss_act_order(a), (int)oarrdss_act_order(b), (int)sz,
+                            (int)e, (int)u, p, got[p], ref[p]);
+                    g_fails++;
+                    return;
+                }
+            }
+        }
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Compares r = fn(a) with the reference. r2 is the cosine when both are requested, or NULL. For fn ==
+// OP_SINCOS, want_cos tells that r is the cosine alone; hyp selects sinh / cosh; and s0 / c0 hold the
+// real parts of both, computed by the library: a compiler may merge sin(x) and cos(x) into one call that
+// rounds differently, so calling them here could differ in the last bit.
+static void op_check_fn(op_fn_t fn, const oarrdss_t* a, const oarrdss_t* r, const oarrdss_t* r2,
+                        const oarrdss_t* s0, const oarrdss_t* c0, double sc, int want_cos, int hyp,
+                        const char* label){
+    uint64_t sz = oarrdss_size(a), e;
+    bases_t k = oarrdss_nbases(a), u;
+    int trc = oarrdss_trc_order(a), p;
+
+    CHECK(oarrdss_size(r) == sz && oarrdss_nbases(r) == k && oarrdss_trc_order(r) == trc, label);
+    for (u = 0; u < k; u++){
+        for (e = 0; e < sz; e++){
+            double ca[OP_MAX_ORDER + 1], g1[OP_MAX_ORDER + 1], g2[OP_MAX_ORDER + 1];
+            double f1[OP_MAX_ORDER + 1], f2[OP_MAX_ORDER + 1];
+            op_load(a, e, (int)u, trc, ca);
+            op_load(r, e, (int)u, trc, g1);
+            op_load((r2 != NULL) ? r2 : r, e, (int)u, trc, g2);
+            f1[0] = g1[0];
+            f2[0] = 0.0;
+            if (fn == OP_SINCOS){
+                f1[0] = oarrdss_data(s0)[e];
+                f2[0] = oarrdss_data(c0)[e];
+            }
+            op_ref_fn(fn, ca, oarrdss_act_order(a), trc, sc, hyp ? 1.0 : -1.0, f1, f2);
+            for (p = 0; p <= trc; p++){
+                if (!op_same(g1[p], want_cos ? f2[p] : f1[p]) || (r2 != NULL && !op_same(g2[p], f2[p]))){
+                    fprintf(stderr, "FAIL %s: trc=%d act=%d size=%d e=%d u=%d p=%d: %.17g vs %.17g\n",
+                            label, trc, (int)oarrdss_act_order(a), (int)sz, (int)e, (int)u, p, g1[p],
+                            want_cos ? f2[p] : f1[p]);
+                    g_fails++;
+                    return;
+                }
+            }
+        }
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Overwrites some coefficients with inf, NaN, -0.0, 0.0, a subnormal and huge values.
+static void op_put_special(oarrdss_t* a){
+    const double v[7] = { HUGE_VAL, -HUGE_VAL, NAN, -0.0, 0.0, 4e-320, 1e300 };
+    uint64_t n = oarrdss_size(a) * (1u + (uint64_t)oarrdss_nbases(a) * oarrdss_act_order(a)), i;
+
+    for (i = 0; i < n; i += 5){
+        oarrdss_data(a)[i] = v[(i / 5) % 7];
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void op_check_all_fns(const oarrdss_t* a){
+    oarrdss_t r = oarrdss_init(), s = oarrdss_init(), c = oarrdss_init();
+
+    CHECK(oarrdss_exp_to(a, &r) == OTI_OK, "exp");
+    op_check_fn(OP_EXP, a, &r, NULL, NULL, NULL, 1.0, 0, 0, "exp bits");
+    CHECK(oarrdss_log_to(a, &r) == OTI_OK, "log");
+    op_check_fn(OP_LOG, a, &r, NULL, NULL, NULL, 1.0, 0, 0, "log bits");
+    CHECK(oarrdss_log10_to(a, &r) == OTI_OK, "log10");
+    op_check_fn(OP_LOG, a, &r, NULL, NULL, NULL, 0.4342944819032518276511289, 0, 0, "log10 bits");
+    CHECK(oarrdss_logb_to(a, 3.0, &r) == OTI_OK, "logb");
+    op_check_fn(OP_LOG, a, &r, NULL, NULL, NULL, 1.0 / log(3.0), 0, 0, "logb bits");
+    CHECK(oarrdss_sqrt_to(a, &r) == OTI_OK, "sqrt");
+    op_check_fn(OP_SQRT, a, &r, NULL, NULL, NULL, 1.0, 0, 0, "sqrt bits");
+    CHECK(oarrdss_sincos_to(a, &s, &c) == OTI_OK, "sincos");
+    op_check_fn(OP_SINCOS, a, &s, &c, &s, &c, 1.0, 0, 0, "sincos bits");
+    CHECK(oarrdss_sin_to(a, &r) == OTI_OK, "sin");
+    op_check_fn(OP_SINCOS, a, &r, NULL, &s, &c, 1.0, 0, 0, "sin bits");
+    CHECK(oarrdss_cos_to(a, &r) == OTI_OK, "cos");
+    op_check_fn(OP_SINCOS, a, &r, NULL, &s, &c, 1.0, 1, 0, "cos bits");
+    CHECK(oarrdss_sinhcosh_to(a, &s, &c) == OTI_OK, "sinhcosh");
+    op_check_fn(OP_SINCOS, a, &s, &c, &s, &c, 1.0, 0, 1, "sinhcosh bits");
+    CHECK(oarrdss_sinh_to(a, &r) == OTI_OK, "sinh");
+    op_check_fn(OP_SINCOS, a, &r, NULL, &s, &c, 1.0, 0, 1, "sinh bits");
+    CHECK(oarrdss_cosh_to(a, &r) == OTI_OK, "cosh");
+    op_check_fn(OP_SINCOS, a, &r, NULL, &s, &c, 1.0, 1, 1, "cosh bits");
+
+    oarrdss_free(&r);
+    oarrdss_free(&s);
+    oarrdss_free(&c);
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// a (op) b, a (op) a and the in-place forms.
+static void op_check_all_bins(const oarrdss_t* a, const oarrdss_t* b){
+    oarrdss_t r = oarrdss_init(), c;
+
+    CHECK(oarrdss_mul_OO_to(a, b, &r) == OTI_OK, "mul");
+    op_check_bin(a, b, &r, 0, "mul bits");
+    CHECK(oarrdss_div_OO_to(a, b, &r) == OTI_OK, "div");
+    op_check_bin(a, b, &r, 1, "div bits");
+    CHECK(oarrdss_mul_OO_to(a, a, &r) == OTI_OK, "mul a * a");
+    op_check_bin(a, a, &r, 0, "mul a * a bits");
+    CHECK(oarrdss_div_OO_to(a, a, &r) == OTI_OK, "div a / a");
+    op_check_bin(a, a, &r, 1, "div a / a bits");
+
+    c = oarrdss_copy(a);
+    CHECK(oarrdss_mul_OO_to(&c, b, &c) == OTI_OK, "mul in place");
+    op_check_bin(a, b, &c, 0, "mul in place bits");
+    oarrdss_free(&c);
+    c = oarrdss_copy(b);
+    CHECK(oarrdss_div_OO_to(a, &c, &c) == OTI_OK, "div in place");
+    op_check_bin(a, b, &c, 1, "div in place bits");
+    oarrdss_free(&c);
+    c = oarrdss_copy(a);
+    CHECK(oarrdss_exp_to(&c, &c) == OTI_OK, "exp in place");
+    if (oarrdss_act_order(a) != 1){
+        op_check_fn(OP_EXP, a, &c, NULL, NULL, NULL, 1.0, 0, 0, "exp in place bits");
+    }
+    oarrdss_free(&c);
+    oarrdss_free(&r);
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static void test_elementwise_bits(void){
+    const uint64_t sizes[8] = {1, 7, 16, 127, 128, 129, 1000, 4097};
+    const bases_t ba[4] = {1, 2, 4, 7};
+    const bases_t bb[3][4] = {{1, 2, 4, 7}, {2, 3, 7, 9}, {3, 5, 6, 8}};  // same, overlapping, disjoint.
+    uint64_t seed = 4242;
+    int m, is, ib, mode;
+
+    for (m = 1; m <= OP_MAX_ORDER; m++){
+        for (is = 0; is < 8; is++){
+            for (ib = 0; ib < 3; ib++){
+                // Full order, partial order in either operand, real operands, special values.
+                for (mode = 0; mode < 6; mode++){
+                    ord_t half = (ord_t)((m + 1) / 2);
+                    ord_t aa = (ord_t)((mode == 1) ? half : ((mode == 3) ? 0 : m));
+                    ord_t ab = (ord_t)((mode == 2) ? half : ((mode == 4) ? 0 : m));
+                    oarrdss_t a = oarrdss_zeros(ba, 4, sizes[is], 1, (ord_t)m);
+                    oarrdss_t b = oarrdss_zeros(bb[ib], (ib == 1) ? 3 : 4, sizes[is], 1, (ord_t)m);
+                    fill_rand(&a, &seed, 0.3, 1.8, 0.7, aa);
+                    fill_rand(&b, &seed, 0.5, 2.5, 0.7, ab);
+                    if (mode == 5){
+                        op_put_special(&a);
+                        op_put_special(&b);
+                    }
+                    op_check_all_bins(&a, &b);
+                    // With active order 0 or 1 the functions use Taylor tables, not these recurrences.
+                    if (ib == 0 && aa >= 2){
+                        op_check_all_fns(&a);
+                    }
+                    oarrdss_free(&a);
+                    oarrdss_free(&b);
+                }
+            }
+        }
+    }
+
+    // Diagonal dense operands with a different number of bases.
+    for (m = 2; m <= 7; m++){
+        const int64_t shape[1] = {130};
+        oarrdss_t a = oarrdss_init(), b = oarrdss_init();
+        CHECK(oarrd_zeros_nd_to(2, 1, shape, ND_LAYOUT_F, (ord_t)m, &a) == OTI_OK, "dense a");
+        CHECK(oarrd_zeros_nd_to(5, 1, shape, ND_LAYOUT_F, (ord_t)m, &b) == OTI_OK, "dense b");
+        fill_rand(&a, &seed, 0.3, 1.8, 0.7, (ord_t)m);
+        fill_rand(&b, &seed, 0.5, 2.5, 0.7, (ord_t)m);
+        op_check_all_bins(&a, &b);
+        op_check_all_bins(&b, &a);
+        op_check_all_fns(&b);
+        oarrdss_free(&a);
+        oarrdss_free(&b);
+    }
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Large enough for the thread planner to use a team: same bits as the reference for 1, 2 and 8 threads.
+static void test_elementwise_threads(void){
+    bases_t bases[12], i;
+    uint64_t seed = 99;
+    int m, t;
+#ifdef _OPENMP
+    const int teams[3] = {1, 2, 8};
+    const int n_teams = 3, saved = omp_get_max_threads();
+#else
+    const int n_teams = 1;
+#endif
+
+    for (i = 0; i < 12; i++){ bases[i] = (bases_t)(2u * i + 1u); }
+    for (m = 2; m <= 7; m++){
+        oarrdss_t a = oarrdss_zeros(bases, 12, 9001, 1, (ord_t)m);
+        oarrdss_t b = oarrdss_zeros(bases, 12, 9001, 1, (ord_t)m);
+        fill_rand(&a, &seed, 0.3, 1.8, 0.7, (ord_t)m);
+        fill_rand(&b, &seed, 0.5, 2.5, 0.7, (ord_t)m);
+        for (t = 0; t < n_teams; t++){
+#ifdef _OPENMP
+            omp_set_num_threads(teams[t]);
+#endif
+            op_check_all_bins(&a, &b);
+            op_check_all_fns(&a);
+        }
+        oarrdss_free(&a);
+        oarrdss_free(&b);
+    }
+#ifdef _OPENMP
+    omp_set_num_threads(saved);
+#endif
+}
+// -------------------------------------------------------------------------------------------------------
+
+
 int main(void){
     dhelpl_t dhl;
     dhelp_load("", &dhl);
@@ -664,6 +1070,8 @@ int main(void){
     test_put_elem();
     test_arithmetic_and_large_paths(dhl);
     test_elementary_functions();
+    test_elementwise_bits();
+    test_elementwise_threads();
     test_products_and_utils(dhl);
     dhelp_free(&dhl);
 

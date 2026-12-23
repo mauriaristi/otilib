@@ -46,6 +46,15 @@ header, the Fortran module, the Python package and the conda recipe. Use
 
 ### Performance
 
+- **Compact local table dispatch in `sshelp_get_pair()` (`src/c/core/semisparse_helper.c`):**
+  Stopped eagerly triggering `dhelp_get_multtabl()` for small `k` at order `>= 4`; `sshelp_get_pair()`
+  now reuses a global `dhelp` table only when it is already materialized and its stride is within
+  `4 * N_q(k)`, otherwise building a compact `(k, min(p,q), max(p,q))` table in `sshelp_cache`
+  (with explicit `uint64_t` overflow guards in `sshelp_cache_build()`). On cold `fem_twc.py`
+  (`8×8`, `order=4`, `k=6`, 1 thread): `full.semisparse` cold wall dropped `0.318 s -> 0.094 s`
+  (**3.4×** faster) and peak RSS dropped `496 MiB -> 169 MiB` (**2.9×** lower); `full.dense`
+  cold wall dropped `0.320 s -> 0.099 s` (**3.2×** faster) and peak RSS dropped
+  `501 MiB -> 207 MiB` (**2.4×** lower).
 - **Diagonal SoA vectorization & 2-D parallelism (`src/c/diagonal/semisparse/soa/`):** Tiled
   element-innermost (`DGOK_TILE_ELEMS = 128`) SIMD loops with once-per-element real/Taylor1D
   precomputation (Method B for all `act == 1` inputs) and a deterministic 2-D `(basis, elem_chunk)`
@@ -53,18 +62,23 @@ header, the Fortran module, the Python package and the conda recipe. Use
   **3.9×–16.3×** and `sin` improved **2.9×–17.6×** over the initial diagonal implementation;
   on `N=4096, k=64, m=6`, 8-thread scaling rose from `0.82×–0.99×` to **5.98×–6.21×**
   (`46.6×–55.7×` combined 8T gain on `soa_exp`).
-- **Headline diagonal vs full speedups (`tools/bench_diagonal.py`, macOS arm64, 1 thread):**
-  - Plain SoA `N=1024, (16, 4)` vs `full.semisparse`: `mul` **330×**, `div` **1,057×**,
-    `exp` **931×**, `sin` **471×**; scalar `(16, 4)`: **142×–376×**.
+- **Headline diagonal vs full speedups (`tools/bench_diagonal.py`, warm medians, macOS arm64, 1 thread):**
+  - Plain SoA `N=1024, (16, 4)` vs `full.semisparse`: `mul` **310×**, `div` **1,019×**,
+    `exp` **994×**, `sin` **505×**; scalar `(16, 4)`: **112×–325×**.
   - Disjoint high-label bases (`[1..8]` vs `[51..58]`, `m=4`): `diagonal.semisparse` beats
-    `full.semisparse` by **210×–215×** and `diagonal.dense` by **8.6×–9.1×**.
-  - `fem_twc.py` (`8×8`, `order=4`, `k=6`): wall time `0.314 s -> 0.072 s` (**4.3×**),
-    `K_asm` `0.242 s -> 0.0054 s` (**44.7×**), peak RSS `493 MiB -> 156 MiB` (**3.2×** lower).
-  - Equivalent `k×` 1-parameter `full(1, m)` runs: `1× diag(k, m)` is **4.4×–8.2×** faster on SoA
-    `exp`, **1.2×–6.7×** faster on linear algebra (`solve`, `eigh`, `inv`, `qr`), and
-    **9.5×–11.6×** faster on `fem_twc.py` order 4.
-  - Matched total derivative count (`k_d * m ≈ C(k_f + m, m) - 1`): `diagonal` is **1.07×–7.07×**
-    faster per derivative on SoA `exp` and **4.5×–6.4×** faster per derivative on scalar `(m=4, D≈496)`.
+    `full.semisparse` by **262×–381×** and `diagonal.dense` by **7.7×–13.8×**.
+  - `fem_twc.py` (`8×8`, `order=4`, `k=6`, warm median of 5 runs after 1 cold warmup):
+    - `diagonal.semisparse` vs `full.semisparse`: warm wall `0.0202 s -> 0.0092 s` (**2.2×**),
+      `K_asm` `0.0087 s -> 0.0046 s` (**1.9×**), peak RSS `169 MiB -> 162 MiB`.
+    - `diagonal.dense` vs `full.dense`: warm wall `0.0302 s -> 0.0123 s` (**2.5×**),
+      `K_asm` `0.0215 s -> 0.0077 s` (**2.8×**), peak RSS `207 MiB -> 162 MiB`.
+  - Equivalent `k×` 1-parameter `full(1, m)` runs (`1× diag(k, m)` vs `k× full(1, m)`):
+    **4.1×–8.5×** faster on SoA `exp`, **1.04×–4.8×** faster on linear algebra (`solve`, `eigh`,
+    `inv`, `qr`, `det`), and **3.3×–4.6×** (`fss`) / **2.8×–3.9×** (`fd`) faster on warm
+    `fem_twc.py` compute time across orders 2–4.
+  - Matched total derivative count (`k_d * m ≈ C(k_f + m, m) - 1`): `diagonal` is **1.31×–6.85×**
+    faster per derivative on SoA `exp` (`fss / dss`) and **5.1×–7.0×** faster per derivative on
+    scalar `(m=4, D≈496)`.
 
 ## [2.0.0] - 2026-12-20
 

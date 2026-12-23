@@ -419,8 +419,8 @@ static void sshelp_cache_build(sshelp_cache_node_t* node){
 
     ndir_t Np = sshelp_ndir_order(node->k, node->p);
     ndir_t Nq = node->stride;
-    uint64_t n_entries = (uint64_t)Np * (uint64_t)Nq;
-    uint64_t bytes = n_entries * sizeof(imdir_t);
+    uint64_t n_entries = 0;
+    uint64_t bytes = 0;
     bases_t *dirs_p, *dirs_q;
     sshelp_rank_tab_t tab;
     imdir_t* p_tab;
@@ -447,7 +447,28 @@ static void sshelp_cache_build(sshelp_cache_node_t* node){
 
     }
 
-    if (Np == 0 || Nq == 0 || sshelp_cache_bytes_used + bytes > sshelp_cache_limit_bytes){
+    if (Np == 0 || Nq == 0 || Np == SSHELP_COMB_OVERFLOW || Nq == SSHELP_COMB_OVERFLOW
+        || Np > UINT64_MAX / Nq){
+
+        // Decided: stays NULL, the caller keeps using the per-call rank fallback.
+        __atomic_store_n(&node->ready, 1, __ATOMIC_RELEASE);
+        return;
+
+    }
+
+    n_entries = (uint64_t)Np * (uint64_t)Nq;
+
+    if (n_entries > UINT64_MAX / sizeof(imdir_t)){
+
+        __atomic_store_n(&node->ready, 1, __ATOMIC_RELEASE);
+        return;
+
+    }
+
+    bytes = n_entries * sizeof(imdir_t);
+
+    if (bytes > sshelp_cache_limit_bytes
+        || sshelp_cache_bytes_used > sshelp_cache_limit_bytes - bytes){
 
         // Decided: stays NULL, the caller keeps using the per-call rank fallback.
         __atomic_store_n(&node->ready, 1, __ATOMIC_RELEASE);
@@ -587,30 +608,41 @@ void sshelp_cache_free(void){
 sshelp_pair_t sshelp_get_pair(bases_t k, ord_t p, ord_t q, dhelpl_t dhl){
 
     sshelp_pair_t pair;
-    const imdir2d_t* p_tabl;
     unsigned ord_res = (unsigned)p + q;
     sshelp_cache_node_t* node;
-    ord_t cp, cq;
+    ord_t cp = (p < q) ? p : q;
+    ord_t cq = (p < q) ? q : p;
 
     pair.p_tab     = NULL;
     pair.stride    = 0;
     pair.transpose = p > q;
 
+    // Only reuse a global dhelp table if it is already materialized AND its stride is compact
+    // relative to k. Never trigger dhelp_get_multtabl() from here (small k at order >= 4 would
+    // otherwise materialize hundreds of MiB of global table unused by the caller).
     if (ord_res <= dhl.ndh && k <= dhl.p_dh[ord_res - 1].Nbasis){
 
-        // Rows are the smaller order (dhelp_init_multtabls).
-        p_tabl      = dhelp_get_multtabl((ord_t)ord_res, (p > q) ? q : p, dhl);
-        pair.p_tab  = p_tabl->p_arr;
-        pair.stride = p_tabl->shape[1];
+        const imdir2d_t* p_tabl = &dhl.p_dh[ord_res - 1].p_multtabls[cp - 1];
+        imdir_t* p_arr          = __atomic_load_n(&p_tabl->p_arr, __ATOMIC_ACQUIRE);
 
-        return pair;
+        if (p_arr != NULL){
+
+            ndir_t nq = sshelp_ndir_order(k, cq);
+
+            if (nq > 0 && nq != SSHELP_COMB_OVERFLOW
+                && p_tabl->shape[1] <= 4u * (uint64_t)nq){
+
+                pair.p_tab  = p_arr;
+                pair.stride = p_tabl->shape[1];
+                return pair;
+
+            }
+
+        }
 
     }
 
-    // Beyond the global table's reach: a lazily built, process-wide local table, within budget.
-    cp = (p < q) ? p : q;
-    cq = (p < q) ? q : p;
-
+    // Lazily build a compact, process-wide local table for (k, min(p,q), max(p,q)) within budget.
     node = sshelp_cache_get_or_build(k, cp, cq);
 
     pair.p_tab  = __atomic_load_n(&node->p_tab, __ATOMIC_RELAXED);

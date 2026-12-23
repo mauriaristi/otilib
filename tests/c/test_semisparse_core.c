@@ -948,6 +948,27 @@ static void check_prod_rank_vs_naive(bases_t k, ord_t p, ord_t q){
 
 
 // *******************************************************************************************************
+/* Must run before test_pair_tables() while dhl.p_dh[3].p_multtabls is untouched: requesting small
+ * k at order 4 must use the compact local cache and never force dhelp_get_multtabl(4, ...). */
+static void test_pair_no_dhelp_bloat(dhelpl_t dhl){
+
+    sshelp_pair_t p13 = sshelp_get_pair(6, 1, 3, dhl);
+    sshelp_pair_t p22 = sshelp_get_pair(6, 2, 2, dhl);
+
+    check(p13.p_tab != NULL && p13.stride == sshelp_ndir_order(6, 3),
+        "no_dhelp_bloat: (k=6,p=1,q=3) uses compact cached table");
+    check(p22.p_tab != NULL && p22.stride == sshelp_ndir_order(6, 2),
+        "no_dhelp_bloat: (k=6,p=2,q=2) uses compact cached table");
+    check(dhl.p_dh[3].p_multtabls[0].p_arr == NULL,
+        "no_dhelp_bloat: global order-4 table (1,3) stays unbuilt");
+    check(dhl.p_dh[3].p_multtabls[1].p_arr == NULL,
+        "no_dhelp_bloat: global order-4 table (2,2) stays unbuilt");
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 static void test_pair_tables(dhelpl_t dhl){
 
     bases_t k;
@@ -1309,6 +1330,7 @@ int main(void){
 
     test_remap_vs_rank();
 
+    test_pair_no_dhelp_bloat(dhl);
     test_pair_tables(dhl);
 
     test_workspace();

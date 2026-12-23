@@ -651,16 +651,32 @@ def suite_convert(quick: bool = False) -> dict[str, Any]:
 # Suite 6: fem (isolated subprocess per run for accurate peak RSS)
 # ---------------------------------------------------------------------------
 
-def _worker_fem(alg: str, nr: int, nt: int, order: int, perturb: bool) -> dict[str, Any]:
+def _worker_fem(alg: str, nr: int, nt: int, order: int, perturb: bool, quick: bool = False) -> dict[str, Any]:
     import fem_twc
     mod = _import_alg(alg)
     t0 = time.perf_counter()
     res = fem_twc.run(mod, (nr, nt), order, perturb_geometry=perturb)
-    wall = time.perf_counter() - t0
+    cold_wall_s = time.perf_counter() - t0
+    cold_timings = dict(res["timings"])
+
+    warm_reps = 2 if quick else 5
+    warm_walls: list[float] = []
+    warm_timings_list: list[dict[str, float]] = []
+    for _ in range(warm_reps):
+        t0 = time.perf_counter()
+        res = fem_twc.run(mod, (nr, nt), order, perturb_geometry=perturb)
+        warm_walls.append(time.perf_counter() - t0)
+        warm_timings_list.append(dict(res["timings"]))
+
+    keys = list(cold_timings.keys())
+    warm_timings = {k: statistics.median(wt.get(k, 0.0) for wt in warm_timings_list) for k in keys}
     return {
-        "wall_s": wall,
+        "wall_s": statistics.median(warm_walls),
+        "cold_wall_s": cold_wall_s,
         "rss_mib": _rss_mib(),
-        "timings": res["timings"],
+        "timings": warm_timings,
+        "cold_timings": cold_timings,
+        "warm_reps": warm_reps,
         "ndofs": int(res["u"].shape[0]),
         "nbases": len(res["bases"]),
     }
@@ -698,7 +714,7 @@ def suite_fem(quick: bool = False, threads: int = 1) -> dict[str, Any]:
         for alg in algs:
             print(f"    {alg} ...", flush=True)
             row["results"][alg] = _run_worker(
-                ["fem", alg, str(nr), str(nt), str(order), "1" if perturb else "0"],
+                ["fem", alg, str(nr), str(nt), str(order), "1" if perturb else "0", "1" if quick else "0"],
                 threads=threads,
             )
         results["cases"].append(row)
@@ -867,24 +883,37 @@ def _fem_single_param(mod, mesh, order: int, param_idx: int):
     return u
 
 
-def _worker_fem_equiv(alg: str, nr: int, nt: int, order: int, k: int, mode: str) -> dict[str, Any]:
+def _worker_fem_equiv(alg: str, nr: int, nt: int, order: int, k: int, mode: str, quick: bool = False) -> dict[str, Any]:
     """mode: 'single_pass' (1x k-basis) or 'k_runs' (k x 1-basis)."""
     import fem_twc
     mod = _import_alg(alg)
     perturb = (k == 6)
+    warm_reps = 2 if quick else 5
 
     if mode == "single_pass":
         mesh_t0 = time.perf_counter()
         mesh = fem_twc._make_mesh(fem_twc._RI, fem_twc._RO, (nr, nt))
         mesh_s = time.perf_counter() - mesh_t0
+
         t0 = time.perf_counter()
         res = fem_twc.run(mod, (nr, nt), order, perturb_geometry=perturb)
-        wall_full = time.perf_counter() - t0
-        # Subtract approximate mesh gen time from wall_full for apples-to-apples comparison
-        solve_s = sum(res["timings"].values())
+        cold_wall = time.perf_counter() - t0
+        cold_compute = sum(res["timings"].values())
+
+        warm_walls: list[float] = []
+        warm_computes: list[float] = []
+        for _ in range(warm_reps):
+            t0 = time.perf_counter()
+            res = fem_twc.run(mod, (nr, nt), order, perturb_geometry=perturb)
+            warm_walls.append(time.perf_counter() - t0)
+            warm_computes.append(sum(res["timings"].values()))
+
         return {
-            "wall_s": wall_full,
-            "compute_s": solve_s,
+            "wall_s": statistics.median(warm_walls),
+            "cold_wall_s": cold_wall,
+            "compute_s": statistics.median(warm_computes),
+            "cold_compute_s": cold_compute,
+            "warm_reps": warm_reps,
             "mesh_s": mesh_s,
             "rss_mib": _rss_mib(),
         }
@@ -892,14 +921,28 @@ def _worker_fem_equiv(alg: str, nr: int, nt: int, order: int, k: int, mode: str)
         mesh_t0 = time.perf_counter()
         mesh = fem_twc._make_mesh(fem_twc._RI, fem_twc._RO, (nr, nt))
         mesh_s = time.perf_counter() - mesh_t0
+
         t0 = time.perf_counter()
         for p_idx in range(1, k + 1):
             u = _fem_single_param(mod, mesh, order, p_idx)
             _check_finite(u)
-        compute_s = time.perf_counter() - t0
+        cold_compute = time.perf_counter() - t0
+
+        warm_computes = []
+        for _ in range(warm_reps):
+            t0 = time.perf_counter()
+            for p_idx in range(1, k + 1):
+                u = _fem_single_param(mod, mesh, order, p_idx)
+                _check_finite(u)
+            warm_computes.append(time.perf_counter() - t0)
+
+        compute_s = statistics.median(warm_computes)
         return {
             "wall_s": compute_s + mesh_s,
+            "cold_wall_s": cold_compute + mesh_s,
             "compute_s": compute_s,
+            "cold_compute_s": cold_compute,
+            "warm_reps": warm_reps,
             "mesh_s": mesh_s,
             "rss_mib": _rss_mib(),
         }
@@ -1082,16 +1125,16 @@ def suite_equiv_pure(quick: bool = False, threads: int = 1) -> dict[str, Any]:
         frow: dict[str, Any] = {"ndivs": [nr, nt], "order": order, "k": k, "results": {}}
         for alg in DIAG_ALGEBRAS:
             frow["results"][f"{alg}_1x"] = _run_worker(
-                ["fem_equiv", alg, str(nr), str(nt), str(order), str(k), "single_pass"],
+                ["fem_equiv", alg, str(nr), str(nt), str(order), str(k), "single_pass", "1" if quick else "0"],
                 threads=threads,
             )
         for alg in FULL_ALGEBRAS:
             frow["results"][f"{alg}_kx1"] = _run_worker(
-                ["fem_equiv", alg, str(nr), str(nt), str(order), str(k), "k_runs"],
+                ["fem_equiv", alg, str(nr), str(nt), str(order), str(k), "k_runs", "1" if quick else "0"],
                 threads=threads,
             )
             frow["results"][f"{alg}_1x"] = _run_worker(
-                ["fem_equiv", alg, str(nr), str(nt), str(order), str(k), "single_pass"],
+                ["fem_equiv", alg, str(nr), str(nt), str(order), str(k), "single_pass", "1" if quick else "0"],
                 threads=threads,
             )
         fem_rows.append(frow)
@@ -1399,14 +1442,17 @@ def build_markdown(data: dict[str, Any]) -> str:
     if "fem" in data["suites"]:
         lines.append("## 6. End-to-End `fem_twc.py`")
         lines.append("")
-        lines.append("| mesh | order | k | algebra | wall (s) | K_asm (s) | f_asm (s) | tocsr (s) | solve (s) | peak RSS (MiB) |")
-        lines.append("|:---:|---:|---:|:---|---:|---:|---:|---:|---:|---:|")
+        lines.append("Timings are warm medians (5 runs after 1 cold warmup); `cold wall` captures the first call in a fresh subprocess.")
+        lines.append("")
+        lines.append("| mesh | order | k | algebra | cold wall (s) | warm wall (s) | K_asm (s) | f_asm (s) | tocsr (s) | solve (s) | peak RSS (MiB) |")
+        lines.append("|:---:|---:|---:|:---|---:|---:|---:|---:|---:|---:|---:|")
         for row in data["suites"]["fem"]["cases"]:
             mesh = f"{row['ndivs'][0]}×{row['ndivs'][1]}"
             for alg, r in row["results"].items():
                 t = r["timings"]
+                cold_w = r.get("cold_wall_s", r["wall_s"])
                 lines.append(
-                    f"| {mesh} | {row['order']} | {row['k']} | `{alg}` | {r['wall_s']:.4f} | "
+                    f"| {mesh} | {row['order']} | {row['k']} | `{alg}` | {cold_w:.4f} | {r['wall_s']:.4f} | "
                     f"{t.get('assembly_K', 0.0):.4f} | {t.get('assembly_f', 0.0):.4f} | "
                     f"{t.get('tocsr', 0.0):.4f} | {t.get('solve', 0.0):.4f} | {r['rss_mib']:.1f} |"
                 )
@@ -1441,6 +1487,8 @@ def build_markdown(data: dict[str, Any]) -> str:
             lines.append("")
 
         lines.append("### 7.4 FEM TWC Equivalent (1× `k`-param diag vs `k×` 1-param full)")
+        lines.append("")
+        lines.append("Values are warm median `compute_s` (5 runs after 1 cold warmup, excluding GMSH mesh generation).")
         lines.append("")
         lines.append("| mesh | order | k | dd 1× (s) | dss 1× (s) | fd k×1 (s) | fss k×1 (s) | fd 1× (s) | fss 1× (s) | fss k×1 / dss | fd k×1 / dd |")
         lines.append("|:---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
@@ -1527,11 +1575,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.worker is not None:
         wtype = args.worker[0]
         if wtype == "fem":
-            _, alg, nr, nt, order, pert = args.worker
-            res = _worker_fem(alg, int(nr), int(nt), int(order), pert == "1")
+            _, alg, nr, nt, order, pert, q = args.worker
+            res = _worker_fem(alg, int(nr), int(nt), int(order), pert == "1", q == "1")
         elif wtype == "fem_equiv":
-            _, alg, nr, nt, order, k, mode = args.worker
-            res = _worker_fem_equiv(alg, int(nr), int(nt), int(order), int(k), mode)
+            _, alg, nr, nt, order, k, mode, q = args.worker
+            res = _worker_fem_equiv(alg, int(nr), int(nt), int(order), int(k), mode, q == "1")
         elif wtype == "mt":
             _, alg, q = args.worker
             res = _worker_mt(alg, q == "1")

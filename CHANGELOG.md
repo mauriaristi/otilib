@@ -79,6 +79,14 @@ header, the Fortran module, the Python package and the conda recipe. Use
   are computed, and the real inverse is formed once when the matrix is well conditioned (about 2.6 times
   as fast on average for 4 to 16 bases with OpenBLAS, 1.3 times when ill conditioned). Stacked `det` uses
   the same code. 2x2 results are bit-identical; others can differ in the last digits.
+- **Diagonal `inv`:** `inv(A)` in `pyoti.diagonal.{semisparse,dense}`, single and stacked, multiplies by
+  the real inverse it already has instead of solving with the LU factors at every order, and uses
+  unrolled loops for small matrices. For well-conditioned matrices on an Apple M4 Pro with 1 thread it is
+  on average 3 times as fast for 2x2 and 3x3 and 1.8 times for 4x4 to 32x32 with OpenBLAS (2.3 and 1.5
+  times with Accelerate). Columns where the product would lose accuracy are still solved with the LU
+  factors, so ill-conditioned matrices gain less, and some take longer than before: up to 12% with
+  OpenBLAS and 30% with Accelerate. The real part is bit-identical; derivatives can differ in the last
+  digits.
 - **Compact local table dispatch in `sshelp_get_pair()` (`src/c/core/semisparse_helper.c`):**
   Stopped eagerly triggering `dhelp_get_multtabl()` for small `k` at order `>= 4`; `sshelp_get_pair()`
   now reuses a global `dhelp` table only when it is already materialized and its stride is within

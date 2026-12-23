@@ -1,7 +1,8 @@
 // Phase 2 C tests for diagonal semi-sparse SoA Tier-1 linear algebra:
 // lu_factor/lu_solve (batched dgetrs), solve (2-D & stacked), inv (2-D & stacked),
 // det_ex (OARR_DET_ERROR n=0..6 + OARR_DET_EXACT Bird's algorithm + extreme scaling), det_nd,
-// and the det kernels (n = 2, 3 closed forms; n >= 4 trace recurrence with A0^{-1} or dgetrs).
+// the det kernels (n = 2, 3 closed forms; n >= 4 trace recurrence with A0^{-1} or dgetrs), and the
+// tangent solves of inv (product with A0^{-1} or dgetrs, chosen by the cancellation check).
 
 #include <math.h>
 #include <stdio.h>
@@ -528,6 +529,234 @@ static void test_det_stacked(void){
     }
 }
 
+// Largest entry of (A X - I)_p, p >= 1, relative to the same sum with absolute values.
+static double inv_residual(const oarrdss_t* A, const oarrdss_t* X){
+    uint64_t n = oarrdss_nrows(A), nn = n * n, i, j, l;
+    bases_t k = oarrdss_nbases(A), u;
+    ord_t trc = oarrdss_trc_order(A), p, s;
+    double worst = 0.0;
+    for (u = 0; u < k; u++){
+        for (p = 1; p <= trc; p++){
+            for (j = 0; j < n; j++){
+                for (i = 0; i < n; i++){
+                    double r = 0.0, t = 0.0;
+                    for (s = 0; s <= p; s++){
+                        const coeff_t* a = oarrdss_data(A) + (s ? oarrdss_block_index(k, s, u) * nn : 0);
+                        const coeff_t* x = oarrdss_data(X) + j * n
+                                           + (s < p ? oarrdss_block_index(k, (ord_t)(p - s), u) * nn : 0);
+                        for (l = 0; l < n; l++){
+                            r += a[i + l * n] * x[l];
+                            t += fabs(a[i + l * n] * x[l]);
+                        }
+                    }
+                    if (!(fabs(r) <= worst * t)){ worst = fabs(r) / t; }
+                }
+            }
+        }
+    }
+    return worst;
+}
+
+// A_1 .. A_act for test_inv_orders. kind 0: random. 1: A0 D with D diagonal, where every column of
+// X_0 r cancels. 2: C A0 with C = [A0 v, random, ...], where every third column cancels. 3: kinds 0, 1
+// and 2 in turn over the bases.
+static void inv_fill(oarrdss_t* A, ord_t act, int kind, uint64_t* seed){
+    uint64_t n = oarrdss_nrows(A), nn = n * n, i, j, l;
+    bases_t k = oarrdss_nbases(A), u;
+    coeff_t* A0 = oarrdss_data(A);
+    double* C = (double*)calloc((size_t)(2 * nn), sizeof(double));
+    ord_t p;
+    for (p = 1; p <= act; p++){
+        for (u = 0; u < k; u++){
+            coeff_t* B = A0 + oarrdss_block_index(k, p, u) * nn;
+            int kd = (kind == 3) ? (int)(u % 3u) : kind;
+            double* V = C + nn;
+            for (i = 0; i < nn; i++){ V[i] = 2.0 * prng_next(seed) - 1.0; }
+            memset(B, 0, (size_t)nn * sizeof(coeff_t));
+            for (j = 0; j < n; j++){
+                for (i = 0; i < n; i++){
+                    C[i + j * n] = V[i + j * n];
+                    if (j % 3 == 0){
+                        C[i + j * n] = 0.0;
+                        for (l = 0; l < n; l++){ C[i + j * n] += A0[i + l * n] * V[l + j * n]; }
+                    }
+                }
+            }
+            for (j = 0; j < n; j++){
+                for (i = 0; i < n; i++){
+                    if (kd == 0){ B[i + j * n] = V[i + j * n]; }
+                    if (kd == 1){ B[i + j * n] = A0[i + j * n] * V[j]; }
+                    for (l = 0; kd == 2 && l < n; l++){ B[i + j * n] += C[i + l * n] * A0[l + j * n]; }
+                }
+            }
+        }
+    }
+    oarrdss_set_act_order(A, act);
+    free(C);
+}
+
+// inv against lu_solve with an identity right-hand side, which always uses dgetrs, for well and badly
+// conditioned A0 (a rank-one matrix plus a graded diagonal). The residual A X - I must stay at rounding
+// level at every condition number; without the cancellation check it grows with cond(A0).
+static void test_inv_orders(void){
+    const bases_t b[5] = {1, 3, 4, 7, 9};
+    const uint64_t ns[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 33};
+    uint64_t seed = 77, i, j, n, e;
+    size_t in;
+    int lev, kind;
+    for (in = 0; in < sizeof(ns) / sizeof(ns[0]); in++){
+        for (lev = 0; lev < 5; lev++){
+            for (kind = 0; kind < 4; kind++){
+                ord_t m = (ord_t)(1 + (in + (size_t)lev + (size_t)kind) % 4);
+                ord_t act = (m > 2 && kind == 0) ? (ord_t)(m - 1) : m;
+                bases_t k = (bases_t)((kind == 3) ? 5 : 1 + 2 * (lev % 2));
+                oarrdss_t A, Id, X = oarrdss_init(), Y = oarrdss_init();
+                oarrdss_lu_t lu;
+                double rx, ry;
+                // With C A0 and a large row even dgetrs has no correct digits: only the residual counts.
+                int cmp = lev < 2 && (kind < 2 || in % 2 == 0);
+                n   = ns[in];
+                A   = oarrdss_zeros(b, k, n, n, m);
+                Id  = oarrdss_zeros(b, 0, n, n, 0);
+                for (j = 0; j < n; j++){
+                    oarrdss_data(&Id)[j + j * n] = 1.0;
+                    for (i = 0; i < n; i++){
+                        double g = (i == j) ? pow(10.0, -2.0 * lev) * (double)(i + 1) : 0.0;
+                        // A large first row makes the first column of X_0 and of r_p small.
+                        double row = (i == 0 && in % 2 == 1) ? 1073741824.0 : 1.0;
+                        oarrdss_data(&A)[i + j * n] = (1.0 + g) * row;
+                    }
+                }
+                inv_fill(&A, act, kind, &seed);
+                CHECK(oarrdss_inv_to(&A, &X) == OTI_OK, "inv orders");
+                CHECK(oarrdss_lu_factor(&A, &lu) == OTI_OK, "lu");
+                CHECK(oarrdss_lu_solve(&lu, &Id, &Y) == OTI_OK, "lu_solve identity");
+                CHECK(oarrdss_act_order(&X) == m && oarrdss_trc_order(&X) == m
+                      && oarrdss_nbases(&X) == k, "inv layout");
+                rx = inv_residual(&A, &X);
+                ry = inv_residual(&A, &Y);
+                CHECK(rx <= 4e-15 && ry <= 4e-15, "inv residual");
+                CHECK(memcmp(oarrdss_data(&X), oarrdss_data(&Y), (size_t)(n * n) * sizeof(coeff_t)) == 0,
+                      "inv real part");
+                for (e = n; cmp && e < (1 + (uint64_t)k * m) * n; e++){
+                    // Column by column, relative to the largest entry.
+                    const coeff_t *x = oarrdss_data(&X) + e * n, *y = oarrdss_data(&Y) + e * n;
+                    double big = 0.0, dif = 0.0;
+                    for (i = 0; i < n; i++){
+                        big = fmax(big, fabs(y[i]));
+                        dif = fmax(dif, fabs(x[i] - y[i]));
+                    }
+                    CHECK(dif <= (lev ? 1e-9 : 1e-11) * big, "inv vs dgetrs");
+                }
+                oarrdss_lu_free(&lu);
+                oarrdss_free(&A); oarrdss_free(&Id); oarrdss_free(&X); oarrdss_free(&Y);
+            }
+        }
+    }
+}
+
+// inv(2^s A) = 2^-s inv(A) bit by bit: neither the products nor the cancellation check may overflow or
+// underflow where dgetrs does not.
+static void test_inv_scaling(void){
+    const bases_t b[2] = {1, 2};
+    const int es[] = {-900, -500, 500, 900};
+    uint64_t seed = 31, n, i, tot;
+    int e, kind;
+    for (n = 2; n <= 18; n += 4){
+        for (kind = 0; kind < 4; kind++){
+            oarrdss_t A = oarrdss_zeros(b, 2, n, n, 3), X = oarrdss_init();
+            for (i = 0; i < n * n; i++){
+                oarrdss_data(&A)[i] = 1.0 + ((i % (n + 1) == 0) ? 1e-3 * (double)(i + 1) : 0.0);
+            }
+            inv_fill(&A, 3, kind, &seed);
+            CHECK(oarrdss_inv_to(&A, &X) == OTI_OK, "inv");
+            tot = 7 * n * n;
+            for (e = 0; e < 4; e++){
+                oarrdss_t B = oarrdss_zeros(b, 2, n, n, 3), Y = oarrdss_init();
+                int same = 1;
+                for (i = 0; i < tot; i++){ oarrdss_data(&B)[i] = ldexp(oarrdss_data(&A)[i], es[e]); }
+                oarrdss_set_act_order(&B, 3);
+                CHECK(oarrdss_inv_to(&B, &Y) == OTI_OK, "inv scaled");
+                for (i = 0; i < tot; i++){
+                    if (oarrdss_data(&Y)[i] != ldexp(oarrdss_data(&X)[i], -es[e])){ same = 0; }
+                }
+                CHECK(same, "inv(2^s A) == 2^-s inv(A)");
+                oarrdss_free(&B); oarrdss_free(&Y);
+            }
+            oarrdss_free(&A); oarrdss_free(&X);
+        }
+    }
+}
+
+// A NaN in A_1 of one basis does not reach the other one, and inv still returns OTI_OK.
+static void test_inv_nan(void){
+    const bases_t b[2] = {1, 2};
+    uint64_t seed = 8, n, i;
+    int lev;
+    for (n = 3; n <= 17; n += 7){
+        for (lev = 0; lev < 2; lev++){
+            oarrdss_t A = oarrdss_zeros(b, 2, n, n, 1), X = oarrdss_init(), Y = oarrdss_init();
+            for (i = 0; i < n * n; i++){
+                double g = (lev ? 1e-3 : 40.0) * (double)(i + 1);
+                oarrdss_data(&A)[i] = 1.0 + ((i % (n + 1) == 0) ? g : 0.0);
+            }
+            inv_fill(&A, 1, 0, &seed);
+            CHECK(oarrdss_inv_to(&A, &X) == OTI_OK, "inv");
+            oarrdss_data(&A)[n * n + 1] = NAN;
+            CHECK(oarrdss_inv_to(&A, &Y) == OTI_OK, "inv with NaN");
+            for (i = 0; i < n * n; i++){
+                CHECK(isnan(oarrdss_data(&Y)[n * n + i]), "NaN reaches its own basis");
+                CHECK_CLOSE(oarrdss_data(&Y)[2 * n * n + i], oarrdss_data(&X)[2 * n * n + i], 1e-9,
+                            "NaN stays out of the other basis");
+            }
+            oarrdss_free(&A); oarrdss_free(&X); oarrdss_free(&Y);
+        }
+    }
+}
+
+// Stacked inv runs the same code on strided slices: bit-identical to inv of each packed matrix, on both
+// sides of the cancellation check. A matrix can also be inverted in place.
+static void test_inv_stacked(void){
+    const bases_t b[3] = {2, 3, 7};
+    uint64_t seed = 271, n, i, q;
+    int t;
+    for (n = 1; n <= 17; n += 4){
+        int64_t sh[3];
+        oarrdss_t A = oarrdss_init(), R = oarrdss_init();
+        sh[0] = 4; sh[1] = (int64_t)n; sh[2] = (int64_t)n;
+        CHECK(oarrdss_zeros_nd_to(b, 3, 3, sh, ND_LAYOUT_F, 2, &A) == OTI_OK, "stack");
+        for (t = 0; t < 4; t++){
+            oarrdss_t P = oarrdss_zeros(b, 3, n, n, 2);
+            for (i = 0; i < n * n; i++){
+                double g = (t % 2 ? 1e-5 : 40.0) * (double)(i + 1);
+                oarrdss_data(&P)[i] = 1.0 + ((i % (n + 1) == 0) ? g : 0.0);
+            }
+            inv_fill(&P, 2, t, &seed);
+            for (i = 0; i < 7 * n * n; i++){
+                oarrdss_data(&A)[i * 4 + (uint64_t)t] = oarrdss_data(&P)[i];
+            }
+            oarrdss_free(&P);
+        }
+        oarrdss_set_act_order(&A, 2);
+        CHECK(oarrdss_inv_to(&A, &R) == OTI_OK, "stacked inv");
+        for (t = 0; t < 4; t++){
+            oarrdss_t P = oarrdss_zeros(b, 3, n, n, 2);
+            int same = 1;
+            for (i = 0; i < 7 * n * n; i++){
+                oarrdss_data(&P)[i] = oarrdss_data(&A)[i * 4 + (uint64_t)t];
+            }
+            oarrdss_set_act_order(&P, 2);
+            CHECK(oarrdss_inv_to(&P, &P) == OTI_OK, "inv in place");
+            for (q = 0; q < 7 * n * n; q++){
+                if (oarrdss_data(&P)[q] != oarrdss_data(&R)[q * 4 + (uint64_t)t]){ same = 0; }
+            }
+            CHECK(same, "stacked inv equals inv of each slice");
+            oarrdss_free(&P);
+        }
+        oarrdss_free(&A); oarrdss_free(&R);
+    }
+}
+
 int main(void){
     dhelpl_t dhl;
     dhelp_load("", &dhl);
@@ -538,6 +767,10 @@ int main(void){
     test_det_scaling();
     test_det_conditioning();
     test_det_stacked();
+    test_inv_orders();
+    test_inv_scaling();
+    test_inv_nan();
+    test_inv_stacked();
     dhelp_free(&dhl);
 
     if (g_fails == 0){

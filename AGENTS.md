@@ -242,6 +242,12 @@ these local documents and are for context only.
     comes from a product with `A0^-1` only when cond_1(A0) <= `DGOL_DET_INV_COND` (300), else from
     `dgetrs`: at higher condition numbers the product is measurably less accurate when `A_q` is `A0` with
     scaled columns. `singular='exact'` is Bird's algorithm for every n.
+  - **Inverse** (`soa/linalg.c`, `dgol_inv_2d`): order by order from the residual `A X - I`. The tangent
+    solve is the product `-X_0 r_p`, checked column by column: where `|X_0| |r_p| > DGOL_INV_GROWTH |X_p|`
+    (30) the product has cancelled and `dgetrs` solves that column instead. Without the check the residual
+    grows with cond(A0) when `A_q` is `A0` with scaled columns; test changes with that case, random `A_q`
+    hides it. `solve` and `lu_solve` never form `A0^-1`. `dgol_mul` replaces `dgemm` by unrolled loops for
+    small n (up to 15 on arm64, 8 elsewhere).
   - **Conversions, I/O, FEM, and benchmarks**: closed-form hockey-stick conversions (`sshelp_comb`)
     to/from `full.{dense,semisparse,sparse}` (lossless diagonal -> full embedding; full -> diagonal
     projection); `'OTG'` v1 binary format (`DGIO_SUB_BASES = 1`, `DGIO_SUB_DENSE = 2`, reserved

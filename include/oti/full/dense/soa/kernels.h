@@ -126,6 +126,38 @@ void oti_soa_mul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, in
 
 
 /**
+ * @brief Elementwise SoA quotient Q = A / B over (k, trc), for a run of n elements.
+ *
+ * Solves B Q = A order by order: Q_0 = A_0 / B_0 and
+ * Q_p = (A_p - sum_{s=1..p} B_s Q_{p-s}) / B_0. Orders 0..trc of Q are written (not accumulated);
+ * directions and orders missing from A or B count as zero. All-zero blocks are skipped (0 * inf gives 0
+ * there): those of B, or those of A when B has no active derivatives (bhi = 0). Q must not overlap A or B.
+ *
+ * @param[in]  A       Numerator block 0 pointer (or scalar coefficients when a_bcast != 0).
+ * @param[in]  sa      Block stride of A in reals (1 when a_bcast != 0).
+ * @param[in]  ma      Active-set map of A relative to the k result bases (not NULL).
+ * @param[in]  a_bcast Nonzero when A is a single scalar broadcast over the n elements.
+ * @param[in]  ahi     Last order of A.
+ * @param[in]  B       Denominator block 0 pointer.
+ * @param[in]  sb      Block stride of B in reals.
+ * @param[in]  mb      Active-set map of B relative to the k result bases (not NULL).
+ * @param[in]  bhi     Last order of B.
+ * @param[out] Q       Result block 0 pointer over (k, trc).
+ * @param[in]  sq      Block stride of Q in reals.
+ * @param[in]  k       Result basis count.
+ * @param[in]  trc     Result truncation order.
+ * @param[in]  n       Number of contiguous elements in this run.
+ * @param[in]  nz      Optional whole-array nonzero flags (local block indices) of B, or of A when bhi = 0,
+ *                     or NULL.
+ * @param[in]  dhl     Direction helper list.
+ */
+void oti_soa_div(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, int a_bcast, ord_t ahi,
+                 const coeff_t* B, int64_t sb, const oti_basis_map_t* mb, ord_t bhi, coeff_t* Q,
+                 int64_t sq, bases_t k, ord_t trc, int64_t n, const uint8_t* nz, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
  * @brief Checks whether matrix block-product dimensions fit LAPACK int arguments.
  *
  * @param[in] kb     Basis count of operand B.

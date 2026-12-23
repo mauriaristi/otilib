@@ -427,7 +427,7 @@ typedef struct {
     const coeff_t*          A;
     const coeff_t*          B;
     coeff_t*                R;
-    const uint8_t*        anz;
+    const uint8_t*         nz; ///< Nonzero blocks of A (product), or as in oti_soa_div(), or NULL.
     const oti_basis_map_t* ma;
     const oti_basis_map_t* mb;
     uint64_t                m;
@@ -456,7 +456,30 @@ static int oarrss_mul_chunk(void* arg, int64_t chunk, int32_t worker){
 
     oti_soa_mul_acc(j->a_bcast ? j->A : j->A + e0, j->a_bcast ? 1 : sm, j->ma, j->a_bcast,
                     j->alo, j->ahi, j->B + e0, sm, j->mb, j->blo, j->bhi, j->R + e0, sm,
-                    j->k, j->trc, (int64_t)(e1 - e0), j->anz, j->dhl);
+                    j->k, j->trc, (int64_t)(e1 - e0), j->nz, j->dhl);
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int oarrss_div_chunk(void* arg, int64_t chunk, int32_t worker){
+
+    const oarrss_mul_job_t* j = (const oarrss_mul_job_t*)arg;
+    uint64_t e0 = (uint64_t)chunk * OARRSS_CHUNK_ELEMS, e1 = e0 + OARRSS_CHUNK_ELEMS;
+    int64_t sm = (int64_t)j->m;
+
+    (void)worker;
+
+    if (e1 > j->m){
+        e1 = j->m;
+    }
+
+    oti_soa_div(j->a_bcast ? j->A : j->A + e0, j->a_bcast ? 1 : sm, j->ma, j->a_bcast, j->ahi,
+                j->B + e0, sm, j->mb, j->bhi, j->R + e0, sm, j->k, j->trc, (int64_t)(e1 - e0),
+                j->nz, j->dhl);
 
     return OTI_OK;
 
@@ -493,12 +516,49 @@ static void oarrss_mul_acc_all(const coeff_t* A, const oti_basis_map_t* ma, int 
 
     }
 
-    j.A = A;   j.ma = ma; j.a_bcast = a_bcast; j.alo = alo; j.ahi = ahi; j.anz = nz;
+    j.A = A;   j.ma = ma; j.a_bcast = a_bcast; j.alo = alo; j.ahi = ahi; j.nz = nz;
     j.B = B;   j.mb = mb; j.blo = blo;         j.bhi = bhi;
     j.k = k;   j.trc = trc; j.m = m;           j.R = R;     j.dhl = dhl;
 
     oarrss_for(m, OARRSS_NS_PAIR * oarrss_pair_count(ma->nbases, alo, ahi, mb->nbases, blo, bhi, trc),
                oarrss_mul_chunk, &j);
+
+    if (nz != nz_stack){
+        free(nz);
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// oti_soa_div() over all m elements in the same fixed chunks, with the zero-block flags it takes.
+static void oarrss_div_all(const coeff_t* A, const oti_basis_map_t* ma, int a_bcast, ord_t ahi,
+                           const coeff_t* B, const oti_basis_map_t* mb, ord_t bhi, bases_t k, ord_t trc,
+                           uint64_t m, coeff_t* R, dhelpl_t dhl){
+
+    oarrss_mul_job_t j;
+    uint8_t nz_stack[OARRSS_NZ_STACK], *nz = NULL;
+
+    if (bhi > 0 || !a_bcast){
+
+        uint64_t nb = 1 + (uint64_t)((bhi > 0) ? sshelp_ndir_total(mb->nbases, bhi)
+                                               : sshelp_ndir_total(ma->nbases, ahi));
+
+        nz = (nb <= OARRSS_NZ_STACK) ? nz_stack : (uint8_t*)malloc((size_t)nb);
+
+        if (nz != NULL){
+            oti_soa_block_nz((bhi > 0) ? B : A, (int64_t)m, m, 1, nb, nz);
+        }
+
+    }
+
+    j.A = A;   j.ma = ma; j.a_bcast = a_bcast; j.alo = 0; j.ahi = ahi; j.nz = nz;
+    j.B = B;   j.mb = mb; j.blo = 0;           j.bhi = bhi;
+    j.k = k;   j.trc = trc; j.m = m;           j.R = R;   j.dhl = dhl;
+
+    oarrss_for(m, OARRSS_NS_PAIR * oarrss_pair_count(mb->nbases, 0, bhi, k, 0, trc, trc),
+               oarrss_div_chunk, &j);
 
     if (nz != nz_stack){
         free(nz);
@@ -1142,17 +1202,17 @@ cleanup:
 
 
 // *******************************************************************************************************
-// nd_iter callback for strided / mixed-layout elementwise multiplication (tiled into 64-elem buffers).
+// nd_iter callback for strided / mixed-layout elementwise product or quotient (64-element tiles).
 typedef struct {
     const coeff_t*          p_a;
     const oti_basis_map_t*   ma;
     const oti_basis_map_t*   mb;
-    const uint8_t*          anz;
+    const uint8_t*           nz; ///< Nonzero blocks of A (product), or as in oti_soa_div(), or NULL.
     int64_t          ba, bb, br;
     uint64_t    nba, nbb, nbr;
     bases_t                   k;
     ord_t        atop, btop, trc;
-    int                 a_bcast;
+    int            a_bcast, div;
     dhelpl_t                dhl;
     coeff_t*                 ta;
     coeff_t*                 tb;
@@ -1208,11 +1268,20 @@ static int oarrss_mul_strided_cb(void* arg, int64_t n, char* const* ptrs, const 
 
         }
 
-        memset(j->tr, 0, (size_t)j->nbr * (size_t)step * sizeof(coeff_t));
+        if (j->div){
 
-        oti_soa_mul_acc(j->a_bcast ? j->p_a : j->ta, j->a_bcast ? 1 : step, j->ma, j->a_bcast,
-                        0, j->atop, j->tb, step, j->mb, 0, j->btop,
-                        j->tr, step, j->k, j->trc, step, j->anz, j->dhl);
+            oti_soa_div(j->a_bcast ? j->p_a : j->ta, j->a_bcast ? 1 : step, j->ma, j->a_bcast,
+                        j->atop, j->tb, step, j->mb, j->btop, j->tr, step, j->k, j->trc, step,
+                        j->nz, j->dhl);
+
+        } else {
+
+            memset(j->tr, 0, (size_t)j->nbr * (size_t)step * sizeof(coeff_t));
+            oti_soa_mul_acc(j->a_bcast ? j->p_a : j->ta, j->a_bcast ? 1 : step, j->ma, j->a_bcast,
+                            0, j->atop, j->tb, step, j->mb, 0, j->btop,
+                            j->tr, step, j->k, j->trc, step, j->nz, j->dhl);
+
+        }
 
         for (b = 0; b < j->nbr; b++){
 
@@ -1294,8 +1363,9 @@ static void oarrss_block_nz_strided(const oarrss_t* a, uint64_t nb, uint8_t* nz)
 
 
 // *******************************************************************************************************
-// Shared driver for OO and oO elementwise multiplication (zero operand expansion, full n-D + bcast).
-static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oarrss_t* b,
+// Shared driver for OO and oO elementwise products, and quotients when `div` is nonzero (zero operand
+// expansion, full n-D + bcast).
+static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oarrss_t* b, int div,
                              oarrss_t* res, dhelpl_t dhl){
 
     sshelp_ws_t* ws = ssoti_ws();
@@ -1328,7 +1398,7 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
         oarrss_t local;
 
         oarrss_init_empty(&local);
-        st = oarrss_mul_driver(num, a, b, &local, dhl);
+        st = oarrss_mul_driver(num, a, b, div, &local, dhl);
 
         if (st == OTI_OK){
             st = oarrss_store(&local, res);
@@ -1474,9 +1544,18 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
 
         if (fast){
 
-            memset(p_r, 0, needR * sizeof(coeff_t));
-            oarrss_mul_acc_all(a_bcast ? p_c : oarrss_data(a), &ma, a_bcast, 0, atop,
-                               oarrss_data(b), &mb, 0, btop, nu, trc, sz, p_r, dhl);
+            if (div){
+
+                oarrss_div_all(a_bcast ? p_c : oarrss_data(a), &ma, a_bcast, atop, oarrss_data(b), &mb,
+                               btop, nu, trc, sz, p_r, dhl);
+
+            } else {
+
+                memset(p_r, 0, needR * sizeof(coeff_t));
+                oarrss_mul_acc_all(a_bcast ? p_c : oarrss_data(a), &ma, a_bcast, 0, atop,
+                                   oarrss_data(b), &mb, 0, btop, nu, trc, sz, p_r, dhl);
+
+            }
 
         } else {
 
@@ -1530,12 +1609,15 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
                 goto cleanup;
             }
 
-            if (!a_bcast){
+            if (!a_bcast || (div && btop > 0)){
 
-                nz = (nba <= OARRSS_NZ_STACK) ? nz_stack : (uint8_t*)malloc((size_t)nba);
+                int of_b = div && btop > 0;
+                uint64_t nbz = of_b ? nbb : nba;
+
+                nz = (nbz <= OARRSS_NZ_STACK) ? nz_stack : (uint8_t*)malloc((size_t)nbz);
 
                 if (nz != NULL){
-                    oarrss_block_nz_strided(a, nba, nz);
+                    oarrss_block_nz_strided(of_b ? b : a, nbz, nz);
                 }
 
             }
@@ -1543,7 +1625,7 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
             job.p_a     = a_bcast ? p_c : NULL;
             job.ma      = &ma;
             job.mb      = &mb;
-            job.anz     = nz;
+            job.nz      = nz;
             job.ba      = a_bcast ? 1 : oarrss_bstride(a);
             job.bb      = oarrss_bstride(b);
             job.br      = direct ? oarrss_bstride(res) : (int64_t)sz;
@@ -1555,6 +1637,7 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
             job.btop    = btop;
             job.trc     = trc;
             job.a_bcast = a_bcast;
+            job.div     = div;
             job.dhl     = dhl;
             job.ta      = tbuf;
             job.tb      = tbuf + (size_t)nba * (size_t)tile;
@@ -1592,7 +1675,8 @@ static int oarrss_mul_driver(const ssotinum_t* num, const oarrss_t* a, const oar
 
     }
 
-    act = (ord_t)(((unsigned)atop + btop > 255) ? 255 : (atop + btop));
+    // A quotient has every order, unless the divisor has no active derivatives.
+    act = (div && btop > 0) ? trc : (ord_t)(((unsigned)atop + btop > 255) ? 255 : (atop + btop));
 
     oarrss_result_end(res, act);
 
@@ -1883,7 +1967,7 @@ int oarrss_sub_Or_to(const oarrss_t* arr1, coeff_t val, oarrss_t* res, dhelpl_t 
 // *******************************************************************************************************
 int oarrss_mul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl){
 
-    return oarrss_mul_driver(NULL, arr1, arr2, res, dhl);
+    return oarrss_mul_driver(NULL, arr1, arr2, 0, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1892,7 +1976,7 @@ int oarrss_mul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, 
 // *******************************************************************************************************
 int oarrss_mul_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
 
-    return oarrss_mul_driver(num, NULL, arr1, res, dhl);
+    return oarrss_mul_driver(num, NULL, arr1, 0, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1939,21 +2023,46 @@ int oarrss_mul_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t 
 
 
 // *******************************************************************************************************
-int oarrss_div_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl){
+// num / b or a / b. The inverse of `b` is truncated at the order of `b`, so with a numerator of higher
+// truncation order the quotient is the numerator times that truncated inverse; else it is direct.
+static int oarrss_div(const ssotinum_t* num, const oarrss_t* a, const oarrss_t* b, oarrss_t* res,
+                      dhelpl_t dhl){
 
+    ssotinum_t one = ssoti_init();
     oarrss_t inv;
     int st;
 
+    one.re = 1.0;
+
+    if ((num == NULL && (a == NULL || oarrss_check_kind(a) != OTI_OK))
+        || b == NULL || oarrss_check_kind(b) != OTI_OK){
+        return OTI_ERR_ARGUMENT;
+    }
+
+    if (((num != NULL) ? num->trc_order : oarrss_trc_order(a)) <= oarrss_trc_order(b)
+        || oarrss_act_order(b) == 0){
+        return oarrss_mul_driver(num, a, b, 1, res, dhl);
+    }
+
     oarrss_init_empty(&inv);
-    st = oarrss_pow_to(arr2, -1.0, &inv, dhl);
+    st = oarrss_mul_driver(&one, NULL, b, 1, &inv, dhl);
 
     if (st == OTI_OK){
-        st = oarrss_mul_OO_to(arr1, &inv, res, dhl);
+        st = oarrss_mul_driver(num, a, &inv, 0, res, dhl);
     }
 
     oarrss_free(&inv);
 
     return st;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarrss_div_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl){
+
+    return oarrss_div(NULL, arr1, arr2, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1962,19 +2071,7 @@ int oarrss_div_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, 
 // *******************************************************************************************************
 int oarrss_div_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
 
-    oarrss_t inv;
-    int st;
-
-    oarrss_init_empty(&inv);
-    st = oarrss_pow_to(arr1, -1.0, &inv, dhl);
-
-    if (st == OTI_OK){
-        st = oarrss_mul_oO_to(num, &inv, res, dhl);
-    }
-
-    oarrss_free(&inv);
-
-    return st;
+    return oarrss_div(num, NULL, arr1, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1983,36 +2080,11 @@ int oarrss_div_oO_to(const ssotinum_t* num, const oarrss_t* arr1, oarrss_t* res,
 // *******************************************************************************************************
 int oarrss_div_rO_to(coeff_t val, const oarrss_t* arr1, oarrss_t* res, dhelpl_t dhl){
 
-    int st;
+    ssotinum_t num = ssoti_init();
 
-    if (!oarrss_res_writeable_a(res)){
-        return OTI_ERR_READONLY;
-    }
+    num.re = val;
 
-    if (!oarrss_res_direct(res)){
-
-        oarrss_t local;
-
-        oarrss_init_empty(&local);
-        st = oarrss_div_rO_to(val, arr1, &local, dhl);
-
-        if (st == OTI_OK){
-            st = oarrss_store(&local, res);
-        } else {
-            oarrss_free(&local);
-        }
-
-        return st;
-
-    }
-
-    st = oarrss_pow_to(arr1, -1.0, res, dhl);
-
-    if (st == OTI_OK){
-        st = oarrss_mul_rO_to(val, res, res, dhl);
-    }
-
-    return st;
+    return oarrss_div(&num, NULL, arr1, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------

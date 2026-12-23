@@ -839,7 +839,15 @@ dotinum_t doti_mul_or(const dotinum_t* a, coeff_t val){
 }
 
 int doti_div_or_to(const dotinum_t* a, coeff_t val, dotinum_t* res){
-    return doti_mul_or_to(a, 1.0 / val, res);
+    // A real division, as in the arrays: a * (1 / val) can differ in the last digit.
+    int st = doti_copy_to(a, res);
+    if (st == OTI_OK){
+        size_t i, n = (size_t)res->act_order * (size_t)res->nact;
+        res->re /= val;
+        for (i = 0; i < n; i++){ res->p_im[i] /= val; }
+        dgdm_trim_act_order(res);
+    }
+    return st;
 }
 dotinum_t doti_div_or(const dotinum_t* a, coeff_t val){
     dotinum_t r = doti_init();

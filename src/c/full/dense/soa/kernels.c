@@ -25,6 +25,16 @@
 /// Whole-block zero flags of up to this many blocks live on the stack (dnok_mul_acc_all()).
 #define DNOK_NZ_STACK 512
 
+/// Elements per tile of oti_soa_div(): short tiles keep the blocks of small layouts in cache, while
+/// layouts of more than DNOK_DIV_BLOCKS blocks run faster in whole chunks (measured on an M4 Pro).
+/// The reciprocals 1 / B_0 of a tile live on the stack.
+#define DNOK_DIV_TILE 128
+#define DNOK_DIV_TILE_MAX DNOK_CHUNK_ELEMS
+#define DNOK_DIV_BLOCKS 64
+
+/// Runs of up to this many elements zero a whole order at once in dnok_div_real().
+#define DNOK_DIV_SHORT 64
+
 
 // *******************************************************************************************************
 // Product-index source for an (order p, order q) pair over k bases, order 0 included (identity).
@@ -442,6 +452,180 @@ static void dnok_mul_acc(const coeff_t* A, int64_t sa, bases_t ka, int a_bcast, 
 
 
 // *******************************************************************************************************
+// Zeroes `nb` consecutive blocks of n elements with block stride sq.
+static inline void dnok_zero_blocks(coeff_t* Q, int64_t sq, ndir_t nb, int64_t n){
+
+    ndir_t i;
+
+    if (sq == n){
+
+        memset(Q, 0, (size_t)nb * (size_t)n * sizeof(coeff_t));
+
+        return;
+
+    }
+
+    for (i = 0; i < nb; i++){
+        memset(Q + (int64_t)i * sq, 0, (size_t)n * sizeof(coeff_t));
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// oti_soa_div() for a divisor without active derivatives: the nonzero blocks of A over B_0. Short or
+// remapped runs zero a whole order first; long ones write each block once.
+static void dnok_div_real(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, int a_bcast, ord_t ahi,
+                          const coeff_t* B0, coeff_t* Q, int64_t sq, bases_t k, ord_t trc, int64_t n,
+                          const uint8_t* nz){
+
+    const ndir_t* map = (ma->kind == OTI_META_BASES) ? ma->map : NULL;
+    int zero_first = map != NULL || n <= DNOK_DIV_SHORT;
+    int64_t e;
+    unsigned p;
+
+    for (e = 0; e < n; e++){
+        Q[e] = (a_bcast ? A[0] : A[e]) / B0[e];
+    }
+
+    for (p = 1; p <= trc; p++){
+
+        ndir_t Np = sshelp_ndir_order(k, (ord_t)p), i;
+        ndir_t Na = (p <= ahi) ? sshelp_ndir_order(ma->nbases, (ord_t)p) : 0;
+        uint64_t ba = (Na > 0) ? oarr_block_index(ma->nbases, (ord_t)p, 0) : 0;
+        coeff_t* Qp = Q + (int64_t)oarr_block_index(k, (ord_t)p, 0) * sq;
+
+        i = zero_first ? 0 : Na;
+        dnok_zero_blocks(Qp + (int64_t)i * sq, sq, Np - i, n);
+
+        for (i = 0; i < Na; i++){
+
+            coeff_t* q = Qp + (int64_t)((map != NULL) ? map[ba + i] : i) * sq;
+            const coeff_t* a = A + (int64_t)(ba + i) * sa;
+
+            if (a_bcast ? (a[0] != 0.0) : ((nz != NULL) ? nz[ba + i] : !dnok_all_zero(a, (uint64_t)n))){
+
+                for (e = 0; e < n; e++){
+                    q[e] = (a_bcast ? a[0] : a[e]) / B0[e];
+                }
+
+            } else if (!zero_first){
+
+                memset(q, 0, (size_t)n * sizeof(coeff_t));
+
+            }
+
+        }
+
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Direct quotient Q = A / B, order by order (include/oti/full/dense/soa/kernels.h). The products only
+// accumulate, so order p holds -A_p + sum_s B_s Q_{p-s} until the final scaling by -1 / B_0.
+void oti_soa_div(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, int a_bcast, ord_t ahi,
+                 const coeff_t* B, int64_t sb, const oti_basis_map_t* mb, ord_t bhi, coeff_t* Q,
+                 int64_t sq, bases_t k, ord_t trc, int64_t n, const uint8_t* nz, dhelpl_t dhl){
+    DN_ASSERT_NN(A); DN_ASSERT_NN(ma); DN_ASSERT_NN(B); DN_ASSERT_NN(mb); DN_ASSERT_NN(Q);
+
+    const ndir_t* map_a = (ma->kind == OTI_META_BASES) ? ma->map : NULL;
+    const ndir_t* map_b = (mb->kind == OTI_META_BASES) ? mb->map : NULL;
+    oti_basis_map_t mq = {OTI_META_BASES, k, trc, NULL};
+    int64_t tile = (sshelp_ndir_total(k, trc) < DNOK_DIV_BLOCKS) ? DNOK_DIV_TILE : DNOK_DIV_TILE_MAX;
+    coeff_t inv[DNOK_DIV_TILE_MAX];
+    int64_t e0, e, t;
+    unsigned p, s;
+
+    if (bhi == 0){
+
+        dnok_div_real(A, sa, ma, a_bcast, ahi, B, Q, sq, k, trc, n, nz);
+
+        return;
+
+    }
+
+    for (e0 = 0; e0 < n; e0 += t){
+
+        const coeff_t* At = a_bcast ? A : A + e0;
+        const coeff_t* Bt = B + e0;
+        coeff_t* Q0 = Q + e0;
+
+        t = (n - e0 < tile) ? (n - e0) : tile;
+
+        for (e = 0; e < t; e++){
+            Q0[e]  = (a_bcast ? At[0] : At[e]) / Bt[e];
+            inv[e] = 1.0 / Bt[e];
+        }
+
+        for (p = 1; p <= trc; p++){
+
+            ndir_t Np = sshelp_ndir_order(k, (ord_t)p), i;
+            ndir_t Na = (p <= ahi) ? sshelp_ndir_order(ma->nbases, (ord_t)p) : 0;
+            ndir_t Nb = (p <= bhi) ? sshelp_ndir_order(mb->nbases, (ord_t)p) : 0;
+            uint64_t ba = (Na > 0) ? oarr_block_index(ma->nbases, (ord_t)p, 0) : 0;
+            uint64_t bb = (Nb > 0) ? oarr_block_index(mb->nbases, (ord_t)p, 0) : 0;
+            coeff_t* Qp = Q0 + (int64_t)oarr_block_index(k, (ord_t)p, 0) * sq;
+
+            // -A_p, and zero in the directions A does not have.
+            i = (map_a == NULL) ? Na : 0;
+            dnok_zero_blocks(Qp + (int64_t)i * sq, sq, Np - i, t);
+
+            for (i = 0; i < Na; i++){
+
+                coeff_t* q = Qp + (int64_t)((map_a != NULL) ? map_a[ba + i] : i) * sq;
+                const coeff_t* a = At + (int64_t)(ba + i) * sa;
+
+                for (e = 0; e < t; e++){
+                    q[e] = -(a_bcast ? a[0] : a[e]);
+                }
+
+            }
+
+            // B_p Q_0, then the other terms of the sum.
+            for (i = 0; i < Nb; i++){
+
+                coeff_t* q = Qp + (int64_t)((map_b != NULL) ? map_b[bb + i] : i) * sq;
+                const coeff_t* b = Bt + (int64_t)(bb + i) * sb;
+
+                if ((nz != NULL) ? nz[bb + i] : !dnok_all_zero(b, (uint64_t)t)){
+
+                    for (e = 0; e < t; e++){
+                        q[e] += b[e] * Q0[e];
+                    }
+
+                }
+
+            }
+
+            for (s = 1; s < p && s <= bhi; s++){
+                oti_soa_mul_acc(Bt, sb, mb, 0, (ord_t)s, (ord_t)s, Q0, sq, &mq, (ord_t)(p - s),
+                                (ord_t)(p - s), Q0, sq, k, trc, t, nz, dhl);
+            }
+
+            // 0.0 - x instead of -x: a zero coefficient stays +0.0.
+            for (i = 0; i < Np; i++){
+
+                coeff_t* q = Qp + (int64_t)i * sq;
+
+                for (e = 0; e < t; e++){
+                    q[e] = 0.0 - q[e] * inv[e];
+                }
+
+            }
+
+        }
+
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 void oti_soa_block_nz(const coeff_t* X, int64_t sx, uint64_t n, uint64_t b0, uint64_t b1,
                       uint8_t* nz){
     DN_ASSERT_NN(X); DN_ASSERT_NN(nz);
@@ -533,7 +717,7 @@ typedef struct {
     const coeff_t* A; ///< First operand blocks (or the broadcast scalar's coefficients).
     const coeff_t* B; ///< Second operand blocks.
     coeff_t*       R; ///< Result blocks.
-    const uint8_t* anz; ///< Whole-block nonzero flags of A (NULL for a broadcast A).
+    const uint8_t*  nz; ///< Whole-block nonzero flags: A (product) or as in oti_soa_div(), or NULL.
     uint64_t       m; ///< Block stride of A (unless broadcast), B and R, and number of elements.
     dhelpl_t     dhl; ///< Direction helper.
     bases_t       ka; ///< nact of A.
@@ -562,7 +746,7 @@ static int dnok_mul_chunk(void* arg, int64_t chunk, int32_t worker){
 
     dnok_mul_acc(j->a_bcast ? j->A : j->A + e0, j->a_bcast ? 1 : sm, j->ka, j->a_bcast, j->alo, j->ahi,
                  j->B + e0, sm, j->kb, j->blo, j->bhi, j->R + e0, sm, j->k, j->trc, (int64_t)(e1 - e0),
-                 j->anz, j->dhl);
+                 j->nz, j->dhl);
 
     return OTI_OK;
 
@@ -594,11 +778,72 @@ static void dnok_mul_acc_all(const coeff_t* A, bases_t ka, int a_bcast, ord_t al
 
     }
 
-    j.A = A;   j.ka = ka;   j.a_bcast = a_bcast;   j.alo = alo;   j.ahi = ahi;   j.anz = nz;
+    j.A = A;   j.ka = ka;   j.a_bcast = a_bcast;   j.alo = alo;   j.ahi = ahi;   j.nz = nz;
     j.B = B;   j.kb = kb;   j.blo = blo;           j.bhi = bhi;
     j.k = k;   j.trc = trc; j.m = m;               j.R = R;       j.dhl = dhl;
 
     dnok_for(m, DNOK_NS_PAIR * dnok_pair_count(ka, alo, ahi, kb, blo, bhi, trc), dnok_mul_chunk, &j);
+
+    if (nz != nz_stack){
+        free(nz);
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnok_div_chunk(void* arg, int64_t chunk, int32_t worker){
+
+    const dnok_mul_job_t* j = (const dnok_mul_job_t*)arg;
+    uint64_t e0 = (uint64_t)chunk * DNOK_CHUNK_ELEMS, e1 = e0 + DNOK_CHUNK_ELEMS;
+    int64_t sm = (int64_t)j->m;
+    oti_basis_map_t ma = {OTI_META_DENSE, j->ka, j->ahi, NULL};
+    oti_basis_map_t mb = {OTI_META_DENSE, j->kb, j->bhi, NULL};
+
+    (void)worker;
+
+    if (e1 > j->m){
+        e1 = j->m;
+    }
+
+    oti_soa_div(j->a_bcast ? j->A : j->A + e0, j->a_bcast ? 1 : sm, &ma, j->a_bcast, j->ahi, j->B + e0,
+                sm, &mb, j->bhi, j->R + e0, sm, j->k, j->trc, (int64_t)(e1 - e0), j->nz, j->dhl);
+
+    return OTI_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// oti_soa_div() over all m elements for leading-prefix operands, chunked and planned as
+// dnok_mul_acc_all(). Writes orders 0..trc of R; blocks above trc are left as they are.
+static void dnok_div_all(const coeff_t* A, bases_t ka, int a_bcast, ord_t ahi, const coeff_t* B,
+                         bases_t kb, ord_t bhi, bases_t k, ord_t trc, uint64_t m, coeff_t* R,
+                         dhelpl_t dhl){
+
+    dnok_mul_job_t j;
+    uint8_t nz_stack[DNOK_NZ_STACK], *nz = NULL;
+    ord_t top = (bhi < trc) ? bhi : trc;
+
+    if (top > 0 || !a_bcast){
+
+        uint64_t nb = (top > 0) ? dnob_nblocks(kb, top) : dnob_nblocks(ka, (ahi < trc) ? ahi : trc);
+
+        nz = (nb <= DNOK_NZ_STACK) ? nz_stack : (uint8_t*)malloc((size_t)nb);
+
+        if (nz != NULL){
+            dnok_block_nz((top > 0) ? B : A, (int64_t)m, m, 1, nb, nz);
+        }
+
+    }
+
+    j.A = A;   j.ka = ka;   j.a_bcast = a_bcast;   j.alo = 0;   j.ahi = ahi;   j.nz = nz;
+    j.B = B;   j.kb = kb;   j.blo = 0;             j.bhi = top;
+    j.k = k;   j.trc = trc; j.m = m;               j.R = R;     j.dhl = dhl;
+
+    dnok_for(m, DNOK_NS_PAIR * dnok_pair_count(kb, 0, top, k, 0, trc, trc), dnok_div_chunk, &j);
 
     if (nz != nz_stack){
         free(nz);

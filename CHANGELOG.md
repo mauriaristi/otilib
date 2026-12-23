@@ -56,6 +56,8 @@ header, the Fortran module, the Python package and the conda recipe. Use
   does. A write that would have to grow the array through a view returns `OTI_ERR_BUSY`, a base missing
   from the layout returns `OTI_ERR_ARGUMENT`, and `(i, j)` writes to an array of rank above 2 return
   `OTI_ERR_INDEX`. Python results are unchanged.
+- **Diagonal scalars over a real number:** `x / val` in `pyoti.diagonal.{semisparse,dense}` divides every
+  coefficient instead of multiplying by `1 / val`, so scalars and AoS arrays give the same digits as SoA arrays.
 - **Wrong diagonal `det` outside the range of double:** 3x3 determinants and `singular='exact'` returned a
   finite wrong value instead of `inf` or 0 when the determinant overflowed or underflowed.
 
@@ -93,6 +95,18 @@ header, the Fortran module, the Python package and the conda recipe. Use
   floats and integers also skip a slow type check. With 4 bases at order 2 on an Apple M4 Pro,
   `a * 2.0` is about 2 times as fast for 1 to 256 elements and 2 to 3.5 times for 1,024 to 16,384.
   Results are bit-identical.
+- **Arrays with Python floats and integers:** operations such as `a * 2.0` skip a slow type check in SoA and
+  AoS arrays of `pyoti.full.{dense,semisparse}` and in AoS arrays of `pyoti.diagonal.{dense,semisparse}`. Each
+  operation takes about 130 ns less with a float and 60 ns less with an integer, so `a * 2.0` on one element
+  takes 0.13 us instead of 0.26 us (`pyoti.full.dense`, 4 bases at order 2, Apple M4 Pro). Results are
+  bit-identical.
+- **Division of full SoA arrays:** array, number or scalar divided by an array in
+  `pyoti.full.{dense,semisparse}` solves `b * q = a` order by order instead of computing `1 / b` with the
+  general function code and multiplying. For 256 to 20,000 elements at order 2 or higher, `a / b` is about 5
+  times as fast on average and `1 / b` about 4 times (1.4 to 17 times depending on the bases and order, Apple
+  M4 Pro, 1 thread); single elements gain 1.2 to 3 times. The last digits of quotients change; the real part
+  now equals NumPy's. Elements where the divisor or the numerator is 0, infinite or NaN can hold `inf`, `nan`
+  or 0 in other derivatives than before, and 0 / 0 gives `nan` also when the whole numerator is 0 (it gave 0).
 - **Diagonal `matmul`:** one `A @ B` of 2-D arrays in `pyoti.diagonal.{semisparse,dense}` runs its bases in
   parallel on the OpenMP threads when that is faster than the threads of BLAS. With 8
   threads and 16 bases on an Apple M4 Pro it is 1.9 to 4.9 times as fast for 32x32 to 128x128 and 1.2 times

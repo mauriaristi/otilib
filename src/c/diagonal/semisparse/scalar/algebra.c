@@ -507,11 +507,25 @@ dssotinum_t dssoti_mul_oo(const dssotinum_t* a, const dssotinum_t* b){
 }
 
 int dssoti_div_or_to(const dssotinum_t* a, coeff_t val, dssotinum_t* res){
-    return dssoti_mul_or_to(a, 1.0 / val, res);
+    // A real division, as in the arrays: a * (1 / val) can differ in the last digit.
+    int st;
+    size_t i, n;
+    if (a == NULL || res == NULL){ return OTI_ERR_ARGUMENT; }
+    st = dssoti_copy_to(a, res);
+    if (st != OTI_OK){ return st; }
+    res->re /= val;
+    n = (size_t)res->nbases * (size_t)res->act_order;
+    for (i = 0; i < n; i++){
+        res->p_im[i] /= val;
+    }
+    dgsm_trim_act_order(res);
+    return OTI_OK;
 }
 
 dssotinum_t dssoti_div_or(const dssotinum_t* a, coeff_t val){
-    return dssoti_mul_or(a, 1.0 / val);
+    dssotinum_t r = dssoti_init();
+    if (dssoti_div_or_to(a, val, &r) != OTI_OK){ dssoti_free(&r); return dgsm_nan(); }
+    return r;
 }
 
 // Direct Order-Major Cauchy recurrence for r = 1 / b (or val / b).
@@ -624,7 +638,7 @@ int dssoti_div_oo_to(const dssotinum_t* a, const dssotinum_t* b, dssotinum_t* re
     inv_b0 = 1.0 / b0;
 
     if (ab == 0 || kb == 0){
-        return dssoti_mul_or_to(a, inv_b0, res);
+        return dssoti_div_or_to(a, b0, res);
     }
 
     if (dgsa_same_bases(a, b)){

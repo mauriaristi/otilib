@@ -225,6 +225,20 @@ static void dnoa_out_abort(dnoa_out_t* out){
 
 
 // *******************************************************************************************************
+// Zeroes the orders above out->trc of a reserved destination of `m` elements (compact layout).
+static void dnoa_zero_above(const dnoa_out_t* out, uint64_t m){
+
+    size_t used = (size_t)(dnob_nblocks(out->res_k, out->trc) * m);
+
+    if (out->n > used){
+        memset(out->p_r + used, 0, (out->n - used) * sizeof(coeff_t));
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 // Number of order-p blocks an operand over (k, trc, act) contributes (orders above act are zero).
 static inline ndir_t dnoa_nblk(bases_t k, ord_t trc, ord_t act, ord_t p){
 
@@ -1036,10 +1050,51 @@ static int dnoa_nzscan_cb(void* arg, int64_t n, char* const* ptrs, const int64_t
 
 
 // *******************************************************************************************************
-// Strided multiplication job (mul_OO and mul_oO): tiled calls to dnok_mul_acc() over nd_iter.
+// Flags the blocks 0..nb-1 of `x` holding any nonzero, in `stack` (DNOK_NZ_STACK flags) or in a new
+// table the caller frees; NULL when that cannot be allocated (each tile then tests its own run).
+static uint8_t* dnoa_nzscan(const oarr_t* x, uint64_t nb, uint8_t* stack){
+
+    uint8_t* nz = stack;
+    int32_t fl[1] = {ND_ITER_IN};
+    const ndarr_t* op[1];
+    ndarr_t d;
+    nd_iter_t it;
+    dnoa_nzscan_t sc;
+
+    if (nb <= DNOK_NZ_STACK){
+        memset(nz, 0, (size_t)nb);
+    } else {
+        nz = (uint8_t*)calloc((size_t)nb, 1);
+    }
+
+    if (nz == NULL){
+        return NULL;
+    }
+
+    dnoa_elem_desc(x, 0, &d);
+    op[0] = &d;
+
+    if (nd_iter_init(&it, 1, op, fl, ND_ITER_ORDER_K) == OTI_OK && it.size > 0){
+
+        sc.sb = oarr_bstride(x);
+        sc.nb = nb;
+        sc.nz = nz;
+        (void)nd_iter_run(&it, 0, it.size, dnoa_nzscan_cb, &sc);
+
+    }
+
+    return nz;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Strided product or quotient job (mul/div_OO and mul/div_oO): tiled calls to dnok_mul_acc() or
+// oti_soa_div() over nd_iter. `nz` flags the nonzero blocks of A (product), or as in oti_soa_div().
 typedef struct {
     const coeff_t* scalar_c;
-    const uint8_t* anz;
+    const uint8_t* nz;
     coeff_t* ta;
     coeff_t* tb;
     coeff_t* tr;
@@ -1047,9 +1102,36 @@ typedef struct {
     int64_t ba, bb, br, tile;
     bases_t ka, kb, k, rk;
     ord_t atop, btop, trc, rtrc;
-    int a_bcast;
+    int a_bcast, div;
     dhelpl_t dhl;
 } dnoa_smul_t;
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// One gathered tile of `t` elements: j->tr = A * B or A / B.
+static void dnoa_smul_tile(const dnoa_smul_t* j, int64_t t){
+
+    const coeff_t* A = j->a_bcast ? j->scalar_c : j->ta;
+    int64_t sa = j->a_bcast ? 1 : t;
+
+    if (j->div){
+
+        oti_basis_map_t ma = {OTI_META_DENSE, j->ka, j->atop, NULL};
+        oti_basis_map_t mb = {OTI_META_DENSE, j->kb, j->btop, NULL};
+
+        oti_soa_div(A, sa, &ma, j->a_bcast, j->atop, j->tb, t, &mb, j->btop, j->tr, t, j->k, j->trc, t,
+                    j->nz, j->dhl);
+
+        return;
+
+    }
+
+    memset(j->tr, 0, (size_t)j->nbr * (size_t)t * sizeof(coeff_t));
+    dnok_mul_acc(A, sa, j->ka, j->a_bcast, 0, j->atop, j->tb, t, j->kb, 0, j->btop, j->tr, t, j->k,
+                 j->trc, t, j->nz, j->dhl);
+
+}
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -1070,9 +1152,7 @@ static int dnoa_smul_cb(void* arg, int64_t n, char* const* ptrs, const int64_t* 
 
             t = (n - off < j->tile) ? (n - off) : j->tile;
             dnoa_gather_tile(pb + off * eb, j->bb, eb, j->nbb, t, j->tb);
-            memset(j->tr, 0, (size_t)j->nbr * (size_t)t * sizeof(coeff_t));
-            dnok_mul_acc(j->scalar_c, 1, j->ka, 1, 0, j->atop, j->tb, t, j->kb, 0, j->btop,
-                         j->tr, t, j->k, j->trc, t, NULL, j->dhl);
+            dnoa_smul_tile(j, t);
             dnoa_scatter_tile(j->tr, j->k, j->trc, t, pr + off * er, j->br, er, j->rk, j->rtrc);
 
         }
@@ -1091,9 +1171,7 @@ static int dnoa_smul_cb(void* arg, int64_t n, char* const* ptrs, const int64_t* 
             t = (n - off < j->tile) ? (n - off) : j->tile;
             dnoa_gather_tile(pa + off * ea, j->ba, ea, j->nba, t, j->ta);
             dnoa_gather_tile(pb + off * eb, j->bb, eb, j->nbb, t, j->tb);
-            memset(j->tr, 0, (size_t)j->nbr * (size_t)t * sizeof(coeff_t));
-            dnok_mul_acc(j->ta, t, j->ka, 0, 0, j->atop, j->tb, t, j->kb, 0, j->btop,
-                         j->tr, t, j->k, j->trc, t, j->anz, j->dhl);
+            dnoa_smul_tile(j, t);
             dnoa_scatter_tile(j->tr, j->k, j->trc, t, pr + off * er, j->br, er, j->rk, j->rtrc);
 
         }
@@ -1132,7 +1210,8 @@ static int64_t dnoa_pick_tile(uint64_t nblocks_total, int64_t nelems){
 
 
 // *******************************************************************************************************
-static int dnoa_strided_mul_OO(const oarr_t* a, const oarr_t* b, oarr_t* res, dhelpl_t dhl){
+// res = a * b, or a / b when `div` is nonzero, with broadcasting and any strides.
+static int dnoa_strided_mul_OO(const oarr_t* a, const oarr_t* b, int div, oarr_t* res, dhelpl_t dhl){
 
     const oarr_t* ins[2];
     dnob_shape_t S;
@@ -1141,14 +1220,15 @@ static int dnoa_strided_mul_OO(const oarr_t* a, const oarr_t* b, oarr_t* res, dh
     ord_t atop = (oarr_act_order(a) < trc) ? oarr_act_order(a) : trc;
     ord_t btop = (oarr_act_order(b) < trc) ? oarr_act_order(b) : trc;
     oarr_t tmp, *dst;
-    ndarr_t ops[3], da;
+    ndarr_t ops[3];
     const ndarr_t* opp[3];
-    int32_t fl[3] = {ND_ITER_IN, ND_ITER_IN, ND_ITER_OUT}, fla[1] = {ND_ITER_IN};
-    nd_iter_t it, ita;
+    int32_t fl[3] = {ND_ITER_IN, ND_ITER_IN, ND_ITER_OUT};
+    nd_iter_t it;
     uint8_t nz_stack[DNOK_NZ_STACK], *nz = NULL;
     coeff_t* buf = NULL;
     dnoa_smul_t j;
     uint64_t nba = dnob_nblocks(ka, atop), nbb = dnob_nblocks(kb, btop), nbr = dnob_nblocks(k, trc);
+    ord_t act = div ? ((k == 0) ? 0 : trc) : dnoa_prod_act(atop, btop, trc);
     int use_tmp, status;
 
     ins[0] = a;
@@ -1165,7 +1245,7 @@ static int dnoa_strided_mul_OO(const oarr_t* a, const oarr_t* b, oarr_t* res, dh
     }
 
     if (oarr_size(dst) == 0){
-        return dnoa_strided_end(DN_OK, &tmp, use_tmp, res, dnoa_prod_act(atop, btop, trc), trc);
+        return dnoa_strided_end(DN_OK, &tmp, use_tmp, res, act, trc);
     }
 
     dnoa_elem_desc(a, 0, &ops[0]);
@@ -1180,33 +1260,7 @@ static int dnoa_strided_mul_OO(const oarr_t* a, const oarr_t* b, oarr_t* res, dh
         int64_t tile = dnoa_pick_tile(nba + nbb + nbr, it.size);
         size_t total = (size_t)(nba + nbb + nbr) * (size_t)tile;
 
-        if (nba <= DNOK_NZ_STACK){
-            nz = nz_stack;
-            memset(nz, 0, (size_t)nba);
-        } else {
-            nz = (uint8_t*)calloc((size_t)nba, 1);
-        }
-
-        if (nz != NULL){
-
-            dnoa_nzscan_t sc;
-
-            dnoa_elem_desc(a, 0, &da);
-            opp[0] = &da;
-
-            if (nd_iter_init(&ita, 1, opp, fla, ND_ITER_ORDER_K) == OTI_OK && ita.size > 0){
-
-                sc.sb = oarr_bstride(a);
-                sc.nb = nba;
-                sc.nz = nz;
-                (void)nd_iter_run(&ita, 0, ita.size, dnoa_nzscan_cb, &sc);
-
-            }
-
-            opp[0] = &ops[0];
-
-        }
-
+        nz = (div && btop > 0) ? dnoa_nzscan(b, nbb, nz_stack) : dnoa_nzscan(a, nba, nz_stack);
         buf = (coeff_t*)malloc(total * sizeof(coeff_t) + 1);
 
         if (buf == NULL){
@@ -1215,14 +1269,14 @@ static int dnoa_strided_mul_OO(const oarr_t* a, const oarr_t* b, oarr_t* res, dh
 
         } else {
 
-            j.scalar_c = NULL; j.anz = nz;
+            j.scalar_c = NULL; j.nz = nz;
             j.ta = buf; j.tb = buf + (size_t)nba * (size_t)tile;
             j.tr = j.tb + (size_t)nbb * (size_t)tile;
             j.nba = nba; j.nbb = nbb; j.nbr = nbr;
             j.ba = oarr_bstride(a); j.bb = oarr_bstride(b); j.br = oarr_bstride(dst);
             j.tile = tile; j.ka = ka; j.kb = kb; j.k = k; j.rk = rk;
             j.atop = atop; j.btop = btop; j.trc = trc; j.rtrc = rtrc;
-            j.a_bcast = 0; j.dhl = dhl;
+            j.a_bcast = 0; j.div = div; j.dhl = dhl;
 
             status = nd_iter_run(&it, 0, it.size, dnoa_smul_cb, &j);
             free(buf);
@@ -1235,14 +1289,15 @@ static int dnoa_strided_mul_OO(const oarr_t* a, const oarr_t* b, oarr_t* res, dh
 
     }
 
-    return dnoa_strided_end(status, &tmp, use_tmp, res, dnoa_prod_act(atop, btop, trc), trc);
+    return dnoa_strided_end(status, &tmp, use_tmp, res, act, trc);
 
 }
 // -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
-static int dnoa_strided_mul_oO(const otinum_t* num, const oarr_t* a, oarr_t* res, dhelpl_t dhl){
+// res = num * a, or num / a when `div` is nonzero, for any strides.
+static int dnoa_strided_mul_oO(const otinum_t* num, const oarr_t* a, int div, oarr_t* res, dhelpl_t dhl){
 
     const oarr_t* ins[1];
     dnob_shape_t S = dnob_shape_f(a);
@@ -1259,6 +1314,8 @@ static int dnoa_strided_mul_oO(const otinum_t* num, const oarr_t* a, oarr_t* res
     int32_t fl[2] = {ND_ITER_IN, ND_ITER_OUT};
     nd_iter_t it;
     dnoa_smul_t j;
+    uint8_t nz_stack[DNOK_NZ_STACK], *nz = NULL;
+    ord_t act = div ? ((k == 0) ? 0 : trc) : dnoa_prod_act(ntop, btop, trc);
     int use_tmp, status;
 
     if ((size_t)nimag >= SIZE_MAX / sizeof(coeff_t)){
@@ -1290,7 +1347,7 @@ static int dnoa_strided_mul_oO(const otinum_t* num, const oarr_t* a, oarr_t* res
     if (oarr_size(dst) == 0){
 
         free(C);
-        return dnoa_strided_end(DN_OK, &tmp, use_tmp, res, dnoa_prod_act(ntop, btop, trc), trc);
+        return dnoa_strided_end(DN_OK, &tmp, use_tmp, res, act, trc);
 
     }
 
@@ -1313,16 +1370,22 @@ static int dnoa_strided_mul_oO(const otinum_t* num, const oarr_t* a, oarr_t* res
 
         } else {
 
-            j.scalar_c = C; j.anz = NULL;
+            nz = (div && btop > 0) ? dnoa_nzscan(a, nbb, nz_stack) : NULL;
+
+            j.scalar_c = C; j.nz = nz;
             j.ta = NULL; j.tb = buf; j.tr = buf + (size_t)nbb * (size_t)tile;
             j.nba = 0; j.nbb = nbb; j.nbr = nbr;
             j.ba = 0; j.bb = oarr_bstride(a); j.br = oarr_bstride(dst);
             j.tile = tile; j.ka = ka; j.kb = kb; j.k = k; j.rk = rk;
             j.atop = ntop; j.btop = btop; j.trc = trc; j.rtrc = rtrc;
-            j.a_bcast = 1; j.dhl = dhl;
+            j.a_bcast = 1; j.div = div; j.dhl = dhl;
 
             status = nd_iter_run(&it, 0, it.size, dnoa_smul_cb, &j);
             free(buf);
+
+            if (nz != nz_stack){
+                free(nz);
+            }
 
         }
 
@@ -1330,7 +1393,7 @@ static int dnoa_strided_mul_oO(const otinum_t* num, const oarr_t* a, oarr_t* res
 
     free(C);
 
-    return dnoa_strided_end(status, &tmp, use_tmp, res, dnoa_prod_act(ntop, btop, trc), trc);
+    return dnoa_strided_end(status, &tmp, use_tmp, res, act, trc);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1675,7 +1738,8 @@ int oarr_sub_Or_to(const oarr_t* arr1, coeff_t val, oarr_t* res, dhelpl_t dhl){
 
 
 // *******************************************************************************************************
-int oarr_mul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
+// res = arr1 * arr2, or arr1 / arr2 when `div` is nonzero.
+static int dnoa_mul_OO(const oarr_t* arr1, const oarr_t* arr2, int div, oarr_t* res, dhelpl_t dhl){
 
     int32_t L;
 
@@ -1691,6 +1755,8 @@ int oarr_mul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 
             bases_t k = dnoa_max_bases(oarr_nact(arr1), oarr_nact(arr2));
             ord_t trc = dnoa_max_ord(oarr_trc_order(arr1), oarr_trc_order(arr2));
+            ord_t act = div ? ((k == 0) ? 0 : trc)
+                            : dnoa_prod_act(oarr_act_order(arr1), oarr_act_order(arr2), trc);
             dnoa_out_t out;
             int status = dnoa_out_begin_l(&out, res,
                                           dnoa_aliases(res, arr1) || dnoa_aliases(res, arr2),
@@ -1700,7 +1766,14 @@ int oarr_mul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
                 return status;
             }
 
-            if (out.n > 0){
+            if (out.n > 0 && div){
+
+                dnoa_zero_above(&out, oarr_size(arr1));
+                dnok_div_all(oarr_data(arr1), oarr_nact(arr1), 0, oarr_act_order(arr1),
+                             oarr_data(arr2), oarr_nact(arr2), oarr_act_order(arr2), out.res_k, trc,
+                             oarr_size(arr1), out.p_r, dhl);
+
+            } else if (out.n > 0){
 
                 memset(out.p_r, 0, out.n * sizeof(coeff_t));
                 dnok_mul_acc_all(oarr_data(arr1), oarr_nact(arr1), 0, 0, oarr_act_order(arr1),
@@ -1709,7 +1782,7 @@ int oarr_mul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 
             }
 
-            dnoa_out_end(&out, res, dnoa_prod_act(oarr_act_order(arr1), oarr_act_order(arr2), trc));
+            dnoa_out_end(&out, res, act);
 
             return DN_OK;
 
@@ -1717,14 +1790,24 @@ int oarr_mul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 
     }
 
-    return dnoa_strided_mul_OO(arr1, arr2, res, dhl);
+    return dnoa_strided_mul_OO(arr1, arr2, div, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
 
 
 // *******************************************************************************************************
-int oarr_mul_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
+int oarr_mul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
+
+    return dnoa_mul_OO(arr1, arr2, 0, res, dhl);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// res = num * arr1, or num / arr1 when `div` is nonzero.
+static int dnoa_mul_oO(const otinum_t* num, const oarr_t* arr1, int div, oarr_t* res, dhelpl_t dhl){
 
     int32_t L;
 
@@ -1769,7 +1852,13 @@ int oarr_mul_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_
 
         }
 
-        if (out.n > 0){
+        if (out.n > 0 && div){
+
+            dnoa_zero_above(&out, oarr_size(arr1));
+            dnok_div_all(C, num->nact, 1, ntop, oarr_data(arr1), oarr_nact(arr1), oarr_act_order(arr1),
+                         out.res_k, trc, oarr_size(arr1), out.p_r, dhl);
+
+        } else if (out.n > 0){
 
             memset(out.p_r, 0, out.n * sizeof(coeff_t));
             dnok_mul_acc_all(C, num->nact, 1, 0, ntop, oarr_data(arr1), oarr_nact(arr1), 0,
@@ -1778,13 +1867,23 @@ int oarr_mul_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_
         }
 
         free(C);
-        dnoa_out_end(&out, res, dnoa_prod_act(ntop, oarr_act_order(arr1), trc));
+        dnoa_out_end(&out, res, div ? ((k == 0) ? 0 : trc)
+                                    : dnoa_prod_act(ntop, oarr_act_order(arr1), trc));
 
         return DN_OK;
 
     }
 
-    return dnoa_strided_mul_oO(num, arr1, res, dhl);
+    return dnoa_strided_mul_oO(num, arr1, div, res, dhl);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarr_mul_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
+
+    return dnoa_mul_oO(num, arr1, 0, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1814,15 +1913,21 @@ int oarr_mul_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
 
 // *******************************************************************************************************
+// Whether num / den cannot use the direct quotient: 1 / den is truncated at the order of `den`, so with
+// a numerator of higher truncation order the quotient is num times that truncated inverse.
+static inline int dnoa_div_by_inverse(ord_t trc_num, const oarr_t* den){
+
+    return trc_num > oarr_trc_order(den) && oarr_act_order(den) > 0;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
 int oarr_div_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
 
     const oarr_t* ins[2];
     dnob_shape_t S;
-    oarr_t inv;
-    oarr_init_empty(&inv);
-    bases_t k;
-    ord_t trc;
-    int status;
 
     if (arr1 == NULL || arr2 == NULL || res == NULL){
         return DN_ERR_ARGUMENT;
@@ -1839,23 +1944,29 @@ int oarr_div_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
         return OTI_ERR_READONLY;
     }
 
-    status = oarr_pow_to(arr2, -1.0, &inv, dhl);
+    if (dnoa_div_by_inverse(oarr_trc_order(arr1), arr2)){
 
-    if (status == DN_OK){
-        status = oarr_mul_OO_to(arr1, &inv, res, dhl);
+        oarr_t inv;
+        int status;
+
+        oarr_init_empty(&inv);
+        status = oarr_div_rO_to(1.0, arr2, &inv, dhl);
+
+        if (status == DN_OK){
+            status = oarr_mul_OO_to(arr1, &inv, res, dhl);
+        }
+
+        if (status == DN_OK){
+            oarr_set_act_order(res, oarr_trc_order(arr1));
+        }
+
+        oarr_free(&inv);
+
+        return status;
+
     }
 
-    if (status == DN_OK){
-
-        k   = dnoa_max_bases(oarr_nact(arr1), oarr_nact(arr2));
-        trc = dnoa_max_ord(oarr_trc_order(arr1), oarr_trc_order(arr2));
-        oarr_set_act_order(res, (k == 0) ? 0 : trc);
-
-    }
-
-    oarr_free(&inv);
-
-    return status;
+    return dnoa_mul_OO(arr1, arr2, 1, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1863,12 +1974,6 @@ int oarr_div_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t
 
 // *******************************************************************************************************
 int oarr_div_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
-
-    oarr_t inv;
-    oarr_init_empty(&inv);
-    bases_t k;
-    ord_t trc;
-    int status;
 
     if (num == NULL || arr1 == NULL || res == NULL){
         return DN_ERR_ARGUMENT;
@@ -1878,23 +1983,29 @@ int oarr_div_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_
         return OTI_ERR_READONLY;
     }
 
-    status = oarr_pow_to(arr1, -1.0, &inv, dhl);
+    if (dnoa_div_by_inverse(num->trc_order, arr1)){
 
-    if (status == DN_OK){
-        status = oarr_mul_oO_to(num, &inv, res, dhl);
+        oarr_t inv;
+        int status;
+
+        oarr_init_empty(&inv);
+        status = oarr_div_rO_to(1.0, arr1, &inv, dhl);
+
+        if (status == DN_OK){
+            status = oarr_mul_oO_to(num, &inv, res, dhl);
+        }
+
+        if (status == DN_OK){
+            oarr_set_act_order(res, num->trc_order);
+        }
+
+        oarr_free(&inv);
+
+        return status;
+
     }
 
-    if (status == DN_OK){
-
-        k   = dnoa_max_bases(num->nact, oarr_nact(arr1));
-        trc = dnoa_max_ord(num->trc_order, oarr_trc_order(arr1));
-        oarr_set_act_order(res, (k == 0) ? 0 : trc);
-
-    }
-
-    oarr_free(&inv);
-
-    return status;
+    return dnoa_mul_oO(num, arr1, 1, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -1903,19 +2014,11 @@ int oarr_div_oO_to(const otinum_t* num, const oarr_t* arr1, oarr_t* res, dhelpl_
 // *******************************************************************************************************
 int oarr_div_rO_to(coeff_t val, const oarr_t* arr1, oarr_t* res, dhelpl_t dhl){
 
-    int status;
+    otinum_t num = oti_init();
 
-    if (arr1 == NULL || res == NULL){
-        return DN_ERR_ARGUMENT;
-    }
+    num.re = val;
 
-    status = oarr_pow_to(arr1, -1.0, res, dhl);
-
-    if (status == DN_OK){
-        status = oarr_mul_rO_to(val, res, res, dhl);
-    }
-
-    return status;
+    return oarr_div_oO_to(&num, arr1, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------

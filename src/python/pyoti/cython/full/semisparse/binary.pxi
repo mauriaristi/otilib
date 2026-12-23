@@ -17,6 +17,7 @@ cdef object _array_binary(oarrss left, object other, str op, bint reverse, objec
     cdef bint direct = False
     cdef tuple rshape
     cdef double rval
+    cdef bint is_num
     cdef int op_code
     cdef int status = 0
 
@@ -38,7 +39,11 @@ cdef object _array_binary(oarrss left, object other, str op, bint reverse, objec
 
     # end if
 
-    if not isinstance(other, oarrss) and isinstance(other, np.ndarray) and _is_real_ndarray(other):
+    # Checking the builtin types first avoids the slow abstract-class check (numbers.Real).
+    is_num = isinstance(other, (float, int))
+
+    if (not is_num and not isinstance(other, oarrss) and isinstance(other, np.ndarray)
+            and _is_real_ndarray(other)):
 
         other = _soa_from_numpy(other, 0)
 
@@ -191,7 +196,7 @@ cdef object _array_binary(oarrss left, object other, str op, bint reverse, objec
 
         # end with
 
-    elif isinstance(other, Real):
+    elif is_num or isinstance(other, Real):
 
         rval = float(other)
 
@@ -297,6 +302,7 @@ cdef object _aos_binary(arrss left, object other, str op, bint reverse):
     cdef arrss_t result
     cdef tuple shape
     cdef double rval
+    cdef bint is_num
     cdef int op_code
     cdef int status = 0
 
@@ -318,7 +324,10 @@ cdef object _aos_binary(arrss left, object other, str op, bint reverse):
 
     # end if
 
-    if _is_real_ndarray(other):
+    # Checking the builtin types first avoids the slow abstract-class check (numbers.Real).
+    is_num = isinstance(other, (float, int))
+
+    if not is_num and _is_real_ndarray(other):
 
         other = _soa_from_numpy(other, 0).to_aos()
 
@@ -444,7 +453,7 @@ cdef object _aos_binary(arrss left, object other, str op, bint reverse):
 
         # end with
 
-    elif isinstance(other, Real):
+    elif is_num or isinstance(other, Real):
 
         rval = float(other)
 

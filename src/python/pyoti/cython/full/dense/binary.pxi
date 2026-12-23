@@ -253,6 +253,7 @@ cdef object _array_binary(omat left, object other, str op, bint reverse, object 
     cdef omat result
     cdef bint direct = out is not None and isinstance(out, omat)
     cdef tuple rshape
+    cdef bint is_num
     cdef int op_id
     cdef coeff_t rval
     cdef int status
@@ -275,7 +276,10 @@ cdef object _array_binary(omat left, object other, str op, bint reverse, object 
 
     # end if
 
-    if _is_real_ndarray(other):
+    # Checking the builtin types first avoids the slow abstract-class check (numbers.Real).
+    is_num = isinstance(other, (float, int))
+
+    if not is_num and _is_real_ndarray(other):
 
         other = _soa_from_numpy(other, 0)
 
@@ -396,7 +400,7 @@ cdef object _array_binary(omat left, object other, str op, bint reverse, object 
 
         # end with
 
-    elif isinstance(other, Real):
+    elif is_num or isinstance(other, Real):
 
         rval = other
         result = _soa_out_target(<omat>out, left.shape) if direct else omat.__new__(omat)
@@ -499,6 +503,7 @@ cdef object _aos_binary(arro left, object other, str op, bint reverse):
     cdef otinum scalar
     cdef arro_t result = arro_init()
     cdef tuple shape
+    cdef bint is_num
     cdef int op_id
     cdef coeff_t rval
     cdef int status
@@ -521,7 +526,10 @@ cdef object _aos_binary(arro left, object other, str op, bint reverse):
 
     # end if
 
-    if _is_real_ndarray(other):
+    # Checking the builtin types first avoids the slow abstract-class check (numbers.Real).
+    is_num = isinstance(other, (float, int))
+
+    if not is_num and _is_real_ndarray(other):
 
         other = _to_aos(_soa_from_numpy(other, 0))
 
@@ -641,7 +649,7 @@ cdef object _aos_binary(arro left, object other, str op, bint reverse):
 
         # end with
 
-    elif isinstance(other, Real):
+    elif is_num or isinstance(other, Real):
 
         rval = other
 

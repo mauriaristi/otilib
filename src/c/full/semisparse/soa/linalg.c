@@ -109,10 +109,12 @@ static int oarrss_inv_nd(const oarrss_t* A, oarrss_t* res, dhelpl_t dhl);
 
 
 // *******************************************************************************************************
-// Shared solve body; when b_is_eye != 0, solves A X = I without allocating an identity array.
+// Shared solve body; when b_is_eye != 0, solves A X = I without allocating an identity array;
+// na0 is then the 1-norm of A's real block (else unused) and the higher orders use the tangent solves of
+// oti/core/tangent.h.
 // Accepts 2-D b (n, m) or 1-D b (n,) (NumPy 2's linalg.solve rule). Leaves x untouched on singular LU.
 static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_is_eye,
-                                oarrss_t* x, dhelpl_t dhl){
+                                double na0, oarrss_t* x, dhelpl_t dhl){
 
     const oarrss_t* A = &lu->A;
     oarrss_t b_pack;
@@ -127,8 +129,9 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
     ord_t atop, act, p, s;
     ndir_t nimag, Np, i;
     oarrss_shape_t S;
-    coeff_t *X = NULL, *work = NULL;
+    coeff_t *X = NULL, *work = NULL, *Xp;
     const coeff_t* Au;
+    oti_tangent_t tg = {0};
     ndir_t* map_a_buf = NULL;
     oti_basis_map_t ma = {OTI_META_BASES, ka, 0, NULL};
     oti_basis_map_t mX = {OTI_META_BASES, 0, 0, NULL};
@@ -183,7 +186,7 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
         oarrss_t local;
 
         oarrss_init_empty(&local);
-        status = oarrss_lu_solve_impl(lu, b, b_is_eye, &local, dhl);
+        status = oarrss_lu_solve_impl(lu, b, b_is_eye, na0, &local, dhl);
 
         if (status == OTI_OK){
             status = oarrss_store(&local, x);
@@ -342,6 +345,11 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
 
         oti_dgetrs('N', (int)n, (int)m, Au, (int)n, lu->p_ipiv, X, (int)n, &info);
 
+        if (b_is_eye && act > 0){
+            oti_tangent_init(&tg, n, Au, lu->p_ipiv, X, na0, OTI_TANGENT_GROWTH,
+                             oti_tangent_cols(n, n * oarrss_linalg_max_ndir(nu, act)));
+        }
+
         for (p = 1; p <= act; p++){
 
             for (s = 1; s <= p && s <= atop; s++){
@@ -357,8 +365,13 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
             }
 
             Np = sshelp_ndir_order(nu, p);
-            oti_dgetrs('N', (int)n, (int)(m * Np), Au, (int)n, lu->p_ipiv,
-                       X + oarrss_block_index(nu, p, 0) * sx, (int)n, &info);
+            Xp = X + oarrss_block_index(nu, p, 0) * sx;
+
+            if (b_is_eye){
+                info = oti_tangent_solve(&tg, m * Np, Xp, Xp);
+            } else {
+                oti_dgetrs('N', (int)n, (int)(m * Np), Au, (int)n, lu->p_ipiv, Xp, (int)n, &info);
+            }
 
         }
 
@@ -388,6 +401,7 @@ static int oarrss_lu_solve_impl(const oarrss_lu_t* lu, const oarrss_t* b, int b_
 
 cleanup:
 
+    oti_tangent_free(&tg);
     oarrss_free(&b_pack);
 
     if (p_u != u_stack){
@@ -415,7 +429,7 @@ int oarrss_lu_solve(const oarrss_lu_t* lu, const oarrss_t* b, oarrss_t* x, dhelp
         return OTI_ERR_ARGUMENT;
     }
 
-    return oarrss_lu_solve_impl(lu, b, 0, x, dhl);
+    return oarrss_lu_solve_impl(lu, b, 0, 0.0, x, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -438,7 +452,7 @@ int oarrss_solve_to(const oarrss_t* K, const oarrss_t* b, oarrss_t* x, dhelpl_t 
     status = oarrss_lu_factor(K, &lu);
 
     if (status == 0){
-        status = oarrss_lu_solve_impl(&lu, b, 0, x, dhl);
+        status = oarrss_lu_solve_impl(&lu, b, 0, 0.0, x, dhl);
     }
 
     oarrss_lu_free(&lu);
@@ -453,6 +467,7 @@ int oarrss_solve_to(const oarrss_t* K, const oarrss_t* b, oarrss_t* x, dhelpl_t 
 int oarrss_inv_to(const oarrss_t* A, oarrss_t* res, dhelpl_t dhl){
 
     oarrss_lu_t lu;
+    double na0;
     int status;
 
     if (res == NULL || !(res->blocks.flags & ND_WRITEABLE)){
@@ -471,10 +486,11 @@ int oarrss_inv_to(const oarrss_t* A, oarrss_t* res, dhelpl_t dhl){
         return OTI_LINALG_ERR_SIZE;
     }
 
+    na0 = oti_tangent_norm1(oarrss_data(A), A->blocks.strides[1], A->blocks.strides[2], oarrss_nrows(A));
     status = oarrss_lu_factor(A, &lu);
 
     if (status == 0){
-        status = oarrss_lu_solve_impl(&lu, NULL, 1, res, dhl);
+        status = oarrss_lu_solve_impl(&lu, NULL, 1, na0, res, dhl);
     }
 
     oarrss_lu_free(&lu);

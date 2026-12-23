@@ -50,6 +50,11 @@ foreach(ss_test core scalar soa aos review utils io gauss csr)
     endif()
 endforeach()
 
+# Tangent solves of the matrix inverse (oti/core/tangent.h) and the dense / semi-sparse inv built on them.
+add_executable(test_c_inv_tangent test_inv_tangent.c)
+target_link_libraries(test_c_inv_tangent oti oticwrap ${LINK_TARGET_OMP_C})
+add_test(NAME c_inv_tangent_test COMMAND test_c_inv_tangent)
+
 # Dense OTI numbers (PLAN-dense-update.md), each against the sotinum_t / arrso_t oracle and
 # cross-checked with semi-sparse:
 #   scalar otinum_t;   soa    oarr_t (SoA);        linalg LU, solve, inv, det;

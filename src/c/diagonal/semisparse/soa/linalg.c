@@ -244,181 +244,38 @@ static int dgol_solve_2d(const oarrdss_t* K, const oarrdss_t* b, oarrdss_t* x){
     return st;
 }
 
-// sum_i |x[i]| with 8 partial sums (vectorizes without -ffast-math).
-static double dgol_asum(const coeff_t* x, uint64_t cnt){
-    double r[8] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-    uint64_t i = 0;
-    int j;
-    for (; i + 8 <= cnt; i += 8){
-        for (j = 0; j < 8; j++){ r[j] += fabs(x[i + (uint64_t)j]); }
-    }
-    for (; i < cnt; i++){ r[0] += fabs(x[i]); }
-    return ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-}
-
-// max_j sum_i |a_ij| for an n x n matrix with strides rs, cs (in elements); NaN if any entry is NaN.
-static double dgol_norm1(const coeff_t* a, int64_t rs, int64_t cs, uint64_t n){
-    double mx = 0.0;
-    uint64_t i, j;
-    for (j = 0; j < n; j++){
-        const coeff_t* c = a + (int64_t)j * cs;
-        double t = 0.0;
-        if (rs == 1){
-            t = dgol_asum(c, n);
-        } else {
-            for (i = 0; i < n; i++){ t += fabs(c[(int64_t)i * rs]); }
-        }
-        if (t != t){ return t; }
-        if (t > mx){ mx = t; }
-    }
-    return mx;
-}
-
 // Largest |X_0| |r| / |X_0 r| for which inv uses the product X_0 r instead of dgetrs. It keeps the
 // average error and the average residual A X - I within about 2x of dgetrs; without a limit the
 // residual grows with cond(A0) when A_q is A0 with scaled columns (500x at 1e4).
 #define DGOL_INV_GROWTH 30.0
 
-// Up to this n (<= 15) dgol_mul uses unrolled loops instead of dgemm. Lower where the compiler's default
-// vectors are narrower than the ones BLAS uses.
-#if defined(__aarch64__) || defined(_M_ARM64)
-#define DGOL_INLINE_N 15
-#else
-#define DGOL_INLINE_N 8
-#endif
-
-// C = A * B (sub == 0) or C -= A * B (sub == 1) with A n x n, B and C n x m. The callers pass a constant
-// n so that the compiler unrolls the loops over it.
-static inline void dgol_mul_fixed(const int n, int m, int sub, const coeff_t* A, const coeff_t* B,
-                                  coeff_t* C){
-    int i, j, l;
-    for (j = 0; j < m; j++, B += n, C += n){
-        double t[DGOL_INLINE_N];
-        for (i = 0; i < n; i++){ t[i] = A[i] * B[0]; }
-        for (l = 1; l < n; l++){
-            for (i = 0; i < n; i++){ t[i] += A[i + l * n] * B[l]; }
-        }
-        if (sub){
-            for (i = 0; i < n; i++){ C[i] -= t[i]; }
-        } else {
-            for (i = 0; i < n; i++){ C[i] = t[i]; }
-        }
-    }
-}
-
-// Same product for any n: unrolled where the overhead of a BLAS call dominates, else dgemm.
-static void dgol_mul(int n, int m, int sub, const coeff_t* A, const coeff_t* B, coeff_t* C){
-    switch (n <= DGOL_INLINE_N ? n : 0){
-        case 1: dgol_mul_fixed(1, m, sub, A, B, C); break;
-        case 2: dgol_mul_fixed(2, m, sub, A, B, C); break;
-        case 3: dgol_mul_fixed(3, m, sub, A, B, C); break;
-        case 4: dgol_mul_fixed(4, m, sub, A, B, C); break;
-        case 5: dgol_mul_fixed(5, m, sub, A, B, C); break;
-        case 6: dgol_mul_fixed(6, m, sub, A, B, C); break;
-        case 7: dgol_mul_fixed(7, m, sub, A, B, C); break;
-        case 8: dgol_mul_fixed(8, m, sub, A, B, C); break;
-#if DGOL_INLINE_N > 8
-        case 9: dgol_mul_fixed(9, m, sub, A, B, C); break;
-        case 10: dgol_mul_fixed(10, m, sub, A, B, C); break;
-        case 11: dgol_mul_fixed(11, m, sub, A, B, C); break;
-        case 12: dgol_mul_fixed(12, m, sub, A, B, C); break;
-        case 13: dgol_mul_fixed(13, m, sub, A, B, C); break;
-        case 14: dgol_mul_fixed(14, m, sub, A, B, C); break;
-        case 15: dgol_mul_fixed(15, m, sub, A, B, C); break;
-#endif
-        default:
-            oti_dgemm('N', 'N', n, m, n, sub ? -1.0 : 1.0, A, n, B, n, sub ? 1.0 : 0.0, C, n);
-    }
-}
-
-// x = A0^{-1} x for ncol columns, in as few dgetrs calls as a LAPACK int allows. Returns its info.
-static int dgol_lu_cols(const coeff_t* lu, const int* ipiv, uint64_t n, uint64_t ncol, coeff_t* x){
-    int info = 0;
-    while (ncol > 0 && info == 0){
-        int c = oti_lapack_fits(ncol) ? (int)ncol : INT_MAX;
-        oti_dgetrs('N', (int)n, c, lu, (int)n, ipiv, x, (int)n, &info);
-        x    += (uint64_t)c * n;
-        ncol -= (uint64_t)c;
-    }
-    return info;
-}
-
-// Lists in idx which of the m columns of x = X_0 r cancelled: |X_0|_1 |r_j|_1 > DGOL_INV_GROWTH |x_j|_1,
-// with nx0 = |X_0|_1. Returns their number.
-static uint64_t dgol_inv_cancelled(const coeff_t* r, const coeff_t* x, uint64_t n, uint64_t m,
-                                   double nx0, uint64_t* idx){
-    uint64_t j, c = 0;
-    for (j = 0; j < m; j++){
-        // Written so that NaN counts as cancelled.
-        if (!(nx0 * dgol_asum(r + j * n, n) <= DGOL_INV_GROWTH * dgol_asum(x + j * n, n))){
-            idx[c++] = j;
-        }
-    }
-    return c;
-}
-
 // Orders 1..trc of X = A^{-1} from the residual R(X) = A X - I = 0. The tangent dR/dX is A0 for every
 // order and basis; each basis has its own residual because the algebra has no cross terms:
 //   A0 X_p = -r_p,   r_p = sum_{s=1}^{min(p, act)} A_s X_{p-s}
 // f holds the blocks of A with A0 replaced by its LU factors; X holds X_0 = A0^{-1} on entry and
-// k * trc blocks for the rest. With the workspace W (k * n * n) the tangent solve is the product
-// -X_0 r_p, else (W == NULL) dgetrs.
-// X_0 has an error of about eps cond(A0), so the product is as accurate as dgetrs only while
-// |X_0| |r_p| stays near |X_p|. nx0 = |X_0|_1 > 0 checks this for each column (idx: room for n
-// indices); 0 skips the check. dgetrs solves the columns that fail, and everything that is left once
-// most of a group fails. The first group has only 4 columns, to waste little when all of them cancel.
+// k * trc blocks for the rest. t is the state of the tangent solves, with room for k * n columns.
 // Returns the info of dgetrs (0 on success).
-static int dgol_inv_orders(const coeff_t* f, const int* ipiv, uint64_t n, bases_t k, ord_t act,
-                           ord_t trc, coeff_t* X, coeff_t* W, double nx0, uint64_t* idx){
+static int dgol_inv_orders(const coeff_t* f, uint64_t n, bases_t k, ord_t act, ord_t trc, coeff_t* X,
+                           oti_tangent_t* t){
     const int in = (int)n;
     const uint64_t nn = n * n;
-    const uint64_t ncol = (uint64_t)k * n;
-    const uint64_t step = (nx0 <= 0.0 && oti_lapack_fits(ncol)) ? ncol : n;
-    uint64_t j, m;
     bases_t u;
     ord_t p, s;
     int info;
 
     for (p = 1; p <= trc; p++){
         coeff_t* Xp = X + oarrdss_order_offset(k, p) * nn;
-        coeff_t* R  = (W != NULL) ? W : Xp;     // -r_p
+        coeff_t* R  = t->use_lu ? Xp : t->W;     // -r_p
         memset(R, 0, (size_t)k * (size_t)nn * sizeof(coeff_t));
         for (u = 0; u < k; u++){
             for (s = 1; s <= p && s <= act; s++){
                 const coeff_t* As = f + oarrdss_block_index(k, s, u) * nn;
                 const coeff_t* Xr = (p == s) ? X : X + oarrdss_block_index(k, (ord_t)(p - s), u) * nn;
-                dgol_mul(in, in, 1, As, Xr, R + (uint64_t)u * nn);
+                oti_tangent_mul(in, in, 1, As, Xr, R + (uint64_t)u * nn);
             }
         }
-        for (j = 0; j < ncol && W != NULL; j += m){
-            m = (nx0 > 0.0 && p == 1 && j == 0 && n > 8) ? 4 : step;
-            if (m > ncol - j){ m = ncol - j; }
-            dgol_mul(in, (int)m, 0, X, R + j * n, Xp + j * n);
-            if (nx0 > 0.0){
-                coeff_t *Rj = R + j * n, *Xj = Xp + j * n;
-                uint64_t i, bad = dgol_inv_cancelled(Rj, Xj, n, m, nx0, idx);
-                if (2u * bad > m){
-                    W = NULL;
-                    break;
-                }
-                if (bad > 0){
-                    // Solve them together, gathered at the front of this group of R.
-                    for (i = 0; i < bad; i++){
-                        memmove(Rj + i * n, Rj + idx[i] * n, (size_t)n * sizeof(coeff_t));
-                    }
-                    info = dgol_lu_cols(f, ipiv, n, bad, Rj);
-                    if (info != 0){ return info; }
-                    for (i = 0; i < bad; i++){
-                        memcpy(Xj + idx[i] * n, Rj + i * n, (size_t)n * sizeof(coeff_t));
-                    }
-                }
-            }
-        }
-        if (j < ncol){
-            if (R != Xp){ memcpy(Xp + j * n, R + j * n, (size_t)((ncol - j) * n) * sizeof(coeff_t)); }
-            info = dgol_lu_cols(f, ipiv, n, ncol - j, Xp + j * n);
-            if (info != 0){ return info; }
-        }
+        info = oti_tangent_solve(t, (uint64_t)k * n, R, Xp);
+        if (info != 0){ return info; }
     }
     return 0;
 }
@@ -451,17 +308,12 @@ static int dgol_inv_2d(const oarrdss_t* A, oarrdss_t* res){
         for (i = 0; i < n; i++){ X[i + i * n] = 1.0; }
         oti_dgetrs('N', (int)n, (int)n, oarrdss_data(&lu.A), (int)n, lu.p_ipiv, X, (int)n, &info);
         if (info == 0 && act > 0){
-            // The cancellation is at most cond_1(A0): no check needed for well-conditioned A0.
-            double nx0 = dgol_norm1(X, 1, (int64_t)n, n);
-            double na0 = dgol_norm1(oarrdss_data(A), A->blocks.strides[1], A->blocks.strides[2], n);
-            coeff_t* W = (coeff_t*)malloc((size_t)k * (size_t)(n * n) * sizeof(coeff_t));
-            uint64_t* idx = (uint64_t*)malloc((size_t)n * sizeof(uint64_t));
-            // Without memory for the workspace, dgetrs works in place.
-            info = dgol_inv_orders(oarrdss_data(&lu.A), lu.p_ipiv, n, k, act, trc, X,
-                                   (idx != NULL && nx0 > 0.0) ? W : NULL,
-                                   (na0 * nx0 <= DGOL_INV_GROWTH) ? 0.0 : nx0, idx);
-            free(idx);
-            free(W);
+            oti_tangent_t t;
+            oti_tangent_init(&t, n, oarrdss_data(&lu.A), lu.p_ipiv, X,
+                             oti_tangent_norm1(oarrdss_data(A), A->blocks.strides[1],
+                                               A->blocks.strides[2], n), DGOL_INV_GROWTH, (uint64_t)k * n);
+            info = dgol_inv_orders(oarrdss_data(&lu.A), n, k, act, trc, X, &t);
+            oti_tangent_free(&t);
         }
         if (info != 0){
             st = (info < 0) ? OTI_ERR_ARGUMENT : info;
@@ -1136,7 +988,7 @@ static int dgol_det_inverse(const coeff_t* A0, const coeff_t* lu, const int* ipi
         if (x < umin){ umin = x; }
     }
     if (!(umax <= DGOL_DET_INV_COND * umin)){ return 0; }
-    na = dgol_norm1(A0, 1, (int64_t)n, n);
+    na = oti_tangent_norm1(A0, 1, (int64_t)n, n);
 
     for (i = 0; i < n; i++){ inv_t[i] = (i & 1u) ? -1.0 : 1.0; }
     oti_dgetrs('T', (int)n, 1, lu, (int)n, ipiv, inv_t, (int)n, &info);
@@ -1154,7 +1006,7 @@ static int dgol_det_inverse(const coeff_t* A0, const coeff_t* lu, const int* ipi
     oti_dgetrs('T', (int)n, (int)n, lu, (int)n, ipiv, inv_t, (int)n, &info);
     if (info != 0){ return 0; }
     dgol_transpose(inv_t, inv, n);
-    ni = dgol_norm1(inv, 1, (int64_t)n, n);
+    ni = oti_tangent_norm1(inv, 1, (int64_t)n, n);
     return na * ni <= DGOL_DET_INV_COND;
 }
 

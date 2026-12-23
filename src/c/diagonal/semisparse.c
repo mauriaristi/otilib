@@ -6,6 +6,7 @@
 #include <pthread.h>
 
 #include "oti/diagonal/semisparse.h"
+#include "oti/core/tangent.h"
 
 // Diagonal OTI numbers (PLAN-diagonal.md).
 // Compiled as one C99 translation unit with -ffp-contract=off;-fno-wrapv.

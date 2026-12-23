@@ -302,11 +302,12 @@ static inline int dnol_shares(const oarr_t* x, const oarr_t* y){
 // Solves A x = b order by order with a factorization `lu` of A (lu->A canonical, real block = LU
 // factors):
 // b is a canonical array of shape (n,) or (n, m), or NULL for the n x n identity over no bases at A's
-// truncation order (oarr_inv_to(): no identity array is built; the values are those of solving against
-// one). x gets b's shape ((n, n) for the identity) over max(nact) bases at max(trc). The solution is
-// computed in x's buffer, or in a call-local one when x shares memory with b or lu->A. Returns DN_OK, a
-// DN_ERR_* status or info > 0 (a zero pivot: the real part is singular).
-static int dnol_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl_t dhl){
+// truncation order (oarr_inv_to(): no identity array is built). na0 is then the 1-norm of A's real block
+// (else unused), and the higher orders use the tangent solves of oti/core/tangent.h. x gets b's shape
+// ((n, n) for the identity) over max(nact) bases at max(trc). The solution is computed in x's buffer, or
+// in a call-local one when x shares memory with b or lu->A. Returns DN_OK, a DN_ERR_* status or info > 0
+// (a zero pivot: the real part is singular).
+static int dnol_lu_solve(const oarr_lu_t* lu, const oarr_t* b, double na0, oarr_t* x, dhelpl_t dhl){
 
     const oarr_t* A = &lu->A;
     uint64_t n = oarr_nrows(A), m, sa, sx, i;
@@ -315,8 +316,9 @@ static int dnol_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl
     ndir_t nimag, Np;
     size_t nreals;
     dnob_shape_t S;
-    coeff_t *Aexp = NULL, *X = NULL, *work = NULL;
+    coeff_t *Aexp = NULL, *X = NULL, *work = NULL, *Xp;
     const coeff_t* Au;
+    oti_tangent_t tg = {0};
     int status = DN_OK, info = 0, local;
 
     // b's shape: a vector (m = 1, x is (n,)), a matrix (m columns), or the identity (m = n).
@@ -460,6 +462,11 @@ static int dnol_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl
         // Order 0: K_re X_0 = B_0 (Au's real block holds the LU factors).
         oti_dgetrs('N', (int)n, (int)m, Au, (int)n, lu->p_ipiv, X, (int)n, &info);
 
+        if (b == NULL && act > 0){
+            oti_tangent_init(&tg, n, Au, lu->p_ipiv, X, na0, OTI_TANGENT_GROWTH,
+                             oti_tangent_cols(n, n * dnol_max_ndir(nu, act)));
+        }
+
         for (p = 1; p <= act; p++){
 
             // X_p = B_p - sum_s K_s X_{p-s}; one order pair per call so only order p is written
@@ -477,8 +484,13 @@ static int dnol_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl
 
             // All order-p right-hand sides at once: an n x (m * N_p) matrix.
             Np = sshelp_ndir_order(nu, p);
-            oti_dgetrs('N', (int)n, (int)(m * Np), Au, (int)n, lu->p_ipiv,
-                       X + oarr_block_index(nu, p, 0) * sx, (int)n, &info);
+            Xp = X + oarr_block_index(nu, p, 0) * sx;
+
+            if (b == NULL){
+                info = oti_tangent_solve(&tg, m * Np, Xp, Xp);
+            } else {
+                oti_dgetrs('N', (int)n, (int)(m * Np), Au, (int)n, lu->p_ipiv, Xp, (int)n, &info);
+            }
 
         } // end for
 
@@ -537,6 +549,8 @@ static int dnol_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl
 
 cleanup:
 
+    oti_tangent_free(&tg);
+
     if (local){
         free(X);
     }
@@ -559,7 +573,7 @@ int oarr_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl_t dhl)
         return DN_ERR_ARGUMENT;
     }
 
-    return dnol_lu_solve(lu, b, x, dhl);
+    return dnol_lu_solve(lu, b, 0.0, x, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -591,7 +605,7 @@ int oarr_solve_to(const oarr_t* K, const oarr_t* b, oarr_t* x, dhelpl_t dhl){
     status = dnol_lu_scratch(K, &lu, &ipiv);
 
     if (status == DN_OK){
-        status = dnol_lu_solve(&lu, b, x, dhl);
+        status = dnol_lu_solve(&lu, b, 0.0, x, dhl);
     }
 
     dnol_lu_scratch_free(&lu, &ipiv);
@@ -614,6 +628,7 @@ int oarr_inv_to(const oarr_t* A, oarr_t* res, dhelpl_t dhl){
 
     oarr_lu_t lu;
     ndarr_t ipiv;
+    double na0;
     int status;
 
     if (A == NULL || res == NULL){
@@ -624,11 +639,13 @@ int oarr_inv_to(const oarr_t* A, oarr_t* res, dhelpl_t dhl){
         return DN_ERR_SIZE;
     }
 
-    // Solved against the identity without building one (the values of oarr_solve_to(A, I)).
+    na0 = oti_tangent_norm1(oarr_data(A), 1, (int64_t)oarr_nrows(A), oarr_nrows(A));
+
+    // Solved against the identity without building one.
     status = dnol_lu_scratch(A, &lu, &ipiv);
 
     if (status == DN_OK){
-        status = dnol_lu_solve(&lu, NULL, res, dhl);
+        status = dnol_lu_solve(&lu, NULL, na0, res, dhl);
     }
 
     dnol_lu_scratch_free(&lu, &ipiv);

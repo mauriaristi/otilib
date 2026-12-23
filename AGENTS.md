@@ -249,8 +249,9 @@ these local documents and are for context only.
     solve is the product `-X_0 r_p`, checked column by column: where `|X_0| |r_p| > DGOL_INV_GROWTH |X_p|`
     (30) the product has cancelled and `dgetrs` solves that column instead. Without the check the residual
     grows with cond(A0) when `A_q` is `A0` with scaled columns; test changes with that case, random `A_q`
-    hides it. `solve` and `lu_solve` never form `A0^-1`. `dgol_mul` replaces `dgemm` by unrolled loops for
-    small n (up to 15 on arm64, 8 elsewhere).
+    hides it. `solve` and `lu_solve` never form `A0^-1`. The solve, the check and the unrolled products
+    for small n (`oti_tangent_mul`: up to 15 on arm64, 8 elsewhere) are in `src/c/core/tangent.c`, shared
+    with `full.{dense,semisparse}`.
   - **Matrix product** (`soa/algebra.c`, `dgoa_matmul_2d`): a single 2-D `matmul` may run its bases in
     parallel through `oti_parallel_for_blas` (`dgoa_mmb_chunk`). `dgoa_mmb_plan` keeps the serial path, with
     BLAS's own threads, for small, thin (a dimension below 16) or very large matrices and for few bases;
@@ -669,6 +670,9 @@ these local documents and are for context only.
   - SoA `solve` / `inv` go through the real LU at every n (no closed forms). They need a
     nonsingular real part (`info > 0`, LinAlgError), and they need no `set_trunc_order`: the old
     dense `det` / `invert` segfaulted without it and were wrong for n >= 4.
+  - SoA `inv`, dense and semi-sparse, solves the orders above 0 with `oti_tangent_solve()`
+    (`oti/core/tangent.h`): the product with `A0^-1`, and `dgetrs` for the columns that cancel. Its limit is
+    `OTI_TANGENT_GROWTH` (15); the diagonal engine keeps 30. `solve` uses `dgetrs` throughout.
   - `det` uses division-free closed forms for n <= 3 and the real LU above. In the default mode
     (`singular='error'`) an exactly singular real part is `info > 0` at every n: at n <= 3 a real
     determinant of exactly 0 is confirmed by a pivoting elimination, so an underflowing determinant
@@ -910,6 +914,7 @@ ctest --output-on-failure
 ./tests/c/test_c_dense_scalar      # otinum_t vs the sotinum_t oracle and semi-sparse (k=11 child)
 ./tests/c/test_c_dense_soa         # oarr_t (SoA) vs the arrso_t oracle and semi-sparse
 ./tests/c/test_c_dense_linalg      # LU / solve / inv / det of oarr_t
+./tests/c/test_c_inv_tangent       # tangent solves of inv, dense and semi-sparse, at all condition numbers
 ./tests/c/test_c_dense_aos         # arro_t (AoS) vs arrso_t / arrss_t, mixed element orders
 ./tests/c/test_c_dense_utils       # extract, trunc_sub/matmul, dot_product, rom_eval, global layouts,
                                    #   moving_average, interp1d

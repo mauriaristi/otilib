@@ -107,6 +107,13 @@ header, the Fortran module, the Python package and the conda recipe. Use
   M4 Pro, 1 thread); single elements gain 1.2 to 3 times. The last digits of quotients change; the real part
   now equals NumPy's. Elements where the divisor or the numerator is 0, infinite or NaN can hold `inf`, `nan`
   or 0 in other derivatives than before, and 0 / 0 gives `nan` also when the whole numerator is 0 (it gave 0).
+- **Inverse of full SoA matrices:** `inv(A)` in `pyoti.full.{dense,semisparse}`, single and stacked, multiplies
+  by the real inverse it already has instead of solving with the LU factors at every order. For
+  well-conditioned 8x8 to 32x32 matrices on an Apple M4 Pro with 1 thread it is on average 1.6 times as fast
+  with OpenBLAS and 1.25 times with Accelerate; other sizes from 2x2 to 100x100 gain up to 1.8 times.
+  Columns where the product would lose accuracy are still solved with the LU factors, so ill-conditioned
+  matrices take about as long as before (up to 12% longer for some). The real part is bit-identical;
+  derivatives can differ in the last digits.
 - **Diagonal `matmul`:** one `A @ B` of 2-D arrays in `pyoti.diagonal.{semisparse,dense}` runs its bases in
   parallel on the OpenMP threads when that is faster than the threads of BLAS. With 8
   threads and 16 bases on an Apple M4 Pro it is 1.9 to 4.9 times as fast for 32x32 to 128x128 and 1.2 times

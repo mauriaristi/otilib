@@ -2,6 +2,7 @@
 
 #include "oti/full/semisparse.h"
 #include "oti/full/dense/soa/kernels.h"
+#include "oti/core/tangent.h"
 
 // Semi-sparse OTI numbers (PLAN-semisparse.md).
 

@@ -1,5 +1,6 @@
 #include "oti/full/dense.h"
 #include "oti/full/dense/soa/kernels.h"
+#include "oti/core/tangent.h"
 
 #ifdef OTI_ND_DEBUG
 #include <assert.h>

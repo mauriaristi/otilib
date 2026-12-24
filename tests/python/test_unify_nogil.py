@@ -217,7 +217,7 @@ def test_gil_released_during_large_matmul(alg):
 
     mod = MODS[alg]
     rng = np.random.default_rng(101)
-    n = 550
+    n = 1200
     a = _make_array(mod, rng.standard_normal((n, n)), bases=(1, 2, 3), order=2)
     b = _make_array(mod, rng.standard_normal((n, n)), bases=(1, 2, 3), order=2)
 
@@ -248,7 +248,7 @@ def test_gil_released_during_large_inv(alg):
 
     mod = MODS[alg]
     rng = np.random.default_rng(202)
-    n = 480
+    n = 1050
     raw = rng.standard_normal((n, n)) + n * np.eye(n)
     a = _make_array(mod, raw, bases=(1, 2, 3), order=2)
 

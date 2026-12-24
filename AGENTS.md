@@ -91,7 +91,9 @@ conda develop .
    (`OTI_SHARED_LIB=ON`, `OTI_BUILD_PYTHON=ON`), CMake builds a single shared `liboti.{dylib,so}`
    into `build/pyoti/` with `@loader_path` / `$ORIGIN` rpaths so every extension module shares one
    copy of process globals (`__PY_ERROR_OTI_EXIT`, `ndb_tls_arena`, `sshelp`/`dhelp` caches,
-   `oti_ctx`, LAPACK provider probe). The 24 Cython extensions are first-class
+   `oti_ctx`, LAPACK provider probe). The 26 Cython extensions (4 top-level `core`/`real`/`fem`/
+   `experimental`, 3 `full/{dense,semisparse,sparse}`, 2 `diagonal/{semisparse,dense}`, and 17
+   `static/*`) are first-class
    `Python3_add_library(... MODULE WITH_SOABI)` targets built into `build/pyoti/` (and
    `build/pyoti/static/`), with generated `.c` files kept under `build/pyoti_build/cython_gen/`
    (never in the source tree). Use `OTI_BUILD_EXAMPLES=OFF` to skip examples or
@@ -169,7 +171,7 @@ Gotchas:
   (objdump export table -> `.def` -> `dlltool`) to make `build/implibs/lib{blas,lapack}.dll.a` and
   sets `BLA_VENDOR=Generic`. The switchable BLAS (`blas=*=mkl`, `blas=*=openblas`) keeps working.
   Passing `BLAS_blas_LIBRARY` / `LAPACK_lapack_LIBRARY` skips it.
-- **Cython build.** `cmake/OTICython.cmake` builds all 24 extensions as first-class
+- **Cython build.** `cmake/OTICython.cmake` builds all 26 extensions as first-class
   `Python3_add_library(... MODULE WITH_SOABI)` targets against shared `liboti` (with
   `WINDOWS_EXPORT_ALL_SYMBOLS` / `-Wl,--export-all-symbols` on Windows).
 - **`conda develop` may crash** (`TypeError`) in some base conda installs; the `.pth` file above
@@ -200,12 +202,72 @@ these local documents and are for context only.
 
 ## Architecture & Layout
 
-- `src/c/`: C core implementations (scalar, array, dense, sparse, semisparse, static, fem).
+- `src/c/`: C core implementations (`core/`, `real/`, `full/{dense,semisparse,sparse}/`, `diagonal/{dense,semisparse}/`, `static/`, `fem/`).
 - `src/fortran/`: Fortran implementations and wrappers (`core/`, `static/`, `sparse/`, `experimental/`).
-- `src/python/pyoti/cython/`: Cython bindings (`core.pyx`, `dense.pyx`, `sparse.pyx`, `real.pyx`, `fem.pyx`, `semisparse.pyx`, `static/*.pyx`).
-- `src/python/pyoti/python/`: Pure Python modules and code generators (`whereotilib.py`, `fmod_writer.py`, `cmod_writer.py`).
-- `include/oti/`: C/C++ header files.
+- `src/python/pyoti/cython/`: Cython bindings (`core.pyx`, `real.pyx`, `fem.pyx`, `experimental.pyx`, `full/{dense,semisparse,sparse}.pyx`, `diagonal/{dense,semisparse}.pyx`, `static/*.pyx`).
+- `src/python/pyoti/python/`: Pure Python modules and code generators (`__init__.py`, `full/`, `diagonal/`, `residual.py`, `whereotilib.py`, `fmod_writer.py`, `cmod_writer.py`). `pyoti/__init__.py` registers `sys.modules` compatibility aliases `pyoti.{dense,semisparse,sparse}` pointing at `pyoti.full.*` (single compiled `.so` per module, no duplicates); `pyoti.diagonal` exposes submodules only (`dense`, `semisparse`).
+- `include/oti/`: C/C++ header files (`full/{dense,semisparse,sparse}/`, `diagonal/{dense,semisparse}/`, plus 1-line forwarding headers `include/oti/{dense,semisparse,sparse,diagonal}.h`).
 - `build/pyoti/`: Compiled Python package containing `.so` extensions and copied `.py` files.
+- **Diagonal (`PLAN-diagonal.md`, archived in `plans/finished/`)**: truncated-interaction OTI algebras
+  ($e_i e_j = 0$ for $i \neq j$, pure powers up to truncation order `m`, strictly linear `1 + k * m`
+  coefficient slots, zero precomputed multiplication tables, zero `dhelpl_t` except `to_sparse`).
+  - `include/oti/core/meta.h` defines `OTI_META_DIAG_DENSE = 2` and `OTI_META_DIAG_BASES = 3`
+    (reserving `OTI_META_DIAG_SPARSE = 4`), with `oti_meta_is_diagonal()` / `oti_meta_has_bases()`.
+  - **Order-major layout** for both scalar and SoA (`idx(k, p, u) = 1 + (p - 1) * k + u`, `p >= 1`).
+  - **Diagonal semi-sparse (`pyoti.diagonal.semisparse`)**: unity TU `src/c/diagonal/semisparse.c`
+    (C99, `-ffp-contract=off;-fno-wrapv`; prefixes `dgsm_`, `dgsb_`, `dgsa_`, `dgsf_`, `dgsu_`,
+    `dgsr_`, `dgob_`, `dgok_`, `dgoa_`, `dgol_`, `dgot_`, `dgou_`, `dgor_`, `dgaa_`, `dgis_`,
+    `dggs_`, `dgcs_`) implementing `dssotinum_t`, `oarrdss_t` (`typedef oarr_t`), `arrdss_t`,
+    `feoarrdss_t`, and `lildss_t`/`csrdss_t`.
+  - **Diagonal dense (`pyoti.diagonal.dense`)**: unity TU `src/c/diagonal/dense.c` (C99,
+    `-ffp-contract=off;-fno-wrapv`) with compact scalar `dotinum_t` (**no `p_bases` field**; implicit
+    bases `1..nact`), `arrdo_t`, `feoarrd_t`, `lild_t`/`csrd_t`, and `oarrd_t` (`typedef oarrdss_t`)
+    reusing 100% of the shared `oarrdss_*` SoA engine with `meta->kind == OTI_META_DIAG_DENSE`
+    (`bases == NULL`).
+  - **SIMD & 2-D parallelism**: SoA elementary functions (`src/c/diagonal/semisparse/soa/algebra.c`)
+    use tiled element-innermost (`DGOK_TILE_ELEMS = 128`) unit-stride SIMD loops with real parts /
+    1-D Taylor tables precomputed once per element (Method B for all `act == 1`, `erf`, explicit
+    `feval_taylor`, and small 3-step ODEs; Method A direct ODEs otherwise). Elementwise `axpby`,
+    `mul`, `div`, and elementary functions parallelize over a deterministic 2-D `(basis, elem_chunk)`
+    grid (`dgoa_par_2d_*`, `OTI_EXEC_CHUNK_ELEMS = 4096`) via `oti_exec_plan` + `oti_parallel_for`,
+    giving bit-identical results across thread counts.
+  - **One-pass kernels**: `soa/kernels_onepass.c` (prefix `dgk1_`) computes all orders of one basis per
+    element for `mul`, `div`, `exp`, `log*`, `sqrt`, `sin`, `cos`, `sinh`, `cosh` at truncation orders
+    2..6 (paired sine/cosine 2..5) when the operands are active up to the truncation order; everything
+    else uses the general tiled loops. Generated by `python tools/gen_diagonal_kernels.py` (`--check`
+    compares; do not edit by hand). Both paths must round in the same order: `test_diagonal_soa.c`
+    compares them bit by bit with scalar references.
+  - **Array with a real number** (`dgoa_ro_begin` in `soa/algebra.c`): `sum_rO`, `sub_rO`, `mul_rO`, `div_Or`
+    and `neg` write the result in one pass, in place when the result is the input and nothing else uses its
+    buffer. Strided input is gathered first. `/` stays a division (not a product with `1/val`).
+  - **Determinant** (`soa/linalg.c`, `singular='error'`): n = 2, 3 use closed forms on truncated
+    polynomials; n >= 4 uses `det0 * exp(L)` with `L` from traces (`dgol_det_log_basis`). `M_q = A0^-1 A_q`
+    comes from a product with `A0^-1` only when cond_1(A0) <= `OTI_TANGENT_DET_COND` (300, `oti_tangent_inverse()` in
+    `src/c/core/tangent.c`), else from `dgetrs`: at higher condition numbers the product is measurably less accurate when `A_q` is `A0` with
+    scaled columns. `singular='exact'` is Bird's algorithm for every n.
+  - **Inverse** (`soa/linalg.c`, `dgol_inv_2d`): order by order from the residual `A X - I`. The tangent
+    solve is the product `-X_0 r_p`, checked column by column: where `|X_0| |r_p| > DGOL_INV_GROWTH |X_p|`
+    (30) the product has cancelled and `dgetrs` solves that column instead. Without the check the residual
+    grows with cond(A0) when `A_q` is `A0` with scaled columns; test changes with that case, random `A_q`
+    hides it. `solve` and `lu_solve` never form `A0^-1`. The solve, the check and the unrolled products
+    for small n (`oti_tangent_mul`: up to 15 on arm64, 8 elsewhere) are in `src/c/core/tangent.c`, shared
+    with `full.{dense,semisparse}`.
+  - **Matrix product** (`soa/algebra.c`, `dgoa_matmul_2d`): a single 2-D `matmul` may run its bases in
+    parallel through `oti_parallel_for_blas` (`dgoa_mmb_chunk`). `dgoa_mmb_plan` keeps the serial path, with
+    BLAS's own threads, for small, thin (a dimension below 16) or very large matrices and for few bases;
+    Accelerate has its own limits because cores share its matrix units. Both paths must add the products
+    in the same order (results are compared byte by byte). Beyond an inner dimension of 512 OpenBLAS itself
+    rounds differently with 1 and with several threads (seen on arm64), so the inner dimension is limited to
+    512 there. On x86, not tested, it may do so earlier; `full` stops at 256 for that reason. `tensordot`, exact `det` and the matrices of a
+    stack pass `par = 0`. This covers `matmul` only: threading `inv`, `det` or `solve` needs a decision.
+  - **Conversions, I/O, FEM, and benchmarks**: closed-form hockey-stick conversions (`sshelp_comb`)
+    to/from `full.{dense,semisparse,sparse}` (lossless diagonal -> full embedding; full -> diagonal
+    projection); `'OTG'` v1 binary format (`DGIO_SUB_BASES = 1`, `DGIO_SUB_DENSE = 2`, reserved
+    `3`); `src/python/pyoti/python/residual.py`; `examples/python/fem_twc.py --algebra
+    diagonal-semisparse|diagonal-dense`; `tools/bench_diagonal.py`.
+  - **Cython bindings**: `src/python/pyoti/cython/diagonal/{semisparse,dense}.pyx`
+    (`# cython: c_api_binop_methods=False`); C declarations `include/pyoti/c_otilib/diagonal*.pxi`
+    are generated by `python tools/gen_diagonal_pxi.py` (do not edit by hand).
 - **Semi-sparse (`PLAN-semisparse.md`)**: a dense-over-active-bases type, alongside the sparse
   types (`sotinum_t` / `arrso_t`), with conversions both ways.
   - `src/c/semisparse/scalar/`, `src/c/semisparse/soa/`, `src/c/semisparse/array/`: scalar
@@ -400,7 +462,8 @@ these local documents and are for context only.
   constants are declared in `dense.pxi` only to avoid duplicate Cython enum names.
 - **OpenMP vs. threaded BLAS: don't nest them.** Elementwise operations (scalar kernels run over
   array elements) parallelize with OpenMP; SoA `matmul` and `solve`/`inv`/`det` (one `dgemm` /
-  `dgetrf` per order) rely on BLAS's own threading instead. Running both nested oversubscribes the
+  `dgetrf` per order) rely on BLAS's own threading instead (exceptions: the bases of one diagonal
+  `matmul` and the result columns of one full `matmul`, with BLAS kept serial inside the workers). Running both nested oversubscribes the
   machine. Set `OMP_NUM_THREADS` for the OpenMP side and `OPENBLAS_NUM_THREADS` /
   `VECLIB_MAXIMUM_THREADS` (OpenBLAS / Accelerate, matching the linked LAPACK vendor -- see
   "Choosing the LAPACK" above) for the BLAS side; don't set both to the machine's full core count
@@ -596,8 +659,16 @@ these local documents and are for context only.
     inside an enclosing parallel region). Results are bit-identical for every thread count.
   - AoS loops run in chunks of 16 from 64 elements (matmul: chunks of 4 from 16 outputs). Sums,
     negation, scaling and transpose are serial.
-  - `matmul` and `solve` / `inv` / `det` rely on BLAS/LAPACK threads; the semi-sparse "don't nest
-    them" rule applies.
+  - `solve` / `inv` / `det` rely on BLAS/LAPACK threads; the semi-sparse "don't nest them" rule applies.
+  - One 2-D `matmul`, dense and semi-sparse, may compute ranges of its result columns in parallel, with BLAS
+    serial in the workers (`oti_soa_matmul_cols()` in `dense/soa/kernels.c`). `dnok_mmc_plan` keeps the serial
+    path when BLAS's own threads do as well: small, thin or very large products, and a left operand with few
+    nonzero blocks times many blocks. Its limits were fitted on an M4 Pro at 2 to 14 threads. Both paths must
+    give the same bytes: the column ranges depend on the size and the BLAS only, never on the thread count,
+    with at least 8 columns (16 with Accelerate, which rounds narrower products differently). Beyond an inner
+    dimension of 512 OpenBLAS itself rounds differently with 1 and with several threads, so the inner dimension
+    is limited to 256 there. The products inside `det`, Gauss arrays and stacks pass `par = 0`; threading
+    anything else needs a decision.
 - **AoS keeps per-element orders; SoA has one trc.** Converting an AoS array (or a sparse `arrso_t`)
   with mixed element truncation orders to SoA zero-extends every element to the largest trc. A
   product or linear algebra computed in SoA (`arro_solve_to` / `arro_inv_to` / `arro_det_to`, and the
@@ -609,6 +680,13 @@ these local documents and are for context only.
   - SoA `solve` / `inv` go through the real LU at every n (no closed forms). They need a
     nonsingular real part (`info > 0`, LinAlgError), and they need no `set_trunc_order`: the old
     dense `det` / `invert` segfaulted without it and were wrong for n >= 4.
+  - SoA `inv`, dense and semi-sparse, solves the orders above 0 with `oti_tangent_solve()`
+    (`oti/core/tangent.h`): the product with `A0^-1`, and `dgetrs` for the columns that cancel. Its limit is
+    `OTI_TANGENT_GROWTH` (15); the diagonal engine keeps 30. `solve` uses `dgetrs` throughout.
+  - SoA `det` for n >= 4, dense and semi-sparse, is `det0 * exp(L)` with `L` from `oti_soa_logdet()`
+    (`dense/soa/linalg.c`), as in the diagonal engine: `S_p = -M_p - sum M_s S_{p-s}`, then traces only at the
+    highest order. `M_q = A0^-1 A_q` is a product when cond_1(A0) <= `OTI_TANGENT_DET_COND` (300), estimated
+    before the inverse is formed, else `dgetrs`; also `dgetrs` for one or two derivative blocks.
   - `det` uses division-free closed forms for n <= 3 and the real LU above. In the default mode
     (`singular='error'`) an exactly singular real part is `info > 0` at every n: at n <= 3 a real
     determinant of exactly 0 is confirmed by a pivoting elimination, so an underflowing determinant
@@ -850,6 +928,8 @@ ctest --output-on-failure
 ./tests/c/test_c_dense_scalar      # otinum_t vs the sotinum_t oracle and semi-sparse (k=11 child)
 ./tests/c/test_c_dense_soa         # oarr_t (SoA) vs the arrso_t oracle and semi-sparse
 ./tests/c/test_c_dense_linalg      # LU / solve / inv / det of oarr_t
+./tests/c/test_c_inv_tangent       # tangent solves of inv and inverse of det, dense and semi-sparse, at all condition numbers
+./tests/c/test_c_matmul_parallel   # one full matmul with its columns in parallel: same bytes as serial
 ./tests/c/test_c_dense_aos         # arro_t (AoS) vs arrso_t / arrss_t, mixed element orders
 ./tests/c/test_c_dense_utils       # extract, trunc_sub/matmul, dot_product, rom_eval, global layouts,
                                    #   moving_average, interp1d

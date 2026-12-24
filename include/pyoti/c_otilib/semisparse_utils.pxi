@@ -1,4 +1,4 @@
-cdef extern from "oti/dense/soa/kernels.h" nogil:
+cdef extern from "oti/full/dense/soa/kernels.h" nogil:
 
     enum:
         OTI_ROM_OUTER

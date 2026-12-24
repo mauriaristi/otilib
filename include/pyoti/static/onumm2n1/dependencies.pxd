@@ -10,5 +10,5 @@ cimport numpy as np
 from pyoti.real  import dmat
 from pyoti.real cimport dmat
 
-from pyoti.dense cimport omat, otinum
+from pyoti.full.dense cimport omat, otinum
 #-----------------------------------------------------------------------------------------------------

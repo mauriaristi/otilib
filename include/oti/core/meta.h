@@ -44,9 +44,27 @@ extern "C" {
  * @name Metadata kinds (oti_meta_t.kind)
  * @{
  */
-#define OTI_META_DENSE   0 ///< Dense: no labels; the active bases are 1..nbases.
-#define OTI_META_BASES   1 ///< Semi-sparse: sorted labels in bases[0 .. nbases-1].
+#define OTI_META_DENSE       0 ///< Dense: no labels; the active bases are 1..nbases.
+#define OTI_META_BASES       1 ///< Semi-sparse: sorted labels in bases[0 .. nbases-1].
+#define OTI_META_DIAG_DENSE  2 ///< Diagonal dense: no labels; bases 1..nbases, k dirs/order.
+#define OTI_META_DIAG_BASES  3 ///< Diagonal semi-sparse: sorted labels, k dirs/order.
+// Reserved for future diagonal sparse (per-basis act_order / trc_order):
+// #define OTI_META_DIAG_SPARSE 4
 /** @} */
+
+/**
+ * @brief Returns 1 if @p kind is a diagonal OTI metadata kind.
+ */
+static inline int oti_meta_is_diagonal(int32_t kind){
+    return kind == OTI_META_DIAG_DENSE || kind == OTI_META_DIAG_BASES;
+}
+
+/**
+ * @brief Returns 1 if @p kind carries an explicit sorted base-label array.
+ */
+static inline int oti_meta_has_bases(int32_t kind){
+    return kind == OTI_META_BASES || kind == OTI_META_DIAG_BASES;
+}
 // -------------------------------------------------------------------------------------------------------
 
 
@@ -66,7 +84,7 @@ extern "C" {
 
 typedef struct oti_meta_s {
     int64_t   refs;       ///< Root plus OTI views (atomic; use the functions below).
-    int32_t   kind;       ///< OTI_META_DENSE or OTI_META_BASES.
+    int32_t   kind;       ///< OTI_META_DENSE, OTI_META_BASES, OTI_META_DIAG_DENSE, or OTI_META_DIAG_BASES.
     int32_t   trc_order;  ///< Layout truncation order: blocks exist for orders 0..trc_order.
     int32_t   act_order;  ///< Highest order that may hold nonzeros anywhere in the buffer (shared).
     int32_t   nbases;     ///< Layout bases k (dense: nact; semi-sparse: number of labels).

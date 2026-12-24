@@ -27,7 +27,7 @@ from pyoti.real import  dmat
 from pyoti.real cimport dmat
 
 import  pyoti.dense as _dense
-from pyoti.dense cimport omat, otinum
+from pyoti.full.dense cimport omat, otinum
 
 #-----------------------------------------------------------------------------------------------------
 #---------------------------------   EXTERNAL LIBRARIES IMPORTS     ----------------------------------

@@ -57,15 +57,22 @@ def _make_real_solver(tangent, solver="SuperLU", solver_args=None):
 
 
 def _infer_algebra_from_obj(obj):
-    import pyoti.dense as _dense
-    import pyoti.semisparse as _ss
+    import pyoti.full.dense as _dense
+    import pyoti.diagonal.dense as _diag_dense
+    import pyoti.diagonal.semisparse as _diag
+    import pyoti.full.semisparse as _ss
 
+    if isinstance(obj, _diag.oarrdss):
+        return _diag, True
+    if isinstance(obj, _diag_dense.domat):
+        return _diag_dense, False
     if isinstance(obj, _ss.oarrss):
         return _ss, True
     if isinstance(obj, _dense.omat):
         return _dense, False
     raise TypeError(
-        "residual_fn must return a pyoti.dense.omat or pyoti.semisparse.oarrss, got {}".format(
+        "residual_fn must return a pyoti.full.dense.omat, pyoti.full.semisparse.oarrss, "
+        "pyoti.diagonal.dense.domat, or pyoti.diagonal.semisparse.oarrdss, got {}".format(
             type(obj).__name__
         )
     )
@@ -110,8 +117,10 @@ def residual_solve(
     omat or oarrss
         High-order OTI solution matching ``u0.shape``.
     """
-    import pyoti.dense as _dense
-    import pyoti.semisparse as _ss
+    import pyoti.full.dense as _dense
+    import pyoti.diagonal.dense as _diag_dense
+    import pyoti.diagonal.semisparse as _diag
+    import pyoti.full.semisparse as _ss
 
     u0_arr = np.asarray(u0, dtype=np.float64)
     if u0_arr.ndim not in (1, 2):
@@ -121,7 +130,7 @@ def residual_solve(
     alg = algebra
     if alg is None:
         alg = _ss if bases is not None else _dense
-    is_ss = (alg is _ss)
+    is_ss = (alg is _ss) or (alg is _diag)
 
     need_probe = (order is None) or (not is_ss and nbases is None) or (is_ss and bases is None)
     if need_probe:
@@ -220,17 +229,28 @@ def eigsh(
         Eigenvalues ``W`` of shape ``(k,)``, and (unless ``eigvals_only``) eigenvectors ``Phi``
         of shape ``(n, k)`` normalized such that ``Phi^T M Phi = I``.
     """
-    import pyoti.dense as _dense
-    import pyoti.semisparse as _ss
+    import pyoti.full.dense as _dense
+    import pyoti.diagonal.dense as _diag_dense
+    import pyoti.diagonal.semisparse as _diag
+    import pyoti.full.semisparse as _ss
 
     if isinstance(K, _dense.csr_matrix):
         alg = _dense
         is_ss = False
+    elif isinstance(K, _diag_dense.csr_matrix):
+        alg = _diag_dense
+        is_ss = False
     elif isinstance(K, _ss.csr_matrix):
         alg = _ss
         is_ss = True
+    elif isinstance(K, _diag.csr_matrix):
+        alg = _diag
+        is_ss = True
     else:
-        raise TypeError("eigsh expects a pyoti.dense or pyoti.semisparse csr_matrix")
+        raise TypeError(
+            "eigsh expects a pyoti.full.dense, pyoti.full.semisparse, "
+            "pyoti.diagonal.dense, or pyoti.diagonal.semisparse csr_matrix"
+        )
 
     if M is not None and not isinstance(M, type(K)):
         raise TypeError("eigsh: K and M must be csr_matrix instances of the same module")

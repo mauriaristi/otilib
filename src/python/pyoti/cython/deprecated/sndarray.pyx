@@ -33,8 +33,8 @@ cimport cython                      #
 from pyoti.core import   number_types, int_types, dHelp
 from pyoti.core cimport  p_dH, ZERO, ONE, get_cython_dHelp, dHelp
 from pyoti.core cimport  c_ptr_to_np_1darray_double
-from pyoti.sparse import  sotinum
-from pyoti.sparse cimport sotinum, c_soti_print
+from pyoti.full.sparse import  sotinum
+from pyoti.full.sparse cimport sotinum, c_soti_print
 from pyoti.ndarray import  ndarray, zeros
 from pyoti.ndarray cimport ndarray, zeros
 

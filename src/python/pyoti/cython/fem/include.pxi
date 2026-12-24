@@ -16,23 +16,23 @@ from pyoti.real cimport dmat
 import  pyoti.real as r
 cimport pyoti.real as r
 
-import  pyoti.sparse as soti
-cimport pyoti.sparse as soti
+import  pyoti.full.sparse as soti
+cimport pyoti.full.sparse as soti
 
-from pyoti.dense import  omat, otinum
-from pyoti.dense cimport omat, otinum
+from pyoti.full.dense import  omat, otinum
+from pyoti.full.dense cimport omat, otinum
 
-from pyoti.sparse  import e
-from pyoti.sparse  import sotinum, matso, sotife, matsofe, get_deriv
-from pyoti.sparse  import zeros, array, ones, eye, truncate, one, zero, number
-from pyoti.sparse  import det, norm, inv, dot, transpose, sqrt, pow, mul, sum, sub, div
-from pyoti.sparse  import gauss_integrate, dot_product
+from pyoti.full.sparse  import e
+from pyoti.full.sparse  import sotinum, matso, sotife, matsofe, get_deriv
+from pyoti.full.sparse  import zeros, array, ones, eye, truncate, one, zero, number
+from pyoti.full.sparse  import det, norm, inv, dot, transpose, sqrt, pow, mul, sum, sub, div
+from pyoti.full.sparse  import gauss_integrate, dot_product
 
-# from pyoti.sparse cimport e
-from pyoti.sparse cimport sotinum, matso, sotife, matsofe, get_deriv
-from pyoti.sparse cimport zeros, array, ones, eye, truncate, one, zero, number
-from pyoti.sparse cimport det, norm, inv, dot, transpose, sqrt, pow, mul, sum, sub, div
-from pyoti.sparse cimport gauss_integrate, dot_product
+# from pyoti.full.sparse cimport e
+from pyoti.full.sparse cimport sotinum, matso, sotife, matsofe, get_deriv
+from pyoti.full.sparse cimport zeros, array, ones, eye, truncate, one, zero, number
+from pyoti.full.sparse cimport det, norm, inv, dot, transpose, sqrt, pow, mul, sum, sub, div
+from pyoti.full.sparse cimport gauss_integrate, dot_product
 
 
 

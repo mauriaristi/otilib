@@ -26,8 +26,14 @@ import pytest
 import pyoti
 import pyoti.core as core
 import pyoti.dense as dense
+import pyoti.diagonal as diagonal
+import pyoti.diagonal.dense as diagonal_dense
+import pyoti.diagonal.semisparse as diagonal_ss
 import pyoti.experimental as experimental
 import pyoti.fem as fem
+import pyoti.full.dense as full_dense
+import pyoti.full.semisparse as full_semisparse
+import pyoti.full.sparse as full_sparse
 import pyoti.real as real
 import pyoti.semisparse as semisparse
 import pyoti.sparse as sparse
@@ -149,11 +155,21 @@ def test_extension_linkage_and_rpaths():
         p for p in glob.glob(os.path.join(pkg_dir, ext))
         if os.path.realpath(p) != lib_real
     )
+    full_sos = sorted(glob.glob(os.path.join(pkg_dir, "full", ext)))
+    diagonal_sos = sorted(glob.glob(os.path.join(pkg_dir, "diagonal", ext)))
     static_sos = sorted(glob.glob(os.path.join(pkg_dir, "static", ext)))
 
-    assert len(top_sos) >= 7, f"Unexpected top-level extensions: {top_sos}"
+    # No duplicate algebra extensions at the package root.
+    top_names = [os.path.basename(p).split(".", 1)[0] for p in top_sos]
+    for moved in ("dense", "semisparse", "sparse", "diagonal"):
+        assert moved not in top_names, f"Stale root extension for {moved}: {top_sos}"
+
+    assert len(top_sos) == 4, f"Unexpected top-level extensions: {top_sos}"
+    assert len(full_sos) == 3, f"Unexpected full extensions: {full_sos}"
+    assert len(diagonal_sos) == 2, f"Unexpected diagonal extensions: {diagonal_sos}"
     assert len(static_sos) == len(STATIC_MODULES), f"Unexpected static extensions: {static_sos}"
 
+    sub_sos = full_sos + diagonal_sos + static_sos
     lib_name = _liboti_name()
     if sys.platform == "darwin":
         expected_top = "@loader_path"
@@ -169,7 +185,7 @@ def test_extension_linkage_and_rpaths():
             assert lib_name in deps, f"{so} does not link {lib_name}:\n{deps}"
             assert expected_top in rpaths, f"{so} missing {expected_top} in rpaths {rpaths}"
 
-        for so in static_sos:
+        for so in sub_sos:
             deps, rpaths = _inspect_macho(so)
             assert lib_name in deps, f"{so} does not link {lib_name}:\n{deps}"
             assert expected_sub in rpaths, f"{so} missing {expected_sub} in rpaths {rpaths}"
@@ -182,12 +198,24 @@ def test_extension_linkage_and_rpaths():
             assert lib_name in deps, f"{so} does not link {lib_name}:\n{deps}"
             assert expected_top in rpaths, f"{so} missing {expected_top} in rpaths {rpaths}"
 
-        for so in static_sos:
+        for so in sub_sos:
             deps, rpaths = _inspect_elf(so)
             assert lib_name in deps, f"{so} does not link {lib_name}:\n{deps}"
             assert expected_sub in rpaths, f"{so} missing {expected_sub} in rpaths {rpaths}"
     else:
         pytest.skip(f"Linkage inspection not implemented for {sys.platform}")
+
+
+def test_full_and_diagonal_module_aliases():
+    assert dense is full_dense
+    assert semisparse is full_semisparse
+    assert sparse is full_sparse
+    assert sys.modules["pyoti.dense"] is full_dense
+    assert sys.modules["pyoti.semisparse"] is full_semisparse
+    assert sys.modules["pyoti.sparse"] is full_sparse
+    assert diagonal.dense is diagonal_dense
+    assert diagonal.semisparse is diagonal_ss
+    assert not hasattr(diagonal, "dssotinum")
 
 
 def test_cross_module_exports_and_context():
@@ -205,6 +233,20 @@ def test_cross_module_exports_and_context():
     with pytest.raises(BufferError):
         s.set(s + semisparse.e(1, order=2))
     del s_real
+
+    dg = diagonal_ss.array([[1.0, 2.0], [3.0, 4.0]])
+    dg_real = dg.real
+    assert not dg_real.flags.writeable
+    with pytest.raises(BufferError):
+        dg.set(dg + diagonal_ss.e(1, order=2))
+    del dg_real
+
+    dd = diagonal_dense.array([[1.0, 2.0], [3.0, 4.0]])
+    dd_real = dd.real
+    assert not dd_real.flags.writeable
+    with pytest.raises(BufferError):
+        dd.set(dd + diagonal_dense.e(1, order=2))
+    del dd_real
 
     sp = sparse.array([[1.0, 2.0], [3.0, 4.0]])
     sp_real = sp.real

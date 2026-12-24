@@ -50,6 +50,16 @@ foreach(ss_test core scalar soa aos review utils io gauss csr)
     endif()
 endforeach()
 
+# Tangent solves of the matrix inverse (oti/core/tangent.h) and the dense / semi-sparse inv built on them.
+add_executable(test_c_inv_tangent test_inv_tangent.c)
+target_link_libraries(test_c_inv_tangent oti oticwrap ${LINK_TARGET_OMP_C})
+add_test(NAME c_inv_tangent_test COMMAND test_c_inv_tangent)
+
+# Result columns of one full matmul in parallel: same bytes as the serial path.
+add_executable(test_c_matmul_parallel test_matmul_parallel.c)
+target_link_libraries(test_c_matmul_parallel oti oticwrap Threads::Threads ${LINK_TARGET_OMP_C})
+add_test(NAME c_matmul_parallel_test COMMAND test_c_matmul_parallel)
+
 # Dense OTI numbers (PLAN-dense-update.md), each against the sotinum_t / arrso_t oracle and
 # cross-checked with semi-sparse:
 #   scalar otinum_t;   soa    oarr_t (SoA);        linalg LU, solve, inv, det;
@@ -199,6 +209,19 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_static_cwrap.c")
     target_link_libraries(test_c_static_cwrap oti oticwrap ${LINK_TARGET_OMP_C})
     add_test(NAME c_static_cwrap_test COMMAND test_c_static_cwrap)
 endif()
+
+# Diagonal semi-sparse and dense scalar, metadata, SoA, AoS, I/O, Gauss, and CSR tests (PLAN-diagonal.md Phases 1-3, 5).
+foreach(dg_test scalar soa linalg tier2 rom_eval convert pthreads aos io gauss csr dense)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_diagonal_${dg_test}.c")
+        add_executable(test_c_diagonal_${dg_test} test_diagonal_${dg_test}.c)
+        if(dg_test STREQUAL "pthreads")
+            target_link_libraries(test_c_diagonal_${dg_test} oti oticwrap Threads::Threads ${LINK_TARGET_OMP_C})
+        else()
+            target_link_libraries(test_c_diagonal_${dg_test} oti oticwrap ${LINK_TARGET_OMP_C})
+        endif()
+        add_test(NAME c_diagonal_${dg_test}_test COMMAND test_c_diagonal_${dg_test})
+    endif()
+endforeach()
 
 # Ensure native C test binaries locate shared liboti.dll on Windows when run via ctest.
 if(WIN32 AND OTI_SHARED_LIB)

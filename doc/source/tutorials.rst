@@ -30,6 +30,15 @@ This section contains tutorials for using the different modules in pyoti.
 
 .. toctree::
    :maxdepth: 2
+   :caption: Diagonal module
+
+   notebooks/diagonal_tutorial_01.ipynb
+
+
+---------------------------------------------
+
+.. toctree::
+   :maxdepth: 2
    :caption: Static module
 
    notebooks/static_tutorial_01.ipynb

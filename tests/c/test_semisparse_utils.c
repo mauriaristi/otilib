@@ -17,7 +17,7 @@
 #include <math.h>
 #include <oti/oti.h>
 #include <oti/semisparse.h>
-#include <oti/dense/soa/kernels.h>
+#include <oti/full/dense/soa/kernels.h>
 
 #define NB   6   // Global bases walked by the comparisons.
 #define MAXO 5   // Highest order walked by the comparisons.

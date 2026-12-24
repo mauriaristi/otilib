@@ -20,7 +20,7 @@
 #include <math.h>
 #include <oti/oti.h>
 #include <oti/semisparse.h>
-#include <oti/dense/soa/kernels.h>
+#include <oti/full/dense/soa/kernels.h>
 
 #define TOL_SPARSE 1e-13
 #define TOL_SEMI   1e-14

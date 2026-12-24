@@ -45,8 +45,8 @@ from libc.stdlib cimport malloc, free
 import  numpy as np
 cimport numpy as np
 
-import  pyoti.sparse as otispr
-cimport pyoti.sparse as otispr 
+import  pyoti.full.sparse as otispr
+cimport pyoti.full.sparse as otispr 
 
 from pyoti.core cimport  get_cython_dHelp, dHelp
 

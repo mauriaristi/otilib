@@ -10,14 +10,14 @@ import  pyoti.real as r
 cimport pyoti.real as r
 
 # Import dense dependencies.
-from pyoti.dense  import omat
-from pyoti.dense cimport omat
+from pyoti.full.dense  import omat
+from pyoti.full.dense cimport omat
 
 # Import sparse dependencies
-from pyoti.sparse  import e as se
+from pyoti.full.sparse  import e as se
 
-from pyoti.sparse  import sotife, matsofe, sotinum, matso
-from pyoti.sparse cimport sotife, matsofe, sotinum, matso
+from pyoti.full.sparse  import sotife, matsofe, sotinum, matso
+from pyoti.full.sparse cimport sotife, matsofe, sotinum, matso
 
 
 # from pyoti.otimat  cimport otimat

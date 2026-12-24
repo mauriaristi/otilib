@@ -122,9 +122,10 @@ def matmul(lhs, rhs, out=None):
 
     Notes
     -----
-    The bases of one large 2-D product run in parallel on the OpenMP threads (``OMP_NUM_THREADS``); the
-    result does not depend on it. A program that already calls ``matmul`` from several threads or
-    processes should set ``OMP_NUM_THREADS=1``, or each call starts its own team of threads.
+    The bases of one large 2-D product run in parallel on the OpenMP threads (``OMP_NUM_THREADS``)
+    when that is faster than the threads of BLAS. A program that already calls
+    ``matmul`` from several threads or processes should set ``OMP_NUM_THREADS=1``, or each call starts its
+    own team of threads.
     """
 
     if isinstance(lhs, _dssfe) or isinstance(rhs, _dssfe):

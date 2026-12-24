@@ -1224,6 +1224,8 @@ int oarrdss_det_nd_to(const oarrdss_t* A, int32_t singular, oarrdss_t* res){
                 arg.r_bstr[d] = local.blocks.strides[1 + d];
             }
             arg.n = n;
+            // The largest order here, so that no worker raises it in the shared result.
+            oarrdss_set_act_order(&local, oarrdss_trc_order(&local));
             oti_parallel_for_blas(NULL, nbatch, dgol_detnd_chunk, &arg);
             for (i = 0; i < nbatch; i++){
                 if (arg.statuses[i] != OTI_OK){

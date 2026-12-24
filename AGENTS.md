@@ -256,7 +256,9 @@ these local documents and are for context only.
     parallel through `oti_parallel_for_blas` (`dgoa_mmb_chunk`). `dgoa_mmb_plan` keeps the serial path, with
     BLAS's own threads, for small, thin (a dimension below 16) or very large matrices and for few bases;
     Accelerate has its own limits because cores share its matrix units. Both paths must add the products
-    in the same order (results are compared byte by byte). `tensordot`, exact `det` and the matrices of a
+    in the same order (results are compared byte by byte). Beyond an inner dimension of 512 OpenBLAS itself
+    rounds differently with 1 and with several threads (seen on arm64), so the inner dimension is limited to
+    512 there. On x86, not tested, it may do so earlier; `full` stops at 256 for that reason. `tensordot`, exact `det` and the matrices of a
     stack pass `par = 0`. This covers `matmul` only: threading `inv`, `det` or `solve` needs a decision.
   - **Conversions, I/O, FEM, and benchmarks**: closed-form hockey-stick conversions (`sshelp_comb`)
     to/from `full.{dense,semisparse,sparse}` (lossless diagonal -> full embedding; full -> diagonal

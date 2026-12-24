@@ -13,10 +13,12 @@
 #define DGOA_STACK_ELEMS     2048u
 #define DGOA_STACK_TABLE     4096u
 #define DGOA_STACK_TILE_ORD    16u
-// Bases of one matmul in parallel (dgoa_mmb_plan). Least dimension; nanoseconds per dgemm call and per
-// multiply-add; multiply-adds per thread that a threaded dgemm loses to overhead; least bases * order,
+// Bases of one matmul in parallel (dgoa_mmb_plan). Least dimension; most inner dimension except with
+// Accelerate (from 513 OpenBLAS on arm64 rounds differently with 1 and with several threads; its blocks are
+// smaller on x86, where it may do so earlier); nanoseconds per dgemm call and per multiply-add; multiply-adds per thread that a threaded dgemm loses to overhead; least bases * order,
 // least multiply-adds and speedup of its own threads with Accelerate, whose matrix units are shared by cores.
 #define DGOA_MMB_MIN_DIM          16
+#define DGOA_MMB_MAX_INNER       512
 #define DGOA_MMB_NS_CALL        25.0
 #define DGOA_MMB_NS_MAC         0.05
 #define DGOA_MMB_BLAS_LOSS     6.0e4
@@ -2098,6 +2100,9 @@ static int32_t dgoa_mmb_plan(dgoa_mmb_arg_t* g, int64_t* p_nch){
     }
     accel = (oti_lapack_provider()->vendor == OTI_LAPACK_VENDOR_ACCELERATE);
     if (accel && ((uint64_t)nu * g->trc < DGOA_MMB_ACCEL_BLOCKS || macs < DGOA_MMB_ACCEL_MACS)){
+        return 0;
+    }
+    if (!accel && g->k_in > DGOA_MMB_MAX_INNER){
         return 0;
     }
 

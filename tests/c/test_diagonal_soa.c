@@ -1354,6 +1354,54 @@ static void test_matmul_parallel_bases(void){
 // -------------------------------------------------------------------------------------------------------
 
 
+// *******************************************************************************************************
+// Inner dimension above 512, where OpenBLAS rounds differently with 1 and with several threads: the blocks
+// of a product with 16 bases have the same bytes as products with one basis, which never run in parallel.
+static void test_matmul_large_inner(int IN){
+    enum { M = 40, N = 36, K = 16, P = 2 };
+    oarrdss_t a, b, a1, b1, r = oarrdss_init(), r1 = oarrdss_init();
+    bases_t lab[K];
+    uint64_t seed = 77;
+    size_t sa = (size_t)(M * IN), sb = (size_t)(IN * N), sr = M * N;
+    int u, p;
+
+    for (u = 0; u < K; u++){ lab[u] = (bases_t)(u + 1); }
+#ifdef _OPENMP
+    omp_set_num_threads(8);
+#endif
+    a = oarrdss_zeros(lab, K, M, IN, P);
+    b = oarrdss_zeros(lab, K, IN, N, P);
+    fill_rand(&a, &seed, -1.0, 1.0, 1.0, P);
+    fill_rand(&b, &seed, -1.0, 1.0, 1.0, P);
+    CHECK(oarrdss_matmul_OO_to(&a, &b, &r) == OTI_OK, "large inner product");
+
+    for (u = 0; u < K; u++){
+        a1 = oarrdss_zeros(&lab[u], 1, M, IN, P);
+        b1 = oarrdss_zeros(&lab[u], 1, IN, N, P);
+        for (p = 0; p <= P; p++){
+            size_t q = (p == 0) ? 0 : (size_t)oarrdss_block_index(K, (ord_t)p, (bases_t)u);
+            memcpy(oarrdss_data(&a1) + (size_t)p * sa, oarrdss_data(&a) + q * sa, sa * sizeof(coeff_t));
+            memcpy(oarrdss_data(&b1) + (size_t)p * sb, oarrdss_data(&b) + q * sb, sb * sizeof(coeff_t));
+        }
+        oarrdss_set_act_order(&a1, P);
+        oarrdss_set_act_order(&b1, P);
+        CHECK(oarrdss_matmul_OO_to(&a1, &b1, &r1) == OTI_OK, "large inner product, one basis");
+        for (p = 0; p <= P; p++){
+            size_t q = (p == 0) ? 0 : (size_t)oarrdss_block_index(K, (ord_t)p, (bases_t)u);
+            CHECK(memcmp(oarrdss_data(&r1) + (size_t)p * sr, oarrdss_data(&r) + q * sr,
+                         sr * sizeof(coeff_t)) == 0, "large inner product: same bytes");
+        }
+        oarrdss_free(&b1);
+        oarrdss_free(&a1);
+    }
+    oarrdss_free(&r1);
+    oarrdss_free(&r);
+    oarrdss_free(&b);
+    oarrdss_free(&a);
+}
+// -------------------------------------------------------------------------------------------------------
+
+
 int main(void){
     dhelpl_t dhl;
     dhelp_load("", &dhl);
@@ -1367,6 +1415,8 @@ int main(void){
     test_real_operand_rules();
     test_products_and_utils(dhl);
     test_matmul_parallel_bases();
+    test_matmul_large_inner(513);
+    test_matmul_large_inner(700);
     dhelp_free(&dhl);
 
     if (g_fails == 0){

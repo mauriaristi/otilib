@@ -145,8 +145,8 @@ int oarrdss_pow_to(const oarrdss_t* arr1, coeff_t e, oarrdss_t* res);
  *
  * Stacked products run their matrices in parallel. One 2-D product runs its bases in parallel on the
  * threads of the default context (OpenMP: OMP_NUM_THREADS) when an estimate says it is faster than the
- * threads of BLAS; the result does not depend on the thread count. A program that calls it from several
- * threads of its own (not OpenMP) should set OMP_NUM_THREADS=1, or each call starts its own team.
+ * threads of BLAS (the last digits could differ with OpenBLAS on x86). A program that calls it from
+ * several threads of its own (not OpenMP) should set OMP_NUM_THREADS=1, or each call starts its own team.
  */
 int oarrdss_matmul_OO_to(const oarrdss_t* arr1, const oarrdss_t* arr2, oarrdss_t* res);
 /** @brief Transposed copy of @p arr1 (reverses axes). */

@@ -94,7 +94,7 @@ onumm2n3_t onumm2n3_init(void){
 
 ndir_t onumm2n3_get_ndir_order(ord_t order, onumm2n3_t* num){
 
-  ndir_t res;
+  ndir_t res = 0;
 
   switch(order){
     case 0:
@@ -117,7 +117,7 @@ ndir_t onumm2n3_get_ndir_order(ord_t order, onumm2n3_t* num){
 
 ndir_t onumm2n3_get_ndir_total(onumm2n3_t* num){
 
-  ndir_t res;
+  ndir_t res = 0;
 
   res = 6;
 
@@ -127,7 +127,7 @@ ndir_t onumm2n3_get_ndir_total(onumm2n3_t* num){
 
 coeff_t* onumm2n3_get_order_address(ord_t order, onumm2n3_t* num){
 
-  coeff_t* res;
+  coeff_t* res = NULL;
 
   switch(order){
     case 0:

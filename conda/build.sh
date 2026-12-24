@@ -15,9 +15,11 @@ cd build
 # Generic + $PREFIX: link conda-forge's libblas / liblapack stubs (switchable after install).
 # Without the prefix path, macOS finds the SDK's libblas.tbd (Accelerate) first.
 # Python3_EXECUTABLE / Python_EXECUTABLE: use the host Python for Cython builds.
-cmake ${CMAKE_ARGS} -DOTI_BLA_VENDOR=Generic -DCMAKE_PREFIX_PATH="$PREFIX" \
+# Ninja: compiles the Cython modules while the Fortran libraries they link are still building; the
+# Makefile generator waits for each linked target first.
+cmake -G Ninja ${CMAKE_ARGS} -DOTI_BLA_VENDOR=Generic -DCMAKE_PREFIX_PATH="$PREFIX" \
       -DPython3_EXECUTABLE="$PYTHON" -DPython_EXECUTABLE="$PYTHON" ..
-make -j"${CPU_COUNT:-2}"
+cmake --build . -j "${CPU_COUNT:-2}"
 
 # Native (C / Fortran / C++) test suite. This runs in the build environment, where the compilers
 # and the freshly built binaries are available, so a package is only produced if the compiled

@@ -560,8 +560,7 @@ onumm10n1_t onumm10n1_feval(coeff_t* feval_re, onumm10n1_t* x){
   // feval function
   //  Definitions
   coeff_t factor=1, coef = 0;
-  onumm10n1_t deltax = (*x), deltax_power = (*x);
-  deltax.r = 0.0;
+  onumm10n1_t deltax_power = (*x);
   deltax_power.r = 0.0;
   onumm10n1_set_r(0.0, &res);
   //  Real
@@ -580,8 +579,7 @@ void onumm10n1_feval_to(coeff_t* feval_re, onumm10n1_t* x, onumm10n1_t* res){
   // feval function
   //  Definitions
   coeff_t factor=1, coef = 0;
-  onumm10n1_t deltax = (*x), deltax_power = (*x);
-  deltax.r = 0.0;
+  onumm10n1_t deltax_power = (*x);
   deltax_power.r = 0.0;
   onumm10n1_set_r(0.0, res);
   //  Real

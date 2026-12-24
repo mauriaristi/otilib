@@ -29,7 +29,7 @@ requirements:
     - gcc =15.*                  # [win]
     - gfortran =15.*             # [win]
     - gxx =15.*                  # [win]
-    - make
+    - ninja
     - cmake
     - llvm-openmp                # [osx]
 

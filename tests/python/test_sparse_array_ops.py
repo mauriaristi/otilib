@@ -2893,6 +2893,26 @@ def test_array_fe_broadcasting():
 # --------------------------------------------------------------------------------------------------------
 
 
+# ********************************************************************************************************
+def test_abs_real_array():
+    """
+    Test that abs() accepts a real array and a real number, with and without ``out``.
+    """
+    values = np.array([[1.0, -2.0], [-3.0, 4.0]])
+    arr = real.array(values)
+    out = real.zeros((2, 2))
+
+    np.testing.assert_array_equal(oti.abs(arr).to_numpy(), np.abs(values))
+
+    oti.abs(arr, out=out)
+    np.testing.assert_array_equal(out.to_numpy(), np.abs(values))
+
+    assert oti.abs(-2.5) == 2.5
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
 if __name__ == "__main__":
 
     pytest.main([__file__])

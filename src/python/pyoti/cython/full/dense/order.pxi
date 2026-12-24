@@ -1466,16 +1466,6 @@ def inv_block(arr, out=None):
 # --------------------------------------------------------------------------------------------------------
 
 
-cdef extern from "oti/full/dense/soa/kernels.h" nogil:
-
-    enum:
-        OTI_ROM_OUTER
-        OTI_ROM_ELEMENTWISE
-
-    int oti_rom_build_im_map(const bases_t *pos_eff, bases_t k_eff, bases_t k_F, ord_t top,
-                             uint64_t *im_map)
-
-
 # ********************************************************************************************************
 cdef object _rom_nd_to_numpy(ndarr_t *src):
     """

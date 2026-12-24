@@ -1264,8 +1264,13 @@ class writer:
     # Required variables 
     str_out += level + self.comment + " Definitions" + endl
     str_out += level + self.coeff_t + " factor=1, coef = 0"+self.endl
-    str_out += level + self.type_name + " deltax = (*"+lhs_name+"), deltax_power = (*"+lhs_name+")"+self.endl
-    str_out += level +"deltax.r = " + self.zero + self.endl
+    # deltax only builds the powers of order 2 and above.
+    if self.order > 1:
+      str_out += level + self.type_name + " deltax = (*"+lhs_name+"), deltax_power = (*"+lhs_name+")"+self.endl
+      str_out += level +"deltax.r = " + self.zero + self.endl
+    else:
+      str_out += level + self.type_name + " deltax_power = (*"+lhs_name+")"+self.endl
+    # end if
     str_out += level +"deltax_power.r = " + self.zero + self.endl
 
     str_out += level + self.func_name + "_set_r("+self.zero+", "
@@ -2529,7 +2534,8 @@ class writer:
 
     str_out += func_header +"{"+endl+endl
 
-    str_out += leveli*tab + self.coeff_t + "* " + res + self.endl
+    # NULL for an order the type does not hold.
+    str_out += leveli*tab + self.coeff_t + "* " + res + " = NULL" + self.endl
     str_out += endl
     
     str_out += leveli*tab + 'switch(order){'+ endl
@@ -2589,7 +2595,8 @@ class writer:
 
     str_out += func_header +"{"+endl+endl
 
-    str_out += leveli*tab + "ndir_t " + res + self.endl
+    # 0 directions for an order the type does not hold.
+    str_out += leveli*tab + "ndir_t " + res + " = 0" + self.endl
     str_out += endl
     
     if total:

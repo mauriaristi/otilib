@@ -438,28 +438,11 @@ void print_python_error_def(void ){
 
 // ****************************************************************************************************
 void usage_python_error_function(void (*error_function)(int64_t), int64_t error_id, int64_t status){
-    
-    static void (*__PY_ERROR)(int64_t)=NULL;
-    static uint64_t is_python = 0;
 
-    if (status == 0){
-        // Redefine __PY_ERROR_OTI_EXIT
-        __PY_ERROR = error_function;
-        is_python = 1;
-        // printf("in usage_python_error_function\nModifying values\n");
-        
-    } else if (status == 1){
-        
-        // Use __PY_ERROR_OTI_EXIT
-        __PY_ERROR = NULL;
-        // is_python = 0;
-        // printf("in usage_python_error_function\nis_python_error_def %llu\n",is_python);
-
-        // if (__PY_ERROR != NULL && is_python != 0){
-        //     (*__PY_ERROR)(error_id);
-        // }
-
-    }
+    // Kept for the interface only: it has no effect. python_error_function() sets the error callback.
+    (void)error_function;
+    (void)error_id;
+    (void)status;
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -546,7 +529,7 @@ inline int64_t slice_size(int64_t start, int64_t stop, int64_t step){
 
 
 // ****************************************************************************************************
-uint8_t is_openmp_compiled(){
+uint8_t is_openmp_compiled(void){
     
     #ifdef _OPENMP
     return 1;

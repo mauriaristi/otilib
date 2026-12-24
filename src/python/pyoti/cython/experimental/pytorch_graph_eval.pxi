@@ -109,7 +109,8 @@ def pytorch_agraph_eval_matso( graph, x_in, c):
     cdef sotinum_t* p_x1 
     cdef sotinum_t* p_x2
     cdef sotinum_t tmp2
-    cdef arrso_t *w_all, wi
+    cdef arrso_t *w_all
+    cdef arrso_t wi
     
     
     x = x_in

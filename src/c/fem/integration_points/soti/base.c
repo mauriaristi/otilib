@@ -74,7 +74,7 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
     // ************************************************************************************************
 
     uint64_t i,j;
-    uint64_t npoints, ndim;
+    uint64_t npoints;
     double a=0.0, b=0.0, c=0.0, d=0.0, w=0.0; 
 
     // Check if the elementType given is ok.
@@ -88,7 +88,6 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
 
         // printf("Initializing elNode.\n");
         npoints = 1;
-        ndim = 1;
         
         // Create as reals
         *xi      = fesoti_zeros_bases( npoints, 0, 0, dhl);
@@ -108,7 +107,6 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
         uint64_t nIntPts = order+1 ;
 
         // Line element.
-        ndim = 1;
         if (nIntPts <= 1){ // Accepts 0 or 1.
             
             npoints = 1;
@@ -339,7 +337,6 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
         uint64_t nIntPts = order +1 ;
 
         // Line element.
-        ndim = 1;
         if (nIntPts <= 1){ // Accepts 0 or 1.
             
             npoints = 1;
@@ -568,7 +565,6 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
         // printf("Initializing elTriangle.\n");
 
         // Triangular element .
-        ndim = 2;
 
         if (order <= 1){ // Accepts 0 or 1.
 
@@ -833,7 +829,6 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
     } else if (elementType == elTetrahedra){
 
         // Tetrahedral element .
-        ndim = 3;
 
         if (order <= 1){ // Accepts 0 or 1.
 
@@ -954,7 +949,6 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
         double w_tmp1 = 0.0;
         double w_tmp2 = 0.0;
 
-        ndim = 2;
 
         // Call the solution for the corresponding 1D line element.
         fem_intPts_soti(order, elLine, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp, dhl);
@@ -1006,7 +1000,6 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
         double w_tmp1 = 0.0;
         double w_tmp2 = 0.0;
 
-        ndim = 2;
 
         // Call the solution for the corresponding 1D line element.
         fem_intPts_soti(order, elLineL, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp, dhl);
@@ -1064,7 +1057,6 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
         double w_tmp2 = 0.0;
         double w_tmp3 = 0.0;
 
-        ndim = 3;
         
         // Call the solution for the corresponding 1D line element.
         fem_intPts_soti(order, elLine, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp, dhl);
@@ -1132,7 +1124,6 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
         double w_tmp2 = 0.0;
         double w_tmp3 = 0.0;
 
-        ndim = 3;
         
         // Call the solution for the corresponding 1D line element.
         fem_intPts_soti(order, elLineL, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp, dhl);
@@ -1204,7 +1195,6 @@ int64_t fem_intPts_soti( uint64_t order, int64_t elementType,
         double w_tmp1 = 0.0;
         double w_tmp2 = 0.0;
 
-        ndim = 3;
         
         // Call the solution for the corresponding 1D line element.
         fem_intPts_soti(order, elTriangle, &xi_tri_tmp, &eta_tri_tmp, &zeta_tri_tmp, &weights_tri_tmp, dhl);

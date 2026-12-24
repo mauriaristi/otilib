@@ -38,6 +38,13 @@ function(oti_add_cython_module target pyx_file module_name subdir)
     file(GLOB_RECURSE _mod_pxi_deps CONFIGURE_DEPENDS "${_mod_pxi_dir}/*.pxi")
   endif()
 
+  # CMake makes a custom command wait for every library its target links. Cython needs only the files in
+  # DEPENDS, so with Ninja the modules can compile while the Fortran libraries are still building.
+  set(_explicit_only "")
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.27")
+    set(_explicit_only DEPENDS_EXPLICIT_ONLY)
+  endif()
+
   # -X c_api_binop_methods=True: Cython ignores # cython: directives inside included .pxi files
   # (common/directives.pxi), so pass the legacy default on the command line. Modules that opt out
   # (dense.pyx, semisparse.pyx) put `# cython: c_api_binop_methods=False` at the top of their
@@ -55,6 +62,7 @@ function(oti_add_cython_module target pyx_file module_name subdir)
     DEPENDS "${pyx_file}" ${OTI_CYTHON_SHARED_DEPS} ${_mod_pxi_deps}
     COMMENT "Cythonizing ${module_name}"
     VERBATIM
+    ${_explicit_only}
   )
 
   Python3_add_library(${target} MODULE WITH_SOABI "${_gen_c}")

@@ -44,8 +44,23 @@ header, the Fortran module, the Python package and the conda recipe. Use
   1-line forwarding headers remain at `include/oti/{dense,semisparse,sparse,diagonal}.h`.
   `pyoti.diagonal` exposes submodules only (`dense`, `semisparse`).
 
+- **Faster, quieter builds:** the conda recipe and the Fortran compiler matrix use Ninja, Cython modules
+  no longer wait for the Fortran libraries (CMake 3.27+), and `otim3n4.f90` compiles with `-O2` plus the
+  vectorizer and `-O3`'s inlining limits (about half the compile time, no slower at run time). Removed
+  about 240 C warnings (unused variables, formats, missing prototypes) from the sources and the static
+  code generator, and the macOS `compact unwind` linker warnings of gfortran objects.
+
 ### Fixed
 
+- **Parallel build race:** `real_utils`, `master_parameters`, `otistatic` and `otiarrinter` compiled the
+  same Fortran modules into one directory, so `make -j` failed at random (`Cannot rename module file`,
+  `Error copying Fortran module`). Only `otistatic` compiles them now; `libreal_utils.a` and
+  `libmaster_parameters.a` are no longer built.
+- **`pyoti.sparse.abs()` of a real array** raised `AttributeError`.
+- **Truncated `matso` files:** reading a file shorter than its header states stops with an error instead
+  of using uninitialized data.
+- **Static `*_get_order_address()` / `*_get_ndir_order()`** return `NULL` / 0 for an order the type does
+  not hold, instead of an uninitialized value.
 - **Semi-sparse arrays silently lost coefficients with large base labels:** `array(z)`, `array([z])`
   and `A[i] = z` in `pyoti.semisparse` (`oarrss_from_ssoti_to()`, `oarrss_set_item()`,
   `oarrss_index_set_o()`) dropped every direction whose global index does not fit in 64 bits (e.g.

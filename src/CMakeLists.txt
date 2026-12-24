@@ -22,16 +22,9 @@ link_directories("${PROJECT_BINARY_DIR}/lib")
 #                Setup Fortran compilation
 # =========================================================================
 
-add_library(master_parameters STATIC
-  fortran/static/master_parameters.f90
-)
-
-add_library(real_utils STATIC
-  fortran/static/real_utils.f90
-)
-
-target_link_libraries(real_utils master_parameters)
-
+# Each Fortran module is compiled by exactly one target per module directory: two targets writing the
+# same .mod file race in a parallel build. otistatic owns master_parameters and real_utils of the
+# static family; the other static targets link otistatic to use them.
 file(GLOB static_f90
   fortran/static/oti*.f90
   fortran/static/real_utils.f90
@@ -72,8 +65,6 @@ target_link_libraries(oticwrap otistatic)
 
 file(GLOB array_interface_f90
   fortran/experimental/array_interface*.f90
-  fortran/static/real_utils.f90
-  fortran/static/master_parameters.f90
 )
 
 add_library(otiarrinter STATIC
@@ -96,7 +87,7 @@ target_link_libraries(otiarrinter oticwrap otistatic)
 set(OTI_Fortran_MODDIR_STATIC "${PROJECT_BINARY_DIR}/lib/mod_static")
 set(OTI_Fortran_MODDIR_SPARSE "${PROJECT_BINARY_DIR}/lib/mod_sparse")
 
-foreach(oti_f_target master_parameters real_utils otistatic oticwrap otiarrinter)
+foreach(oti_f_target otistatic oticwrap otiarrinter)
   set_target_properties(${oti_f_target} PROPERTIES
     Fortran_MODULE_DIRECTORY "${OTI_Fortran_MODDIR_STATIC}")
   target_include_directories(${oti_f_target} PUBLIC
@@ -113,6 +104,13 @@ if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
   # Allow unrestricted line lengths when compiling generated Fortran with gfortran.
   target_compile_options(otistatic PRIVATE -ffree-line-length-0)
   target_compile_options(otiarrinter PRIVATE -ffree-line-length-0)
+
+  # otim3n4.f90 alone takes minutes at -O3 on CI and most targets wait for it. In Release, build it
+  # with -O2, the vectorizer and -O3's inlining limits (added after -O3, so -O2 wins): about half the
+  # compile time, and equal or better run time on every operation measured. Only this file: some
+  # operations of the smaller types (division, sin) get up to 1.5x slower with these flags.
+  set_source_files_properties(fortran/static/otim3n4.f90 PROPERTIES COMPILE_OPTIONS
+    "$<$<CONFIG:Release>:-O2;-ftree-vectorize;--param=max-inline-insns-auto=30;--param=early-inlining-insns=14;--param=inline-min-speedup=15>")
   set(ISOCBIND_Fortran_LFLAG gfortran)
 elseif(CMAKE_Fortran_COMPILER_ID STREQUAL "Intel"
        OR CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM")

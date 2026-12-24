@@ -449,6 +449,13 @@ static inline int32_t oarrss_compact_layout(const oarrss_t* a){
 // -------------------------------------------------------------------------------------------------------
 
 
+// The shapes below set only ext[0 .. sdim-1]; copying the unset tail of the struct is harmless, and
+// zeroing it would cost time on every call. GCC warns at each inlined copy.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+
 // *******************************************************************************************************
 // Element shape S of an array (layout ND_LAYOUT_F unless C-compact and not F-compact).
 static inline oarrss_shape_t oarrss_shape_of(const oarrss_t* a){
@@ -490,6 +497,10 @@ static inline oarrss_shape_t oarrss_shape_f(const oarrss_t* a){
 
 }
 // -------------------------------------------------------------------------------------------------------
+
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 
 // *******************************************************************************************************

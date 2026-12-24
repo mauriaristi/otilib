@@ -1373,9 +1373,6 @@ int oti_parallel_for_blas(oti_ctx* ctx, int64_t n_chunks, oti_chunk_fn fn, void*
 // Region-cost model, written once by oe_probe_regions() and read-only afterwards.
 static double oe_region_a = OE_REGION_FALLBACK_A;
 static double oe_region_b = OE_REGION_FALLBACK_B;
-#if OE_HAVE_OPENMP || OE_HAVE_PTHREADS
-static int    oe_region_probed;         // 1 when a and b were measured on this machine.
-#endif
 static pthread_once_t oe_region_once = PTHREAD_ONCE_INIT;
 
 
@@ -1491,9 +1488,8 @@ static void oe_probe_regions(void){
         a = 0.0;
     }
 
-    oe_region_a      = a;
-    oe_region_b      = b;
-    oe_region_probed = 1;
+    oe_region_a = a;
+    oe_region_b = b;
 #endif
 
 }

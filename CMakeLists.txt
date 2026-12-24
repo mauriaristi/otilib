@@ -55,6 +55,14 @@ if(UNIX AND NOT APPLE)
   add_compile_definitions(_DEFAULT_SOURCE)
 endif()
 
+# macOS: no unwind tables in gfortran objects. ld64 cannot turn gfortran's DWARF unwind data into
+# compact unwind and warns once per procedure (~39,000 lines per conda build). Fortran code raises no
+# exceptions, so the tables are not needed.
+if(APPLE AND CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+  add_compile_options(
+    "$<$<COMPILE_LANGUAGE:Fortran>:-fno-asynchronous-unwind-tables;-fno-unwind-tables>")
+endif()
+
 # MinGW's off_t is 32-bit unless _FILE_OFFSET_BITS=64; the io modules seek past 2 GB.
 if(MINGW)
   add_compile_definitions(_FILE_OFFSET_BITS=64)

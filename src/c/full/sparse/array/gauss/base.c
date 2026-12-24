@@ -571,10 +571,6 @@ void fearrso_set_slice_o( sotinum_t* val,
                           fearrso_t* res, dhelpl_t dhl){
         
     uint64_t k;
-    int64_t ncols, nrows;
-
-    nrows = slice_size(starti, stopi, stepi);
-    ncols = slice_size(startj, stopj, stepj);
 
     for (k = 0; k < res->nip; k++){
         
@@ -592,10 +588,6 @@ void fearrso_set_slice_f( fesoti_t* val,
                           fearrso_t* res, dhelpl_t dhl){
         
     uint64_t k;
-    int64_t ncols, nrows;
-
-    nrows = slice_size(starti, stopi, stepi);
-    ncols = slice_size(startj, stopj, stepj);
 
     // Check dimensions:
     if ( (res->nip != val->nip) ){
@@ -623,10 +615,6 @@ void fearrso_set_slice_O( arrso_t* val,
                           fearrso_t* res, dhelpl_t dhl){
         
     uint64_t k;
-    int64_t ncols, nrows;
-
-    nrows = slice_size(starti, stopi, stepi);
-    ncols = slice_size(startj, stopj, stepj);
 
     for (k = 0; k < res->nip; k++){
         
@@ -644,10 +632,6 @@ void fearrso_set_slice_F( fearrso_t* val,
                           fearrso_t* res, dhelpl_t dhl){
         
     uint64_t k;
-    int64_t ncols, nrows;
-
-    nrows = slice_size(starti, stopi, stepi);
-    ncols = slice_size(startj, stopj, stepj);
 
     // Check dimensions:
     if ( (res->nip != val->nip) ){

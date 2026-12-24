@@ -47,7 +47,7 @@ inline void arrso_dimCheck_OO_matmul( arrso_t* arr1, arrso_t* arr2, arrso_t* res
      if( arr1->ncols != arr2->nrows ||
          arr1->nrows !=  res->nrows || 
          arr2->ncols !=  res->ncols    ){
-        printf("lhs(%llu,%llu), rhs(%llu,%llu), res(%llu,%llu)\n", 
+        printf("lhs(%" PRIu64 ",%" PRIu64 "), rhs(%" PRIu64 ",%" PRIu64 "), res(%" PRIu64 ",%" PRIu64 ")\n",
             arr1->nrows,arr1->ncols, 
             arr2->nrows,arr2->ncols,
              res->nrows, res->ncols  );

@@ -1206,7 +1206,10 @@ arrso_t arrso_read(char* filename, dhelpl_t dhl){
         exit(OTI_undetErr);
     }
 
-    fread(data_header,1,64,file_ptr);
+    if (fread(data_header,1,64,file_ptr) != 64){
+        printf("ERROR: unrecognized file format\n");
+        exit(OTI_undetErr);
+    }
 
     for( i=0; i<4; i++){
         if (data_header[i]!=magic[i]){
@@ -1237,7 +1240,10 @@ arrso_t arrso_read(char* filename, dhelpl_t dhl){
         exit(OTI_OutOfMemory);
     }
 
-    fread(data,1,mem_size,file_ptr);
+    if (fread(data,1,mem_size,file_ptr) != mem_size){
+        printf("ERROR: the file is shorter than its header states\n");
+        exit(OTI_undetErr);
+    }
     data_read = data;
 
     for ( i=0; i < arr.size; i++ ){

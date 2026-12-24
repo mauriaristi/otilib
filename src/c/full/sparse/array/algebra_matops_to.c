@@ -9,7 +9,6 @@ void arrso_dotproduct_OO_to(arrso_t* arr1, arrso_t* arr2, sotinum_t* res, dhelpl
 
     ord_t order;
     // sotinum_t* tmpl;
-    int maxThrds;
 
     // check for dimensions.
     arrso_dimCheck_OO_samesize( arr1, arr2 );
@@ -39,18 +38,10 @@ void arrso_dotproduct_OO_to(arrso_t* arr1, arrso_t* arr2, sotinum_t* res, dhelpl
     int nThrds = 1;
     // #endif
 
-    int N = arr1->size;
-    int istart = id*N/nThrds;
-    int iend = (id+1)*N/nThrds;
-    if (iend>N) iend=N;
 
         
     uint64_t i;
     sotinum_t tmp;
-
-    if (id==0){
-        maxThrds = nThrds;
-    }
 
     tmp = soti_get_tmp( 5, order ,dhl);
     soti_set_r( 0.0, &tmp, dhl);

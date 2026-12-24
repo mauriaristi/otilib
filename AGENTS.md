@@ -99,6 +99,10 @@ conda develop .
    (never in the source tree). Use `OTI_BUILD_EXAMPLES=OFF` to skip examples or
    `OTI_SHARED_LIB=OFF` for a static native-only `liboti.a`. Legacy `GENERATE_CYTHON_OTI` is still
    honored as a fallback default when `OTI_BUILD_PYTHON` is not set.
+   With `-G Ninja` the Cython modules compile while the Fortran libraries are still building (their
+   Cython step has explicit dependencies only, CMake 3.27+); the conda recipe and the Fortran CI
+   matrix use it. The Makefile generator also works. Compile each Fortran module in one target per
+   module directory: two targets writing the same `.mod` race under `-j`.
 4. **Choosing the LAPACK:** `cmake -DOTI_BLA_VENDOR=<vendor> ..` passes `<vendor>` to FindLAPACK
    as `BLA_VENDOR` (`Apple`, `OpenBLAS`, `Generic`, `Intel10_64lp`, ...). Empty (the default)
    uses CMake's search order, which picks the conda OpenBLAS inside the `pyoti` env. The configure

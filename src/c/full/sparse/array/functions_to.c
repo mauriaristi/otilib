@@ -16,8 +16,6 @@ void arrso_erf_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -52,8 +50,6 @@ void arrso_atanh_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -86,8 +82,6 @@ void arrso_asinh_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -120,8 +114,6 @@ void arrso_acosh_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -154,8 +146,6 @@ void arrso_tanh_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -188,8 +178,6 @@ void arrso_cbrt_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -222,8 +210,6 @@ void arrso_sqrt_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -256,8 +242,6 @@ void arrso_cosh_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -290,8 +274,6 @@ void arrso_sinh_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -324,8 +306,6 @@ void arrso_asin_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -358,8 +338,6 @@ void arrso_acos_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -392,8 +370,6 @@ void arrso_atan_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -426,8 +402,6 @@ void arrso_tan_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -460,8 +434,6 @@ void arrso_cos_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -494,8 +466,6 @@ void arrso_sin_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -528,8 +498,6 @@ void arrso_logb_to(arrso_t* arr, double base, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -562,8 +530,6 @@ void arrso_log10_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -596,8 +562,6 @@ void arrso_log_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -630,8 +594,6 @@ void arrso_exp_to(arrso_t* arr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -664,8 +626,6 @@ void arrso_pow_soti_to(arrso_t* arr, sotinum_t* e, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -703,8 +663,6 @@ void arrso_pow_arrso_to(arrso_t* arr, arrso_t* earr, arrso_t* res, dhelpl_t dhl)
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif
@@ -742,8 +700,6 @@ void soti_pow_arrso_to(sotinum_t* a, arrso_t* earr, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = earr->size;
     // #endif
@@ -777,8 +733,6 @@ void arrso_pow_to(arrso_t* arr, double e, arrso_t* res, dhelpl_t dhl){
     // int iend = (id+1)*arr->size/nThrds;
     // if (iend>arr->size) iend=arr->size;
     // #else
-    int id = 0;
-    int nThrds = 1;
     int istart = 0;
     int iend = arr->size;
     // #endif

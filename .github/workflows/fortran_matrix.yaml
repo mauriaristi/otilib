@@ -61,7 +61,7 @@ jobs:
           conda install -y -c conda-forge \
             "gfortran_linux-64=${{ matrix.gfortran_version }}.*" \
             gcc_linux-64 gxx_linux-64 \
-            cmake make libblas liblapack libopenblas
+            cmake ninja libblas liblapack libopenblas
 
       - name: Show compiler versions
         run: |
@@ -71,7 +71,7 @@ jobs:
 
       - name: Configure and build
         run: |
-          cmake -S . -B build \
+          cmake -S . -B build -G Ninja \
             -DCMAKE_C_COMPILER="$CC" \
             -DCMAKE_Fortran_COMPILER="$FC" \
             -DCMAKE_CXX_COMPILER="$CXX" \
@@ -100,7 +100,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ca-certificates curl gpg gcc g++ cmake make libopenblas-dev liblapack-dev
+            ca-certificates curl gpg gcc g++ cmake ninja-build libopenblas-dev liblapack-dev
           curl -fsSL https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB \
             | sudo gpg --dearmor -o /usr/share/keyrings/oneapi-archive-keyring.gpg
           echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" \
@@ -115,7 +115,7 @@ jobs:
           set -u
           ifx --version
           gcc --version
-          cmake -S . -B build \
+          cmake -S . -B build -G Ninja \
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_Fortran_COMPILER=ifx \
             -DCMAKE_CXX_COMPILER=g++ \
@@ -153,7 +153,7 @@ jobs:
         run: |
           FC_BIN="${{ matrix.compiler }}"
           "$FC_BIN" --version
-          cmake -S . -B build \
+          cmake -S . -B build -G Ninja \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_Fortran_COMPILER="$FC_BIN" \
             -DCMAKE_PREFIX_PATH="$OPENBLAS_PREFIX" \

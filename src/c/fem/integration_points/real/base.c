@@ -39,7 +39,7 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
     // ************************************************************************************************
 
     uint64_t i,j;
-    uint64_t npoints, ndim;
+    uint64_t npoints;
     double a=0.0, b=0.0, c=0.0, d=0.0, w=0.0; 
 
     // Depending on the element type, compute the data.
@@ -47,7 +47,6 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
 
         // printf("Initializing elNode.\n");
         npoints = 1;
-        ndim = 1;
         
         // Create as reals
         *xi      = fednum_zeros( npoints );
@@ -67,7 +66,6 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         uint64_t nIntPts = order + 1 ;
 
         // Line element.
-        ndim = 1;
         if (nIntPts <= 1){ // Accepts 0 or 1.
             
             npoints = 1;
@@ -301,7 +299,6 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         uint64_t nIntPts = order + 1;
 
         // Line element.
-        ndim = 1;
         if (nIntPts <= 1){ // Accepts 0 or 1.
             
             npoints = 1;
@@ -531,7 +528,6 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         // printf("Initializing elTriangle.\n");
 
         // Triangular element .
-        ndim = 2;
 
         if (order <= 1){ // Accepts 0 or 1.
 
@@ -796,7 +792,6 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
     } else if (elementType == elTetrahedra){
 
         // Tetrahedral element .
-        ndim = 3;
 
         if (order <= 1){ // Accepts 0 or 1.
 
@@ -917,7 +912,6 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         double w_tmp1 = 0.0;
         double w_tmp2 = 0.0;
 
-        ndim = 2;
 
         // Call the solution for the corresponding 1D line element.
         fem_intPts_real(order, elLine, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp );
@@ -969,7 +963,6 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         double w_tmp1 = 0.0;
         double w_tmp2 = 0.0;
 
-        ndim = 2;
 
         // Call the solution for the corresponding 1D line element.
         fem_intPts_real(order, elLineL, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp );
@@ -1026,7 +1019,6 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         double w_tmp2 = 0.0;
         double w_tmp3 = 0.0;
 
-        ndim = 3;
         
         // Call the solution for the corresponding 1D line element.
         fem_intPts_real(order, elLine, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp );
@@ -1094,7 +1086,6 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         double w_tmp2 = 0.0;
         double w_tmp3 = 0.0;
 
-        ndim = 3;
         
         // Call the solution for the corresponding 1D line element.
         fem_intPts_real(order, elLineL, &xi_tmp, &eta_tmp, &zeta_tmp, &weights_tmp );
@@ -1166,7 +1157,6 @@ int64_t fem_intPts_real( uint64_t order, int64_t elementType,
         double w_tmp1 = 0.0;
         double w_tmp2 = 0.0;
 
-        ndim = 3;
         
         // Call the solution for the corresponding 1D line element.
         fem_intPts_real(order, elTriangle, &xi_tri_tmp, &eta_tri_tmp, &zeta_tri_tmp, &weights_tri_tmp);

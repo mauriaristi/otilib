@@ -3412,7 +3412,7 @@ cpdef abs(object val, object out = None):
   cdef dmat       R, Rres
   cdef matsofe    F, Fres
   cdef sotinum    o, ores
-  cdef coeff_t    r, rres
+  cdef coeff_t    rval, rres
   cdef sotife     f, fres
   cdef coeff_t   crres
   cdef sotinum_t cores
@@ -3500,8 +3500,8 @@ cpdef abs(object val, object out = None):
     # end if 
   elif tval in number_types:
     import math    
-    r    = val
-    rres = math.fabs(r)
+    rval = val
+    rres = math.fabs(rval)
     if res_flag:      
       out = rres
     else:

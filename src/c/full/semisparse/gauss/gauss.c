@@ -1150,7 +1150,7 @@ int feoarrss_matmul_FO_to(const feoarrss_t* a, const oarrss_t* b, feoarrss_t* re
 
     feoarrss_init_empty(&out);
     oarrss_view_temp(&a->arr, nipn, q, &av);
-    status = oarrss_matmul_OO_to(&av, b, &out.arr, dhl);
+    status = oarrss_matmul_2d(&av, b, 0, &out.arr, dhl);
 
     if (status == OTI_OK){
         fe_label(&out, n, m, nip);
@@ -1216,7 +1216,7 @@ int feoarrss_dot_product_FO_to(const feoarrss_t* a, const oarrss_t* b, feoarrss_
     feoarrss_init_empty(&out);
     oarrss_view_temp(&a->arr, nip, N, &av);
     oarrss_view_temp(b, N, 1, &bv);
-    status = oarrss_matmul_OO_to(&av, &bv, &out.arr, dhl);
+    status = oarrss_matmul_2d(&av, &bv, 0, &out.arr, dhl);
 
     if (status == OTI_OK){
         fe_label(&out, 1, 1, nip);
@@ -1306,7 +1306,7 @@ int feoarrss_integrate_to(const feoarrss_t* val, const feoarrss_t* w, oarrss_t* 
     oarrss_view_temp(&w->arr, 1, feoarrss_nip(w), &wv);
     oarrss_view_temp(&val->arr, feoarrss_nip(val), oarrss_ncols(&val->arr), &vv);
 
-    status = oarrss_matmul_OO_to(&wv, &vv, out, dhl);
+    status = oarrss_matmul_2d(&wv, &vv, 0, out, dhl);
 
     if (status == OTI_OK){
         oarrss_set_matrix_shape(out, feoarrss_nrows(val), feoarrss_ncols(val));

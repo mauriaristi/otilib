@@ -1056,7 +1056,7 @@ int fearr_matmul_FO_to(const feoarr_t* a, const oarr_t* b, feoarr_t* res, dhelpl
     status = oarr_view_matrix(&a->arr, nn, q, &av);
 
     if (status == DN_OK){
-        status = oarr_matmul_OO_to(&av, b, &out.arr, dhl);
+        status = dnoa_matmul_2d(&av, b, 0, &out.arr, dhl);
     }
 
     if (status != DN_OK){
@@ -1142,7 +1142,7 @@ int fearr_dot_product_FO_to(const feoarr_t* a, const oarr_t* b, feoarr_t* res,
     }
 
     if (status == DN_OK){
-        status = oarr_matmul_OO_to(&av, &bv, &out.arr, dhl);
+        status = dnoa_matmul_2d(&av, &bv, 0, &out.arr, dhl);
     }
 
     if (status != DN_OK){
@@ -1268,7 +1268,7 @@ int fearr_integrate_to(const feoarr_t* val, const feoarr_t* w, oarr_t* res, dhel
     }
 
     if (status == DN_OK){
-        status = oarr_matmul_OO_to(&wv, &vv, res, dhl);
+        status = dnoa_matmul_2d(&wv, &vv, 0, res, dhl);
     }
 
     if (status != DN_OK){

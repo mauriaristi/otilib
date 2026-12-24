@@ -121,6 +121,13 @@ header, the Fortran module, the Python package and the conda recipe. Use
   and higher orders gain more. Ill-conditioned matrices use the LU factors as before, with the same or a
   shorter time in most cases (up to about 10% longer with few first-order derivatives and Accelerate). The
   real part is bit-identical; derivatives can differ in the last digits.
+- **`matmul` of full SoA arrays:** one `A @ B` of 2-D arrays in `pyoti.full.{dense,semisparse}` computes ranges
+  of result columns in parallel on the OpenMP threads when that is faster than the threads of BLAS. With 8
+  threads on an Apple M4 Pro and 4 or 10 bases at order 2 it is 2.4 to 3.0 times as fast for 48x48 to
+  100x100 and 1.3 to 2.2 times for 128x128 to 200x200 with OpenBLAS, and 1.2 to 1.9 times for 100x100 to
+  200x200 with Accelerate. Small and very large matrices, and products with a real or nearly real left
+  operand, mostly run as before. Results are bit-identical to the serial path. `OMP_NUM_THREADS=1` turns it off;
+  use it when the program calls `matmul` from several threads or processes of its own.
 - **Diagonal `matmul`:** one `A @ B` of 2-D arrays in `pyoti.diagonal.{semisparse,dense}` runs its bases in
   parallel on the OpenMP threads when that is faster than the threads of BLAS. With 8
   threads and 16 bases on an Apple M4 Pro it is 1.9 to 4.9 times as fast for 32x32 to 128x128 and 1.2 times

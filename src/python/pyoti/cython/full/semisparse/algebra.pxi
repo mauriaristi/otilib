@@ -119,6 +119,13 @@ def matmul(lhs, rhs, out=None):
     -------
     oarrss or arrss
         Matrix product; ``out`` itself when it is given.
+
+    Notes
+    -----
+    Ranges of result columns of one large 2-D product run in parallel on the OpenMP threads
+    (``OMP_NUM_THREADS``) when that is faster than the threads of BLAS. A program that already calls
+    ``matmul`` from several threads or processes should set ``OMP_NUM_THREADS=1``, or each call starts its
+    own team of threads.
     """
 
     if isinstance(lhs, _ssfe) or isinstance(rhs, _ssfe):

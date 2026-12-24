@@ -3301,6 +3301,10 @@ static double dnoa_batch_ns(uint64_t n, bases_t k, ord_t trc){
 
 
 // *******************************************************************************************************
+static int dnoa_matmul_2d(const oarr_t* arr1, const oarr_t* arr2, int par, oarr_t* res, dhelpl_t dhl);
+
+
+// *******************************************************************************************************
 // The 2-D product of a batched matmul.
 static int dnoa_core_matmul(const oarr_t* const* x, oarr_t* res, otinum_t* num, const void* arg,
                             dhelpl_t dhl){
@@ -3308,7 +3312,7 @@ static int dnoa_core_matmul(const oarr_t* const* x, oarr_t* res, otinum_t* num, 
     (void)num;
     (void)arg;
 
-    return oarr_matmul_OO_to(x[0], x[1], res, dhl);
+    return dnoa_matmul_2d(x[0], x[1], 0, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -3404,7 +3408,9 @@ static int dnoa_matmul_nd(const oarr_t* a, const oarr_t* b, oarr_t* res, dhelpl_
 // -------------------------------------------------------------------------------------------------------
 
 // *******************************************************************************************************
-int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
+// Two matrices (other ranks: dnoa_matmul_nd()). par: the columns may be computed in parallel (a matmul
+// of the user; the library's own products stay serial).
+static int dnoa_matmul_2d(const oarr_t* arr1, const oarr_t* arr2, int par, oarr_t* res, dhelpl_t dhl){
 
     int32_t L = DNOB_LAYOUT_NONE, both_c = 0;
     const oarr_t *A, *B;
@@ -3415,7 +3421,7 @@ int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelp
     size_t nwork;
     coeff_t* work = NULL;
     dnoa_out_t out;
-    int status;
+    int status, done = 0;
 
     // Any ranks but 2 and 2: numpy.matmul's rules over the batch axes (7c).
     if (arr1 != NULL && arr2 != NULL && res != NULL && (!dnob_is_matrix(arr1) || !dnob_is_matrix(arr2))){
@@ -3437,7 +3443,7 @@ int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelp
     }
 
     if (!both_c){
-        DNOB_IN2(arr1, arr2, res, oarr_matmul_OO_to(c_.in[0], c_.in[1], c_.res, dhl));
+        DNOB_IN2(arr1, arr2, res, dnoa_matmul_2d(c_.in[0], c_.in[1], par, c_.res, dhl));
     }
 
     if (!dnob_is_matrix(arr1) || !dnob_is_matrix(arr2) || oarr_ncols(arr1) != oarr_nrows(arr2)){
@@ -3525,11 +3531,25 @@ int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelp
         int64_t sa = (A->blocks.shape[0] <= 1) ? (int64_t)(nrows * ninner) : oarr_bstride(A);
         int64_t sb = (B->blocks.shape[0] <= 1) ? (int64_t)(ninner * ncols) : oarr_bstride(B);
 
-        memset(out.p_r, 0, out.n * sizeof(coeff_t));
-        status = dnok_matmul_acc(oarr_data(A), sa, oarr_nact(A), 0, atop,
-                                 oarr_data(B), sb, oarr_nact(B), 0, btop,
-                                 out.res_k, trc, nrows, ninner, ncols, 1.0, out.p_r,
-                                 (int64_t)(nrows * ncols), work, dhl);
+        if (par && oti_soa_matmul_cols_try(nrows, ninner, ncols)){
+
+            oti_basis_map_t ma = {OTI_META_DENSE, oarr_nact(A), atop, NULL};
+            oti_basis_map_t mb = {OTI_META_DENSE, oarr_nact(B), btop, NULL};
+
+            status = oti_soa_matmul_cols(oarr_data(A), sa, &ma, atop, oarr_data(B), sb, &mb, btop,
+                                         out.res_k, trc, nrows, ninner, ncols, out.p_r, work, dhl, &done);
+
+        }
+
+        if (!done){
+
+            memset(out.p_r, 0, out.n * sizeof(coeff_t));
+            status = dnok_matmul_acc(oarr_data(A), sa, oarr_nact(A), 0, atop,
+                                     oarr_data(B), sb, oarr_nact(B), 0, btop,
+                                     out.res_k, trc, nrows, ninner, ncols, 1.0, out.p_r,
+                                     (int64_t)(nrows * ncols), work, dhl);
+
+        }
 
     }
 
@@ -3545,6 +3565,15 @@ int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelp
     dnoa_out_end(&out, res, dnoa_prod_act(atop, btop, trc));
 
     return DN_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl){
+
+    return dnoa_matmul_2d(arr1, arr2, 1, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------

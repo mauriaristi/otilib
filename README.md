@@ -261,7 +261,7 @@ Optional packages for full Finite Element (`pyoti.fem`) and sparse-solver suppor
 
 | Variable | Description |
 |---|---|
-| `OMP_NUM_THREADS` | Number of OpenMP threads for elementwise array operations, stacked linear algebra, and the bases of a diagonal `matmul`. |
+| `OMP_NUM_THREADS` | Number of OpenMP threads for elementwise array operations, stacked linear algebra, and a single large `matmul` (its bases in `diagonal`, its result columns in `full.{dense,semisparse}`). |
 | `OPENBLAS_NUM_THREADS` / `MKL_NUM_THREADS` / `VECLIB_MAXIMUM_THREADS` | BLAS/LAPACK threads (depending on the linked vendor) for matrix products and linear algebra. Avoid setting both OpenMP and BLAS thread counts to all CPU cores at once. |
 | `OTI_DENSE_MAX_MB` | Maximum single-buffer allocation (MiB) allowed by `dense` before raising `MemoryError` (default: system physical memory). |
 | `OTI_SS_TABLE_CACHE_MB` | Process-wide memory budget (MiB) for the lazy local product-table cache shared by `semisparse` and `dense` (default: `256`; `0` forces rank fallback). |

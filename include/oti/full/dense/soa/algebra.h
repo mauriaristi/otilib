@@ -9,8 +9,8 @@
 // larger truncation order, and act_order min(act_1 + act_2, trc) for products, trc for functions.
 //
 // Parallelism: elementwise kernels split the elements over OpenMP threads (disjoint ranges, so no
-// two threads write the same memory); matmul and the linear algebra rely on BLAS threading instead.
-// Never nest the two.
+// two threads write the same memory); the linear algebra relies on BLAS threading instead. One matmul may
+// split its result columns over OpenMP threads, with BLAS serial inside them. Never nest the two.
 
 
 // -------------------------------------------------------------------------------------------------------
@@ -601,7 +601,10 @@ int oarr_pow_to(const oarr_t* arr1, coeff_t e, oarr_t* res, dhelpl_t dhl);
  * @brief Matrix product arr1 x arr2 with numpy.matmul's shapes (7c).
  *
  * Two matrices: @p arr1 is n x m and @p arr2 is m x p; the product uses oarr_kernel_matmul_acc()
- * (BLAS dgemm per order). Other ranks >= 1: a 1-D @p arr1 is a row and a 1-D @p arr2 a column, the
+ * (BLAS dgemm per order), with ranges of result columns in parallel on the threads of the default
+ * context (OpenMP: OMP_NUM_THREADS) when an estimate says it is faster than the threads of BLAS. A program
+ * that calls it from several threads of its own (not OpenMP) should set OMP_NUM_THREADS=1, or each call
+ * starts its own team. Other ranks >= 1: a 1-D @p arr1 is a row and a 1-D @p arr2 a column, the
  * promoted axis removed from the result (1-D x 1-D gives a 0-D array); the leading (batch) axes
  * broadcast (NumPy rules) and every matrix of the batch is the 2-D product, run over whole matrices in
  * parallel (oti_parallel_for_blas()) with the same values at any thread count.

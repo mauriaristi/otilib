@@ -3179,13 +3179,18 @@ static double oarrss_batch_ns(uint64_t n, bases_t k, ord_t trc){
 
 
 // *******************************************************************************************************
+static int oarrss_matmul_2d(const oarrss_t* arr1, const oarrss_t* arr2, int par, oarrss_t* res,
+                            dhelpl_t dhl);
+
+
+// *******************************************************************************************************
 static int oarrss_core_matmul(const oarrss_t* const* x, oarrss_t* res, ssotinum_t* num,
                               const void* arg, dhelpl_t dhl){
 
     (void)num;
     (void)arg;
 
-    return oarrss_matmul_OO_to(x[0], x[1], res, dhl);
+    return oarrss_matmul_2d(x[0], x[1], 0, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -3293,7 +3298,10 @@ static int oarrss_matmul_nd(const oarrss_t* a, const oarrss_t* b, oarrss_t* res,
 // -------------------------------------------------------------------------------------------------------
 
 // *******************************************************************************************************
-int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl){
+// Two matrices (other ranks: oarrss_matmul_nd()). par: the columns may be computed in parallel (a matmul
+// of the user; the library's own products stay serial).
+static int oarrss_matmul_2d(const oarrss_t* arr1, const oarrss_t* arr2, int par, oarrss_t* res,
+                            dhelpl_t dhl){
 
     sshelp_ws_t* ws = ssoti_ws();
     oarrss_t a_pack, b_pack;
@@ -3308,7 +3316,7 @@ int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* re
     coeff_t *R = NULL, *work, *p_buf = NULL;
     uint64_t nrows, ninner, ncols;
     int32_t sh_layout, src_layout = ND_LAYOUT_F, out_layout = ND_LAYOUT_F;
-    int status = OTI_OK, direct, use_c_cc = 0;
+    int status = OTI_OK, direct, use_c_cc = 0, done = 0;
 
     if (!oarrss_res_writeable_a(res)){
         return OTI_ERR_READONLY;
@@ -3338,7 +3346,7 @@ int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* re
         oarrss_t local;
 
         oarrss_init_empty(&local);
-        status = oarrss_matmul_OO_to(arr1, arr2, &local, dhl);
+        status = oarrss_matmul_2d(arr1, arr2, par, &local, dhl);
 
         if (status == OTI_OK){
             status = oarrss_store(&local, res);
@@ -3520,11 +3528,25 @@ int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* re
 
     }
 
-    if (needR > 0){
+    par = par && oti_soa_matmul_cols_try(nrows, ninner, ncols);
+
+    if (par && use_c_cc){
+        status = oti_soa_matmul_cols(d2, (int64_t)(ninner * ncols), &mb, btop,
+                                     d1, (int64_t)(nrows * ninner), &ma, atop, nu, trc, ncols, ninner,
+                                     nrows, R, (needWork > 0) ? work : NULL, dhl, &done);
+    } else if (par){
+        status = oti_soa_matmul_cols(d1, (int64_t)(nrows * ninner), &ma, atop,
+                                     d2, (int64_t)(ninner * ncols), &mb, btop, nu, trc, nrows, ninner,
+                                     ncols, R, (needWork > 0) ? work : NULL, dhl, &done);
+    }
+
+    if (!done && needR > 0){
         memset(R, 0, needR * sizeof(coeff_t));
     }
 
-    if (use_c_cc){
+    if (done){
+        // R holds the product, or status its error.
+    } else if (use_c_cc){
         status = oti_soa_matmul_acc(d2, (int64_t)(ninner * ncols), &mb, 0, btop,
                                     d1, (int64_t)(nrows * ninner), &ma, 0, atop,
                                     nu, trc, ncols, ninner, nrows, 1.0,
@@ -3583,6 +3605,15 @@ cleanup:
     oarrss_free(&b_pack);
 
     return status;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+int oarrss_matmul_OO_to(const oarrss_t* arr1, const oarrss_t* arr2, oarrss_t* res, dhelpl_t dhl){
+
+    return oarrss_matmul_2d(arr1, arr2, 1, res, dhl);
 
 }
 // -------------------------------------------------------------------------------------------------------

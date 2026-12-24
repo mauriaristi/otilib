@@ -520,8 +520,9 @@ int oarrss_pow_to(const oarrss_t* arr1, coeff_t e, oarrss_t* res, dhelpl_t dhl);
 /**
  * @brief Matrix product arr1 x arr2.
  *
- * @p arr1 is n x m and @p arr2 is m x p. Uses oarrss_kernel_matmul_acc() (BLAS dgemm).
- * 
+ * @p arr1 is n x m and @p arr2 is m x p. Uses oti_soa_matmul_acc() (BLAS dgemm), or
+ * oti_soa_matmul_cols() with ranges of result columns in parallel, as oarr_matmul_OO_to().
+ *
  * @param[in]     arr1 First operand.
  * @param[in]     arr2 Second operand.
  * @param[in,out] res  Result, n x p; may alias an operand.

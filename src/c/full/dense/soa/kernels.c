@@ -32,6 +32,35 @@
 #define DNOK_DIV_TILE_MAX DNOK_CHUNK_ELEMS
 #define DNOK_DIV_BLOCKS 64
 
+/// Columns of one matmul in parallel (dnok_mmc_plan()). Most chunks; least columns per chunk (a multiple of
+/// the width of the dgemm kernels; with Accelerate 8 changed results); most inner dimension except with
+/// Accelerate (from 513 OpenBLAS rounds differently with 1 and with several threads, and its blocks are
+/// smaller on x86).
+#define DNOK_MMC_CHUNKS            8
+#define DNOK_MMC_WIDTH             8
+#define DNOK_MMC_ACCEL_WIDTH      16
+#define DNOK_MMC_MAX_INNER       256
+
+/// Its cost model: nanoseconds per dgemm call and per multiply-add, least estimated time, nonzero
+/// blocks of A that count as few and products per block that count as many, multiply-adds per thread that a
+/// threaded dgemm loses to overhead.
+#define DNOK_MMC_NS_CALL        25.0
+#define DNOK_MMC_NS_MAC         0.05
+#define DNOK_MMC_MIN_NS        4.0e4
+#define DNOK_MMC_FEW_BLOCKS      8.0
+#define DNOK_MMC_WIDE_PAIRS      6.0
+#define DNOK_MMC_BLAS_LOSS    3.25e4
+
+/// The same with Accelerate, whose matrix units are shared by cores: least and most multiply-adds of a
+/// block product, least of all of them, speedup of its own threads, least block products for a speedup of
+/// DNOK_MMC_ACCEL_FEW or less.
+#define DNOK_MMC_ACCEL_MACS    9.0e5
+#define DNOK_MMC_ACCEL_MAX     3.0e7
+#define DNOK_MMC_ACCEL_TOTAL   2.5e7
+#define DNOK_MMC_ACCEL_SPEEDUP   2.0
+#define DNOK_MMC_ACCEL_FEW       4.0
+#define DNOK_MMC_ACCEL_PAIRS    20.0
+
 /// Runs of up to this many elements zero a whole order at once in dnok_div_real().
 #define DNOK_DIV_SHORT 64
 
@@ -158,9 +187,27 @@ static inline void dnok_tuple_reset(bases_t* u, ord_t p){
 // Tells whether n reals are all zero.
 static inline int dnok_all_zero(const coeff_t* x, uint64_t n){
 
-    uint64_t e;
+    uint64_t e = 0;
+    int j, nz;
 
-    for (e = 0; e < n; e++){
+    if (n > 0 && x[0] != 0.0){
+        return 0;
+    }
+
+    // Groups of 16 without a branch inside: the compiler vectorizes them.
+    for (; e + 16 <= n; e += 16){
+
+        for (nz = 0, j = 0; j < 16; j++){
+            nz |= (x[e + j] != 0.0);
+        }
+
+        if (nz){
+            return 0;
+        }
+
+    }
+
+    for (; e < n; e++){
 
         if (x[e] != 0.0){
             return 0;
@@ -951,10 +998,9 @@ int oti_soa_matmul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, 
         return status;
     }
 
-    // The order-q blocks of B are read, and those of R written, as one F matrix of ncols * N_q
-    // columns: their block strides must be the matrix sizes; A's blocks are column-major nrows x
-    // ninner matrices at any stride from that size.
-    if (sa < (int64_t)ma_sz || sb != (int64_t)(ninner * ncols) || sr != (int64_t)mr){
+    // The order-q blocks of B are read as one F matrix of ncols * N_q columns: their block stride must
+    // be the matrix size. The blocks of A and R are column-major matrices at any stride from their size.
+    if (sa < (int64_t)ma_sz || sb != (int64_t)(ninner * ncols) || sr < (int64_t)mr){
         return DN_ERR_ARGUMENT;
     }
 
@@ -1002,7 +1048,7 @@ int oti_soa_matmul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, 
 
                 ui_idx = (mpa != NULL) ? mpa[bp + i] : i;
 
-                if (p == 0 && mpb == NULL){
+                if (p == 0 && mpb == NULL && (sr == (int64_t)mr || Nq == 1)){
 
                     // Identity product index and contiguous B blocks in R: direct dgemm.
                     Rd = R + (int64_t)bpq * sr;
@@ -1011,14 +1057,14 @@ int oti_soa_matmul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, 
 
                 } else if (p == 0){
 
-                    // B is a non-prefix subset of U: multiply into scratch and scatter per block.
+                    // B is a non-prefix subset of U, or R has gaps: multiply into scratch and scatter.
                     oti_dgemm('N', 'N', (int)nrows, (int)(ncols * Nq), (int)ninner, alpha, Ai,
                               (int)nrows, Bq, (int)ninner, 0.0, work, (int)nrows);
 
                     for (j = 0; j < Nq; j++){
 
                         Wj = work + j * mr;
-                        Rd = R + (int64_t)(bpq + mpb[bq + j]) * sr;
+                        Rd = R + (int64_t)(bpq + ((mpb != NULL) ? mpb[bq + j] : j)) * sr;
 
                         for (e = 0; e < mr; e++){
                             Rd[e] += Wj[e];
@@ -1081,6 +1127,270 @@ int oti_soa_matmul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, 
     }
 
     return DN_OK;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// One matrix product split by columns: chunk c of nch computes columns [c * ncols / nch,
+// (c + 1) * ncols / nch) of every block of R.
+typedef struct {
+    const coeff_t *A, *B;
+    coeff_t *R, *Bc, *work;       // Bc: copy of B, grouped by chunk. work: scratch, grouped by chunk.
+    const oti_basis_map_t *ma, *mb;
+    int64_t  sa, sb, sr;
+    uint64_t nrows, ninner, ncols, nch, nb, nr;  // nb, nr: blocks of B read and of R written.
+    ndir_t   maxNq;
+    bases_t  k;
+    ord_t    ahi, bhi, trc;
+    dhelpl_t dhl;
+} dnok_mmc_t;
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+static int dnok_mmc_chunk(void* arg, int64_t chunk, int32_t worker){
+
+    const dnok_mmc_t* g = (const dnok_mmc_t*)arg;
+    uint64_t c0 = (uint64_t)chunk * g->ncols / g->nch, b;
+    uint64_t nc = ((uint64_t)chunk + 1) * g->ncols / g->nch - c0;
+    uint64_t szb = g->ninner * nc, szr = g->nrows * nc;
+    coeff_t* Bc = g->Bc + g->ninner * c0 * g->nb;
+    coeff_t* Rc = g->R + g->nrows * c0;
+
+    (void)worker;
+
+    // The kernel hands the blocks of one order of B to one dgemm: copy the columns next to each other.
+    for (b = 0; b < g->nb; b++){
+        memcpy(Bc + b * szb, g->B + (int64_t)b * g->sb + g->ninner * c0, (size_t)szb * sizeof(coeff_t));
+    }
+
+    for (b = 0; b < g->nr; b++){
+        memset(Rc + (int64_t)b * g->sr, 0, (size_t)szr * sizeof(coeff_t));
+    }
+
+    return oti_soa_matmul_acc(g->A, g->sa, g->ma, 0, g->ahi, Bc, (int64_t)szb, g->mb, 0, g->bhi, g->k,
+                              g->trc, g->nrows, g->ninner, nc, 1.0, Rc, g->sr,
+                              g->work + g->nrows * c0 * g->maxNq, g->dhl);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Tells from 16 of its n >= 16 entries whether a block looks zero: a guess for the cost estimate only.
+static inline int dnok_mmc_looks_zero(const coeff_t* x, uint64_t n){
+
+    uint64_t step = n / 16, e;
+
+    for (e = 0; e < 16; e++){
+
+        if (x[e * step] != 0.0){
+            return 0;
+        }
+
+    }
+
+    return 1;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Workers and chunks for the columns of one product, or 0 to keep the serial path, where BLAS may use its
+// own threads. The limits were measured on an Apple M4 Pro. The number of chunks depends on ncols and the
+// BLAS only, and none is narrower than its least width: narrower products can round differently.
+static int32_t dnok_mmc_plan(const dnok_mmc_t* g, int64_t* p_nch){
+
+    double macs = (double)g->nrows * (double)g->ninner * (double)g->ncols, ns = 0.0, speedup, blas, wmax;
+    uint64_t wmin, b, b1;
+    int64_t nch;
+    int32_t w = 0;
+    int accel, pass;
+    ord_t p, q;
+
+    if (!oti_soa_matmul_cols_try(g->nrows, g->ninner, g->ncols)
+        || (oti_blas_caps() & (OTI_BLAS_CAP_LOCAL_CONTROL | OTI_BLAS_CAP_OMP_NESTED)) == 0){
+        return 0;
+    }
+
+    // Block products, first with every block of A, then without those that look zero (the kernel skips
+    // zero blocks).
+    for (pass = 0; pass < 2; pass++){
+
+        double pairs = 0.0, calls = 0.0, blocks = 0.0;
+
+        for (p = 0; p <= g->ahi; p++){
+
+            double na = (double)sshelp_ndir_order(g->ma->nbases, p);
+
+            if (pass == 1){
+
+                b1 = dnob_nblocks(g->ma->nbases, p);
+
+                for (b = b1 - (uint64_t)na, na = 0.0; b < b1; b++){
+                    na += dnok_mmc_looks_zero(g->A + (int64_t)b * g->sa, g->nrows * g->ninner) ? 0.0 : 1.0;
+                }
+
+            }
+
+            blocks += na;
+
+            for (q = 0; q <= g->bhi && p + q <= g->trc; q++){
+
+                pairs += na * (double)sshelp_ndir_order(g->mb->nbases, q);
+                calls += na;
+
+                if (q == g->bhi){
+                    break;
+                }
+
+            }
+
+            if (p == g->ahi){
+                break;
+            }
+
+        }
+
+        ns = calls * DNOK_MMC_NS_CALL + pairs * DNOK_MMC_NS_MAC * macs;
+
+        // A real A, or few nonzero directions: few wide dgemm calls, which the threads of BLAS do better.
+        if (ns < DNOK_MMC_MIN_NS
+            || (blocks <= DNOK_MMC_FEW_BLOCKS && pairs >= DNOK_MMC_WIDE_PAIRS * blocks)){
+            return 0;
+        }
+
+        accel = (oti_lapack_provider()->vendor == OTI_LAPACK_VENDOR_ACCELERATE);
+        wmin  = accel ? DNOK_MMC_ACCEL_WIDTH : DNOK_MMC_WIDTH;
+        nch   = (int64_t)(g->ncols / wmin);
+
+        if (nch > DNOK_MMC_CHUNKS){
+            nch = DNOK_MMC_CHUNKS;
+        }
+
+        if (nch < 2 || (!accel && g->ninner > DNOK_MMC_MAX_INNER)){
+            return 0;
+        }
+
+        // The threads of BLAS (as many as ours, if the user did not say otherwise) do as well with very large
+        // matrices, but gain little from more than DNOK_MMC_CHUNKS. 1.25 is the margin of the estimate.
+        wmax    = (double)oti_exec_max_workers(NULL);
+        speedup = (double)nch / ceil((double)nch / wmax);
+        wmax    = (wmax > DNOK_MMC_CHUNKS) ? DNOK_MMC_CHUNKS : wmax;
+        blas    = accel ? DNOK_MMC_ACCEL_SPEEDUP
+                        : 1.25 * wmax / (1.0 + DNOK_MMC_BLAS_LOSS * wmax * wmax / macs);
+
+        if (speedup <= blas){
+            return 0;
+        }
+
+        if (accel && (macs < DNOK_MMC_ACCEL_MACS || macs > DNOK_MMC_ACCEL_MAX
+                      || pairs * macs < DNOK_MMC_ACCEL_TOTAL
+                      || (speedup <= DNOK_MMC_ACCEL_FEW && pairs < DNOK_MMC_ACCEL_PAIRS))){
+            return 0;
+        }
+
+        *p_nch = nch;
+        w = oti_exec_plan(NULL, nch, 1, ns / (double)nch);
+
+        if (w < 2){
+            return 0;
+        }
+
+    }
+
+    return w;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Matrix product with its columns in parallel (include/oti/full/dense/soa/kernels.h).
+int oti_soa_matmul_cols(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, ord_t ahi,
+                        const coeff_t* B, int64_t sb, const oti_basis_map_t* mb, ord_t bhi, bases_t k,
+                        ord_t trc, uint64_t nrows, uint64_t ninner, uint64_t ncols, coeff_t* R,
+                        coeff_t* work, dhelpl_t dhl, int* p_done){
+    DN_ASSERT_NN(A);
+    DN_ASSERT_NN(ma);
+    DN_ASSERT_NN(B);
+    DN_ASSERT_NN(mb);
+    DN_ASSERT_NN(R);
+    DN_ASSERT_NN(p_done);
+
+    dnok_mmc_t g;
+    oti_ctx run;
+    int64_t nch;
+    int32_t workers;
+    uint64_t need, i;
+    coeff_t* buf;
+    ord_t q;
+    int status;
+
+    *p_done = 0;
+
+    if (ahi > trc){ ahi = trc; }
+    if (bhi > trc){ bhi = trc; }
+
+    g.A = A;           g.sa = sa;         g.ma = ma;     g.ahi = ahi;
+    g.B = B;           g.sb = sb;         g.mb = mb;     g.bhi = bhi;
+    g.R = R;           g.sr = (int64_t)(nrows * ncols);
+    g.nrows = nrows;   g.ninner = ninner; g.ncols = ncols;
+    g.k = k;           g.trc = trc;       g.dhl = dhl;
+
+    workers = dnok_mmc_plan(&g, &nch);
+
+    if (workers < 2){
+        return DN_OK;
+    }
+
+    g.nch   = (uint64_t)nch;
+    g.nb    = dnob_nblocks(mb->nbases, bhi);
+    g.nr    = dnob_nblocks(k, trc);
+    g.maxNq = 1;
+
+    for (q = 1; q <= bhi; q++){
+
+        ndir_t Nq = sshelp_ndir_order(mb->nbases, q);
+
+        if (Nq > g.maxNq){
+            g.maxNq = Nq;
+        }
+
+        if (q == bhi){
+            break;
+        }
+
+    }
+
+    // Scratch the size of B, and of `work` when the caller has none. Without memory: the serial path.
+    need = ninner * ncols * g.nb;
+    i    = (work == NULL) ? nrows * ncols * g.maxNq : 0;
+
+    if (need > SIZE_MAX / sizeof(coeff_t) - i){
+        return DN_OK;
+    }
+
+    buf = (coeff_t*)malloc((size_t)(need + i) * sizeof(coeff_t));
+
+    if (buf == NULL){
+        return DN_OK;
+    }
+
+    g.Bc   = buf;
+    g.work = (work == NULL) ? buf + need : work;
+
+    run = *oti_ctx_default();
+    run.exec.nthreads = workers;
+    status  = oti_parallel_for_blas(&run, nch, dnok_mmc_chunk, &g);
+    *p_done = 1;
+
+    free(buf);
+
+    return status;
 
 }
 // -------------------------------------------------------------------------------------------------------

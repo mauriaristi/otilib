@@ -940,7 +940,7 @@ static int oarrss_det_bird(const oarrss_t* A, ssotinum_t* res, dhelpl_t dhl){
         }
 
         oarrss_set_act_order(&M, oarrss_act_order(&F));
-        status = oarrss_matmul_OO_to(&M, &As, &F, dhl);
+        status = oarrss_matmul_2d(&M, &As, 0, &F, dhl);
 
     }
 

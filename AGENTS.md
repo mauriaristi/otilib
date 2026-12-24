@@ -460,8 +460,8 @@ these local documents and are for context only.
   constants are declared in `dense.pxi` only to avoid duplicate Cython enum names.
 - **OpenMP vs. threaded BLAS: don't nest them.** Elementwise operations (scalar kernels run over
   array elements) parallelize with OpenMP; SoA `matmul` and `solve`/`inv`/`det` (one `dgemm` /
-  `dgetrf` per order) rely on BLAS's own threading instead (exception: the bases of one diagonal
-  `matmul`, with BLAS kept serial inside the workers). Running both nested oversubscribes the
+  `dgetrf` per order) rely on BLAS's own threading instead (exceptions: the bases of one diagonal
+  `matmul` and the result columns of one full `matmul`, with BLAS kept serial inside the workers). Running both nested oversubscribes the
   machine. Set `OMP_NUM_THREADS` for the OpenMP side and `OPENBLAS_NUM_THREADS` /
   `VECLIB_MAXIMUM_THREADS` (OpenBLAS / Accelerate, matching the linked LAPACK vendor -- see
   "Choosing the LAPACK" above) for the BLAS side; don't set both to the machine's full core count
@@ -657,8 +657,16 @@ these local documents and are for context only.
     inside an enclosing parallel region). Results are bit-identical for every thread count.
   - AoS loops run in chunks of 16 from 64 elements (matmul: chunks of 4 from 16 outputs). Sums,
     negation, scaling and transpose are serial.
-  - `matmul` and `solve` / `inv` / `det` rely on BLAS/LAPACK threads; the semi-sparse "don't nest
-    them" rule applies.
+  - `solve` / `inv` / `det` rely on BLAS/LAPACK threads; the semi-sparse "don't nest them" rule applies.
+  - One 2-D `matmul`, dense and semi-sparse, may compute ranges of its result columns in parallel, with BLAS
+    serial in the workers (`oti_soa_matmul_cols()` in `dense/soa/kernels.c`). `dnok_mmc_plan` keeps the serial
+    path when BLAS's own threads do as well: small, thin or very large products, and a left operand with few
+    nonzero blocks times many blocks. Its limits were fitted on an M4 Pro at 2 to 14 threads. Both paths must
+    give the same bytes: the column ranges depend on the size and the BLAS only, never on the thread count,
+    with at least 8 columns (16 with Accelerate, which rounds narrower products differently). Beyond an inner
+    dimension of 512 OpenBLAS itself rounds differently with 1 and with several threads, so the inner dimension
+    is limited to 256 there. The products inside `det`, Gauss arrays and stacks pass `par = 0`; threading
+    anything else needs a decision.
 - **AoS keeps per-element orders; SoA has one trc.** Converting an AoS array (or a sparse `arrso_t`)
   with mixed element truncation orders to SoA zero-extends every element to the largest trc. A
   product or linear algebra computed in SoA (`arro_solve_to` / `arro_inv_to` / `arro_det_to`, and the
@@ -919,6 +927,7 @@ ctest --output-on-failure
 ./tests/c/test_c_dense_soa         # oarr_t (SoA) vs the arrso_t oracle and semi-sparse
 ./tests/c/test_c_dense_linalg      # LU / solve / inv / det of oarr_t
 ./tests/c/test_c_inv_tangent       # tangent solves of inv and inverse of det, dense and semi-sparse, at all condition numbers
+./tests/c/test_c_matmul_parallel   # one full matmul with its columns in parallel: same bytes as serial
 ./tests/c/test_c_dense_aos         # arro_t (AoS) vs arrso_t / arrss_t, mixed element orders
 ./tests/c/test_c_dense_utils       # extract, trunc_sub/matmul, dot_product, rom_eval, global layouts,
                                    #   moving_average, interp1d

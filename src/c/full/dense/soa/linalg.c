@@ -1326,7 +1326,7 @@ static int dnol_det_bird(const oarr_t* A, otinum_t* res, dhelpl_t dhl){
         }
 
         oarr_set_act_order(&M, oarr_act_order(&F));
-        status = oarr_matmul_OO_to(&M, A, &F, dhl);
+        status = dnoa_matmul_2d(&M, A, 0, &F, dhl);
 
     }
 

@@ -179,8 +179,8 @@ int oti_soa_matmul_fits(bases_t kb, ord_t blo, ord_t bhi, uint64_t nrows, uint64
  *
  * Reads A and B in place at their own local block offsets (mapping local directions through ma->map
  * and mb->map when non-NULL). When p == 0 and mb->map != NULL, multiplies into @p work and scatters
- * into R at union indices; when mb->map == NULL, multiplies straight into R. Zero-blocks of A are
- * skipped.
+ * into R at union indices; when mb->map == NULL, multiplies straight into R (if its blocks are
+ * contiguous). Zero-blocks of A are skipped.
  *
  * @param[in]     A      Operand A block 0 pointer (column-major nrows x ninner matrices).
  * @param[in]     sa     Block stride of A in reals (>= nrows * ninner).
@@ -199,9 +199,9 @@ int oti_soa_matmul_fits(bases_t kb, ord_t blo, ord_t bhi, uint64_t nrows, uint64
  * @param[in]     ncols  Columns of B and R.
  * @param[in]     alpha  Scalar multiplier.
  * @param[in,out] R      Result block 0 pointer over (k, trc) (column-major nrows x ncols matrices).
- * @param[in]     sr     Block stride of R in reals (== nrows * ncols).
+ * @param[in]     sr     Block stride of R in reals (>= nrows * ncols).
  * @param[in,out] work   Scratch of nrows * ncols * max_{q in [blo, bhi]} N_q(mb->nbases) reals
- *                       (may be NULL when ahi == 0 and mb->map == NULL, or when empty).
+ *                       (may be NULL when ahi == 0, mb->map == NULL and sr == nrows * ncols, or when empty).
  * @param[in]     dhl    Direction helper list.
  *
  * @return OTI_OK, OTI_ERR_SIZE (LAPACK int bounds), or OTI_ERR_ARGUMENT (strides).
@@ -210,6 +210,61 @@ int oti_soa_matmul_acc(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, 
                        const coeff_t* B, int64_t sb, const oti_basis_map_t* mb, ord_t blo, ord_t bhi,
                        bases_t k, ord_t trc, uint64_t nrows, uint64_t ninner, uint64_t ncols,
                        coeff_t alpha, coeff_t* R, int64_t sr, coeff_t* work, dhelpl_t dhl);
+// -------------------------------------------------------------------------------------------------------
+
+
+/// Least rows, inner dimension and columns of a product for oti_soa_matmul_cols(): thinner ones stay serial.
+#define OTI_SOA_MATMUL_COLS_MIN 16
+
+
+/**
+ * @brief Cheap test before oti_soa_matmul_cols(), which would refuse a product this rejects.
+ *
+ * @param[in] nrows  Rows of A and R.
+ * @param[in] ninner Columns of A / rows of B.
+ * @param[in] ncols  Columns of B and R.
+ *
+ * @return 1 if every dimension is large enough, else 0.
+ */
+static inline int oti_soa_matmul_cols_try(uint64_t nrows, uint64_t ninner, uint64_t ncols){
+    return nrows >= OTI_SOA_MATMUL_COLS_MIN && ninner >= OTI_SOA_MATMUL_COLS_MIN
+           && ncols >= OTI_SOA_MATMUL_COLS_MIN;
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+/**
+ * @brief Matrix product R = A * B over (k, trc) with ranges of its columns in parallel, when that is faster.
+ *
+ * Runs on the threads of the default context (OpenMP: OMP_NUM_THREADS) with BLAS serial in the workers.
+ * An estimate decides; when it says no (small, thin or very large products, one thread, inside a parallel
+ * region), or without memory for a copy of B, it leaves R alone and sets @p p_done to 0: the caller then
+ * zeroes R and calls oti_soa_matmul_acc(). Both ways give the same result.
+ *
+ * @param[in]     A      As in oti_soa_matmul_acc().
+ * @param[in]     sa     As in oti_soa_matmul_acc().
+ * @param[in]     ma     As in oti_soa_matmul_acc().
+ * @param[in]     ahi    Last order of A (orders start at 0).
+ * @param[in]     B      As in oti_soa_matmul_acc().
+ * @param[in]     sb     Block stride of B in reals (>= ninner * ncols).
+ * @param[in]     mb     As in oti_soa_matmul_acc().
+ * @param[in]     bhi    Last order of B (orders start at 0).
+ * @param[in]     k      Union basis count.
+ * @param[in]     trc    Result truncation order.
+ * @param[in]     nrows  Rows of A and R.
+ * @param[in]     ninner Columns of A / rows of B.
+ * @param[in]     ncols  Columns of B and R.
+ * @param[out]    R      Result blocks over (k, trc), nrows * ncols reals each, contiguous; overwritten.
+ * @param[in,out] work   Scratch as in oti_soa_matmul_acc(), or NULL to allocate it if needed.
+ * @param[in]     dhl    Direction helper list.
+ * @param[out]    p_done 1 if R holds the product, 0 if the caller must compute it.
+ *
+ * @return As oti_soa_matmul_acc().
+ */
+int oti_soa_matmul_cols(const coeff_t* A, int64_t sa, const oti_basis_map_t* ma, ord_t ahi,
+                        const coeff_t* B, int64_t sb, const oti_basis_map_t* mb, ord_t bhi, bases_t k,
+                        ord_t trc, uint64_t nrows, uint64_t ninner, uint64_t ncols, coeff_t* R,
+                        coeff_t* work, dhelpl_t dhl, int* p_done);
 // -------------------------------------------------------------------------------------------------------
 
 

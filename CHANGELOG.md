@@ -11,181 +11,7 @@ header, the Fortran module, the Python package and the conda recipe. Use
 
 ## [Unreleased]
 
-### Added
-
-- **Diagonal OTI algebras (`pyoti.diagonal.semisparse`, `pyoti.diagonal.dense`):**
-  - Truncated-interaction OTI algebras ($e_i e_j = 0$ for $i \neq j$) with strictly linear
-    $1 + k \cdot m$ storage, order-major layout, zero precomputed multiplication tables, and zero
-    `dhelpl_t` dependency in arithmetic, elementary functions, linear algebra, and `rom_eval`.
-  - Metadata kinds `OTI_META_DIAG_DENSE = 2` and `OTI_META_DIAG_BASES = 3` (reserving
-    `OTI_META_DIAG_SPARSE = 4` for future per-basis orders) with family checks in `oti_meta_fits()`.
-  - Diagonal semi-sparse (`dssotinum`, `oarrdss`, `arrdss`, `dssotife`, `oarrdssfe`,
-    `csr_matrix`/`lil_matrix`, `elm_help`) and diagonal dense (`dotinum` without `p_bases`, `domat`
-    reusing the shared `oarrdss_*` SoA engine, `arrdo`, `dotife`, `domatfe`, `csr_matrix`/
-    `lil_matrix`, `elm_help`) with full v2.0.0 parity: n-D `ndarr_t` indexing/views/broadcasting,
-    read-only `.real` / `get_block`, PEP 3118 & DLPack exports, Tier-1 batched `dgetrs` and Tier-2
-    residual-lifting linear algebra, unified `rom_eval`, and `residual.py` integration.
-  - Closed-form hockey-stick conversions (`rank(u,...,u) = C(u+p, p) - 1`) between diagonal and
-    `full.{dense,semisparse,sparse}` (lossless embedding diagonal -> full; pure-direction
-    projection full -> diagonal).
-  - `'OTG'` v1 binary save/read format (`DGIO_SUB_BASES = 1`, `DGIO_SUB_DENSE = 2`, UTF-8 paths,
-    pre-allocation bounds validation).
-  - `examples/python/fem_twc.py` support for `--algebra diagonal-semisparse` (alias `diagonal`) and
-    `--algebra diagonal-dense`, plus `tools/bench_diagonal.py` covering plain `(k, m)` sweeps,
-    equivalent pure-derivative runs, matched total-derivative-count comparisons, conversions,
-    `fem_twc.py`, and multi-thread scaling.
-
-### Changed
-
-- **Package & source-tree layout:** Organized algebras under `full/{dense,semisparse,sparse}` and
-  `diagonal/{dense,semisparse}` across `include/oti/`, `src/c/`, `include/pyoti/`, and
-  `src/python/pyoti/`. `pyoti/__init__.py` registers `sys.modules` compatibility aliases for
-  `pyoti.{dense,semisparse,sparse}` pointing to `pyoti.full.*` (zero duplicate `.so`s), and
-  1-line forwarding headers remain at `include/oti/{dense,semisparse,sparse,diagonal}.h`.
-  `pyoti.diagonal` exposes submodules only (`dense`, `semisparse`).
-
-- **Faster, quieter builds:** the conda recipe and the Fortran compiler matrix use Ninja, Cython modules
-  no longer wait for the Fortran libraries (CMake 3.27+), and `otim3n4.f90` compiles with `-O2` plus the
-  vectorizer and `-O3`'s inlining limits (about half the compile time, no slower at run time). Removed
-  about 240 C warnings (unused variables, formats, missing prototypes) from the sources and the static
-  code generator, and the macOS `compact unwind` linker warnings of gfortran objects.
-
-### Fixed
-
-- **Parallel build race:** `real_utils`, `master_parameters`, `otistatic` and `otiarrinter` compiled the
-  same Fortran modules into one directory, so `make -j` failed at random (`Cannot rename module file`,
-  `Error copying Fortran module`). Only `otistatic` compiles them now; `libreal_utils.a` and
-  `libmaster_parameters.a` are no longer built.
-- **`pyoti.sparse.abs()` of a real array** raised `AttributeError`.
-- **Truncated `matso` files:** reading a file shorter than its header states stops with an error instead
-  of using uninitialized data.
-- **Static `*_get_order_address()` / `*_get_ndir_order()`** return `NULL` / 0 for an order the type does
-  not hold, instead of an uninitialized value.
-- **Semi-sparse arrays silently lost coefficients with large base labels:** `array(z)`, `array([z])`
-  and `A[i] = z` in `pyoti.semisparse` (`oarrss_from_ssoti_to()`, `oarrss_set_item()`,
-  `oarrss_index_set_o()`) dropped every direction whose global index does not fit in 64 bits (e.g.
-  labels 999 and 1000 at order 8) without an error. `oarrss_put_elem()` now maps directions between
-  the two local layouts and never forms a global index.
-- **Diagonal C element writes lost data silently:** `oarrdss_set_item()` and `oarrd_set_item()` dropped
-  the orders above the array's truncation order; they now grow the array, as `oarrdss_index_set_o()`
-  does. A write that would have to grow the array through a view returns `OTI_ERR_BUSY`, a base missing
-  from the layout returns `OTI_ERR_ARGUMENT`, and `(i, j)` writes to an array of rank above 2 return
-  `OTI_ERR_INDEX`. Python results are unchanged.
-- **Diagonal scalars over a real number:** `x / val` in `pyoti.diagonal.{semisparse,dense}` divides every
-  coefficient instead of multiplying by `1 / val`, so scalars and AoS arrays give the same digits as SoA arrays.
-- **Wrong diagonal `det` outside the range of double:** 3x3 determinants and `singular='exact'` returned a
-  finite wrong value instead of `inf` or 0 when the determinant overflowed or underflowed.
-
-### Performance
-
-- **Semi-sparse element assignment:** the same change removes a search per factor of every direction.
-  Writing a scalar with 5 bases at order 16 (20,349 coefficients) into an element with the same bases
-  took about `70 ms` and now takes `0.005 ms`; into 6 bases with a gap it takes `0.18 ms`.
-  `tools/bench_semisparse.py` has new `assign` cases for the `semisparse_soa` backend.
-- **Diagonal element assignment:** `A[i] = z` in `pyoti.diagonal.{semisparse,dense}` writes the element
-  in place instead of through a temporary array: `30 us` to about `0.5 us` with 100 bases at order 8,
-  `2.5 us` to `0.1 us` with 10 bases at order 6 (`tools/bench_diagonal.py`, element assignment table).
-- **Diagonal elementwise operations:** array `mul`, `div`, `exp`, `log` (also `log10`, `logb`), `sqrt`,
-  `sin`, `cos`, `sinh` and `cosh` compute all orders of a basis in one pass over the elements when the
-  truncation order is 2 to 6 (2 to 5 for the paired sine and cosine) and the operands are active up to
-  it. Results are bit-identical. For 1,000 to 20,000 elements on an Apple M4 Pro with 1 thread they are
-  1.4 to 2 times as fast on average. The kernels (`soa/kernels_onepass.c`) are generated by
-  `tools/gen_diagonal_kernels.py`; the thread planner uses measured costs for them.
-- **Diagonal `det`:** in `pyoti.diagonal.{semisparse,dense}`, `det(A)` of 2x2 and 3x3 matrices uses direct
-  formulas (about 4 and 15 times as fast on average). From 4x4 on, only the traces of the matrix products
-  are computed, and the real inverse is formed once when the matrix is well conditioned (about 2.6 times
-  as fast on average for 4 to 16 bases with OpenBLAS, 1.3 times when ill conditioned). Stacked `det` uses
-  the same code. 2x2 results are bit-identical; others can differ in the last digits.
-- **Diagonal `inv`:** `inv(A)` in `pyoti.diagonal.{semisparse,dense}`, single and stacked, multiplies by
-  the real inverse it already has instead of solving with the LU factors at every order, and uses
-  unrolled loops for small matrices. For well-conditioned matrices on an Apple M4 Pro with 1 thread it is
-  on average 3 times as fast for 2x2 and 3x3 and 1.8 times for 4x4 to 32x32 with OpenBLAS (2.3 and 1.5
-  times with Accelerate). Columns where the product would lose accuracy are still solved with the LU
-  factors, so ill-conditioned matrices gain less, and some take longer than before: up to 12% with
-  OpenBLAS and 30% with Accelerate. The real part is bit-identical; derivatives can differ in the last
-  digits.
-- **Diagonal arrays with real numbers:** `a * 2.0`, `a / 2.0`, `a + 2.0`, `a - 2.0`, `2.0 - a` and `-a` in
-  `pyoti.diagonal.{semisparse,dense}` compute the result in one pass instead of copying the array first,
-  and work in place without a temporary array when the output is the input (`mul(a, 2.0, out=a)`). Python
-  floats and integers also skip a slow type check. With 4 bases at order 2 on an Apple M4 Pro,
-  `a * 2.0` is about 2 times as fast for 1 to 256 elements and 2 to 3.5 times for 1,024 to 16,384.
-  Results are bit-identical.
-- **Arrays with Python floats and integers:** operations such as `a * 2.0` skip a slow type check in SoA and
-  AoS arrays of `pyoti.full.{dense,semisparse}` and in AoS arrays of `pyoti.diagonal.{dense,semisparse}`. Each
-  operation takes about 130 ns less with a float and 60 ns less with an integer, so `a * 2.0` on one element
-  takes 0.13 us instead of 0.26 us (`pyoti.full.dense`, 4 bases at order 2, Apple M4 Pro). Results are
-  bit-identical.
-- **Division of full SoA arrays:** array, number or scalar divided by an array in
-  `pyoti.full.{dense,semisparse}` solves `b * q = a` order by order instead of computing `1 / b` with the
-  general function code and multiplying. For 256 to 20,000 elements at order 2 or higher, `a / b` is about 5
-  times as fast on average and `1 / b` about 4 times (1.4 to 17 times depending on the bases and order, Apple
-  M4 Pro, 1 thread); single elements gain 1.2 to 3 times. The last digits of quotients change; the real part
-  now equals NumPy's. Elements where the divisor or the numerator is 0, infinite or NaN can hold `inf`, `nan`
-  or 0 in other derivatives than before, and 0 / 0 gives `nan` also when the whole numerator is 0 (it gave 0).
-- **Inverse of full SoA matrices:** `inv(A)` in `pyoti.full.{dense,semisparse}`, single and stacked, multiplies
-  by the real inverse it already has instead of solving with the LU factors at every order. For
-  well-conditioned 8x8 to 32x32 matrices on an Apple M4 Pro with 1 thread it is on average 1.6 times as fast
-  with OpenBLAS and 1.25 times with Accelerate; other sizes from 2x2 to 100x100 gain up to 1.8 times.
-  Columns where the product would lose accuracy are still solved with the LU factors, so ill-conditioned
-  matrices take about as long as before (up to 12% longer for some). The real part is bit-identical;
-  derivatives can differ in the last digits.
-- **Determinant of full SoA matrices:** `det(A)` in `pyoti.full.{dense,semisparse}`, single and stacked, for
-  4x4 and larger multiplies by the real inverse when the real part is well conditioned, and computes only
-  traces at the highest order. For well-conditioned 8x8 to 32x32 matrices with 4 or more bases on an Apple M4
-  Pro with 1 thread it is on average 3.6 times as fast with OpenBLAS and 2.3 times with Accelerate; more bases
-  and higher orders gain more. Ill-conditioned matrices use the LU factors as before, with the same or a
-  shorter time in most cases (up to about 10% longer with few first-order derivatives and Accelerate). The
-  real part is bit-identical; derivatives can differ in the last digits.
-- **`matmul` of full SoA arrays:** one `A @ B` of 2-D arrays in `pyoti.full.{dense,semisparse}` computes ranges
-  of result columns in parallel on the OpenMP threads when that is faster than the threads of BLAS. With 8
-  threads on an Apple M4 Pro and 4 or 10 bases at order 2 it is 2.4 to 3.0 times as fast for 48x48 to
-  100x100 and 1.3 to 2.2 times for 128x128 to 200x200 with OpenBLAS, and 1.2 to 1.9 times for 100x100 to
-  200x200 with Accelerate. Small and very large matrices, and products with a real or nearly real left
-  operand, mostly run as before. Results are bit-identical to the serial path on the M4 Pro; on x86 the last
-  digits can differ. `OMP_NUM_THREADS=1` turns it off; use it when the program calls `matmul`
-  from several threads or processes of its own.
-- **Diagonal `matmul`:** one `A @ B` of 2-D arrays in `pyoti.diagonal.{semisparse,dense}` runs its bases in
-  parallel on the OpenMP threads when that is faster than the threads of BLAS. With 8
-  threads and 16 bases on an Apple M4 Pro it is 1.9 to 4.9 times as fast for 32x32 to 128x128 and 1.2 times
-  for 256x256 with OpenBLAS, and 1.5 to 2.4 times for 100x100 to 256x256 with Accelerate.
-  Small, thin and very large matrices, and products with few bases, run as before. Results are
-  bit-identical to the serial path on the M4 Pro; on x86 the last digits can differ.
-  `OMP_NUM_THREADS=1` turns it off; use it when the program calls `matmul` from several threads or processes of its own.
-- **Compact local table dispatch in `sshelp_get_pair()` (`src/c/core/semisparse_helper.c`):**
-  Stopped eagerly triggering `dhelp_get_multtabl()` for small `k` at order `>= 4`; `sshelp_get_pair()`
-  now reuses a global `dhelp` table only when it is already materialized and its stride is within
-  `4 * N_q(k)`, otherwise building a compact `(k, min(p,q), max(p,q))` table in `sshelp_cache`
-  (with explicit `uint64_t` overflow guards in `sshelp_cache_build()`). On cold `fem_twc.py`
-  (`8×8`, `order=4`, `k=6`, 1 thread): `full.semisparse` cold wall dropped `0.318 s -> 0.094 s`
-  (**3.4×** faster) and peak RSS dropped `496 MiB -> 169 MiB` (**2.9×** lower); `full.dense`
-  cold wall dropped `0.320 s -> 0.099 s` (**3.2×** faster) and peak RSS dropped
-  `501 MiB -> 207 MiB` (**2.4×** lower).
-- **Diagonal SoA vectorization & 2-D parallelism (`src/c/diagonal/semisparse/soa/`):** Tiled
-  element-innermost (`DGOK_TILE_ELEMS = 128`) SIMD loops with once-per-element real/Taylor1D
-  precomputation (Method B for all `act == 1` inputs) and a deterministic 2-D `(basis, elem_chunk)`
-  task grid (`oti_exec_plan` + `oti_parallel_for`). On `N=1024`, 1 thread, `exp` improved
-  **3.9×–16.3×** and `sin` improved **2.9×–17.6×** over the initial diagonal implementation;
-  on `N=4096, k=64, m=6`, 8-thread scaling rose from `0.82×–0.99×` to **5.98×–6.21×**
-  (`46.6×–55.7×` combined 8T gain on `soa_exp`).
-- **Headline diagonal vs full speedups (`tools/bench_diagonal.py`, warm medians, macOS arm64, 1 thread):**
-  - Plain SoA `N=1024, (16, 4)` vs `full.semisparse`: `mul` **310×**, `div` **1,019×**,
-    `exp` **994×**, `sin` **505×**; scalar `(16, 4)`: **112×–325×**.
-  - Disjoint high-label bases (`[1..8]` vs `[51..58]`, `m=4`): `diagonal.semisparse` beats
-    `full.semisparse` by **262×–381×** and `diagonal.dense` by **7.7×–13.8×**.
-  - `fem_twc.py` (`8×8`, `order=4`, `k=6`, warm median of 5 runs after 1 cold warmup):
-    - `diagonal.semisparse` vs `full.semisparse`: warm wall `0.0202 s -> 0.0092 s` (**2.2×**),
-      `K_asm` `0.0087 s -> 0.0046 s` (**1.9×**), peak RSS `169 MiB -> 162 MiB`.
-    - `diagonal.dense` vs `full.dense`: warm wall `0.0302 s -> 0.0123 s` (**2.5×**),
-      `K_asm` `0.0215 s -> 0.0077 s` (**2.8×**), peak RSS `207 MiB -> 162 MiB`.
-  - Equivalent `k×` 1-parameter `full(1, m)` runs (`1× diag(k, m)` vs `k× full(1, m)`):
-    **4.1×–8.5×** faster on SoA `exp`, **1.04×–4.8×** faster on linear algebra (`solve`, `eigh`,
-    `inv`, `qr`, `det`), and **3.3×–4.6×** (`fss`) / **2.8×–3.9×** (`fd`) faster on warm
-    `fem_twc.py` compute time across orders 2–4.
-  - Matched total derivative count (`k_d * m ≈ C(k_f + m, m) - 1`): `diagonal` is **1.31×–6.85×**
-    faster per derivative on SoA `exp` (`fss / dss`) and **5.1×–7.0×** faster per derivative on
-    scalar `(m=4, D≈496)`.
-
-## [2.0.0] - 2026-12-20
+## [2.0.0] - 2026-12-25
 
 OTIlib 2.0.0 breaks the Python API: see Breaking, and
 [Migrating to OTIlib 2.0](doc/source/migrating_to_2_0.rst).
@@ -358,6 +184,28 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
     `200` × 1 pt 58x (`sparse`), 304x (`semisparse`), 484x (`dense`); `500`-pt scalar sweep 78x
     (`sparse`), 90x (`semisparse`), 136x (`dense`).
   - Active-variable pruning (`k10 -> 2`, `p4`, `10k` points): 232–267x across all three algebras.
+
+- **Diagonal OTI algebras (`pyoti.diagonal.semisparse`, `pyoti.diagonal.dense`):**
+  - Truncated-interaction OTI algebras ($e_i e_j = 0$ for $i \neq j$) with strictly linear
+    $1 + k \cdot m$ storage, order-major layout, zero precomputed multiplication tables, and zero
+    `dhelpl_t` dependency in arithmetic, elementary functions, linear algebra, and `rom_eval`.
+  - Metadata kinds `OTI_META_DIAG_DENSE = 2` and `OTI_META_DIAG_BASES = 3` (reserving
+    `OTI_META_DIAG_SPARSE = 4` for future per-basis orders) with family checks in `oti_meta_fits()`.
+  - Diagonal semi-sparse (`dssotinum`, `oarrdss`, `arrdss`, `dssotife`, `oarrdssfe`,
+    `csr_matrix`/`lil_matrix`, `elm_help`) and diagonal dense (`dotinum` without `p_bases`, `domat`
+    reusing the shared `oarrdss_*` SoA engine, `arrdo`, `dotife`, `domatfe`, `csr_matrix`/
+    `lil_matrix`, `elm_help`) with full v2.0.0 parity: n-D `ndarr_t` indexing/views/broadcasting,
+    read-only `.real` / `get_block`, PEP 3118 & DLPack exports, Tier-1 batched `dgetrs` and Tier-2
+    residual-lifting linear algebra, unified `rom_eval`, and `residual.py` integration.
+  - Closed-form hockey-stick conversions (`rank(u,...,u) = C(u+p, p) - 1`) between diagonal and
+    `full.{dense,semisparse,sparse}` (lossless embedding diagonal -> full; pure-direction
+    projection full -> diagonal).
+  - `'OTG'` v1 binary save/read format (`DGIO_SUB_BASES = 1`, `DGIO_SUB_DENSE = 2`, UTF-8 paths,
+    pre-allocation bounds validation).
+  - `examples/python/fem_twc.py` support for `--algebra diagonal-semisparse` (alias `diagonal`) and
+    `--algebra diagonal-dense`, plus `tools/bench_diagonal.py` covering plain `(k, m)` sweeps,
+    equivalent pure-derivative runs, matched total-derivative-count comparisons, conversions,
+    `fem_twc.py`, and multi-thread scaling.
 
 ### Changed
 
@@ -607,6 +455,128 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
   of the same chunk can change which of the two a non-finite product gives. Results with finite values
   are not affected. This is now documented.
 
+- **Package & source-tree layout:** Organized algebras under `full/{dense,semisparse,sparse}` and
+  `diagonal/{dense,semisparse}` across `include/oti/`, `src/c/`, `include/pyoti/`, and
+  `src/python/pyoti/`. `pyoti/__init__.py` registers `sys.modules` compatibility aliases for
+  `pyoti.{dense,semisparse,sparse}` pointing to `pyoti.full.*` (zero duplicate `.so`s), and
+  1-line forwarding headers remain at `include/oti/{dense,semisparse,sparse,diagonal}.h`.
+  `pyoti.diagonal` exposes submodules only (`dense`, `semisparse`).
+
+- **Faster, quieter builds:** the conda recipe and the Fortran compiler matrix use Ninja, Cython modules
+  no longer wait for the Fortran libraries (CMake 3.27+), and `otim3n4.f90` compiles with `-O2` plus the
+  vectorizer and `-O3`'s inlining limits (about half the compile time, no slower at run time). Removed
+  about 240 C warnings (unused variables, formats, missing prototypes) from the sources and the static
+  code generator, and the macOS `compact unwind` linker warnings of gfortran objects.
+
+### Performance
+
+- **Semi-sparse element assignment:** the same change removes a search per factor of every direction.
+  Writing a scalar with 5 bases at order 16 (20,349 coefficients) into an element with the same bases
+  took about `70 ms` and now takes `0.005 ms`; into 6 bases with a gap it takes `0.18 ms`.
+  `tools/bench_semisparse.py` has new `assign` cases for the `semisparse_soa` backend.
+- **Diagonal element assignment:** `A[i] = z` in `pyoti.diagonal.{semisparse,dense}` writes the element
+  in place instead of through a temporary array: `30 us` to about `0.5 us` with 100 bases at order 8,
+  `2.5 us` to `0.1 us` with 10 bases at order 6 (`tools/bench_diagonal.py`, element assignment table).
+- **Diagonal elementwise operations:** array `mul`, `div`, `exp`, `log` (also `log10`, `logb`), `sqrt`,
+  `sin`, `cos`, `sinh` and `cosh` compute all orders of a basis in one pass over the elements when the
+  truncation order is 2 to 6 (2 to 5 for the paired sine and cosine) and the operands are active up to
+  it. Results are bit-identical. For 1,000 to 20,000 elements on an Apple M4 Pro with 1 thread they are
+  1.4 to 2 times as fast on average. The kernels (`soa/kernels_onepass.c`) are generated by
+  `tools/gen_diagonal_kernels.py`; the thread planner uses measured costs for them.
+- **Diagonal `det`:** in `pyoti.diagonal.{semisparse,dense}`, `det(A)` of 2x2 and 3x3 matrices uses direct
+  formulas (about 4 and 15 times as fast on average). From 4x4 on, only the traces of the matrix products
+  are computed, and the real inverse is formed once when the matrix is well conditioned (about 2.6 times
+  as fast on average for 4 to 16 bases with OpenBLAS, 1.3 times when ill conditioned). Stacked `det` uses
+  the same code. 2x2 results are bit-identical; others can differ in the last digits.
+- **Diagonal `inv`:** `inv(A)` in `pyoti.diagonal.{semisparse,dense}`, single and stacked, multiplies by
+  the real inverse it already has instead of solving with the LU factors at every order, and uses
+  unrolled loops for small matrices. For well-conditioned matrices on an Apple M4 Pro with 1 thread it is
+  on average 3 times as fast for 2x2 and 3x3 and 1.8 times for 4x4 to 32x32 with OpenBLAS (2.3 and 1.5
+  times with Accelerate). Columns where the product would lose accuracy are still solved with the LU
+  factors, so ill-conditioned matrices gain less, and some take longer than before: up to 12% with
+  OpenBLAS and 30% with Accelerate. The real part is bit-identical; derivatives can differ in the last
+  digits.
+- **Diagonal arrays with real numbers:** `a * 2.0`, `a / 2.0`, `a + 2.0`, `a - 2.0`, `2.0 - a` and `-a` in
+  `pyoti.diagonal.{semisparse,dense}` compute the result in one pass instead of copying the array first,
+  and work in place without a temporary array when the output is the input (`mul(a, 2.0, out=a)`). Python
+  floats and integers also skip a slow type check. With 4 bases at order 2 on an Apple M4 Pro,
+  `a * 2.0` is about 2 times as fast for 1 to 256 elements and 2 to 3.5 times for 1,024 to 16,384.
+  Results are bit-identical.
+- **Arrays with Python floats and integers:** operations such as `a * 2.0` skip a slow type check in SoA and
+  AoS arrays of `pyoti.full.{dense,semisparse}` and in AoS arrays of `pyoti.diagonal.{dense,semisparse}`. Each
+  operation takes about 130 ns less with a float and 60 ns less with an integer, so `a * 2.0` on one element
+  takes 0.13 us instead of 0.26 us (`pyoti.full.dense`, 4 bases at order 2, Apple M4 Pro). Results are
+  bit-identical.
+- **Division of full SoA arrays:** array, number or scalar divided by an array in
+  `pyoti.full.{dense,semisparse}` solves `b * q = a` order by order instead of computing `1 / b` with the
+  general function code and multiplying. For 256 to 20,000 elements at order 2 or higher, `a / b` is about 5
+  times as fast on average and `1 / b` about 4 times (1.4 to 17 times depending on the bases and order, Apple
+  M4 Pro, 1 thread); single elements gain 1.2 to 3 times. The last digits of quotients change; the real part
+  now equals NumPy's. Elements where the divisor or the numerator is 0, infinite or NaN can hold `inf`, `nan`
+  or 0 in other derivatives than before, and 0 / 0 gives `nan` also when the whole numerator is 0 (it gave 0).
+- **Inverse of full SoA matrices:** `inv(A)` in `pyoti.full.{dense,semisparse}`, single and stacked, multiplies
+  by the real inverse it already has instead of solving with the LU factors at every order. For
+  well-conditioned 8x8 to 32x32 matrices on an Apple M4 Pro with 1 thread it is on average 1.6 times as fast
+  with OpenBLAS and 1.25 times with Accelerate; other sizes from 2x2 to 100x100 gain up to 1.8 times.
+  Columns where the product would lose accuracy are still solved with the LU factors, so ill-conditioned
+  matrices take about as long as before (up to 12% longer for some). The real part is bit-identical;
+  derivatives can differ in the last digits.
+- **Determinant of full SoA matrices:** `det(A)` in `pyoti.full.{dense,semisparse}`, single and stacked, for
+  4x4 and larger multiplies by the real inverse when the real part is well conditioned, and computes only
+  traces at the highest order. For well-conditioned 8x8 to 32x32 matrices with 4 or more bases on an Apple M4
+  Pro with 1 thread it is on average 3.6 times as fast with OpenBLAS and 2.3 times with Accelerate; more bases
+  and higher orders gain more. Ill-conditioned matrices use the LU factors as before, with the same or a
+  shorter time in most cases (up to about 10% longer with few first-order derivatives and Accelerate). The
+  real part is bit-identical; derivatives can differ in the last digits.
+- **`matmul` of full SoA arrays:** one `A @ B` of 2-D arrays in `pyoti.full.{dense,semisparse}` computes ranges
+  of result columns in parallel on the OpenMP threads when that is faster than the threads of BLAS. With 8
+  threads on an Apple M4 Pro and 4 or 10 bases at order 2 it is 2.4 to 3.0 times as fast for 48x48 to
+  100x100 and 1.3 to 2.2 times for 128x128 to 200x200 with OpenBLAS, and 1.2 to 1.9 times for 100x100 to
+  200x200 with Accelerate. Small and very large matrices, and products with a real or nearly real left
+  operand, mostly run as before. Results are bit-identical to the serial path on the M4 Pro; on x86 the last
+  digits can differ. `OMP_NUM_THREADS=1` turns it off; use it when the program calls `matmul`
+  from several threads or processes of its own.
+- **Diagonal `matmul`:** one `A @ B` of 2-D arrays in `pyoti.diagonal.{semisparse,dense}` runs its bases in
+  parallel on the OpenMP threads when that is faster than the threads of BLAS. With 8
+  threads and 16 bases on an Apple M4 Pro it is 1.9 to 4.9 times as fast for 32x32 to 128x128 and 1.2 times
+  for 256x256 with OpenBLAS, and 1.5 to 2.4 times for 100x100 to 256x256 with Accelerate.
+  Small, thin and very large matrices, and products with few bases, run as before. Results are
+  bit-identical to the serial path on the M4 Pro; on x86 the last digits can differ.
+  `OMP_NUM_THREADS=1` turns it off; use it when the program calls `matmul` from several threads or processes of its own.
+- **Compact local table dispatch in `sshelp_get_pair()` (`src/c/core/semisparse_helper.c`):**
+  Stopped eagerly triggering `dhelp_get_multtabl()` for small `k` at order `>= 4`; `sshelp_get_pair()`
+  now reuses a global `dhelp` table only when it is already materialized and its stride is within
+  `4 * N_q(k)`, otherwise building a compact `(k, min(p,q), max(p,q))` table in `sshelp_cache`
+  (with explicit `uint64_t` overflow guards in `sshelp_cache_build()`). On cold `fem_twc.py`
+  (`8×8`, `order=4`, `k=6`, 1 thread): `full.semisparse` cold wall dropped `0.318 s -> 0.094 s`
+  (**3.4×** faster) and peak RSS dropped `496 MiB -> 169 MiB` (**2.9×** lower); `full.dense`
+  cold wall dropped `0.320 s -> 0.099 s` (**3.2×** faster) and peak RSS dropped
+  `501 MiB -> 207 MiB` (**2.4×** lower).
+- **Diagonal SoA vectorization & 2-D parallelism (`src/c/diagonal/semisparse/soa/`):** Tiled
+  element-innermost (`DGOK_TILE_ELEMS = 128`) SIMD loops with once-per-element real/Taylor1D
+  precomputation (Method B for all `act == 1` inputs) and a deterministic 2-D `(basis, elem_chunk)`
+  task grid (`oti_exec_plan` + `oti_parallel_for`). On `N=1024`, 1 thread, `exp` improved
+  **3.9×–16.3×** and `sin` improved **2.9×–17.6×** over the initial diagonal implementation;
+  on `N=4096, k=64, m=6`, 8-thread scaling rose from `0.82×–0.99×` to **5.98×–6.21×**
+  (`46.6×–55.7×` combined 8T gain on `soa_exp`).
+- **Headline diagonal vs full speedups (`tools/bench_diagonal.py`, warm medians, macOS arm64, 1 thread):**
+  - Plain SoA `N=1024, (16, 4)` vs `full.semisparse`: `mul` **310×**, `div` **1,019×**,
+    `exp` **994×**, `sin` **505×**; scalar `(16, 4)`: **112×–325×**.
+  - Disjoint high-label bases (`[1..8]` vs `[51..58]`, `m=4`): `diagonal.semisparse` beats
+    `full.semisparse` by **262×–381×** and `diagonal.dense` by **7.7×–13.8×**.
+  - `fem_twc.py` (`8×8`, `order=4`, `k=6`, warm median of 5 runs after 1 cold warmup):
+    - `diagonal.semisparse` vs `full.semisparse`: warm wall `0.0202 s -> 0.0092 s` (**2.2×**),
+      `K_asm` `0.0087 s -> 0.0046 s` (**1.9×**), peak RSS `169 MiB -> 162 MiB`.
+    - `diagonal.dense` vs `full.dense`: warm wall `0.0302 s -> 0.0123 s` (**2.5×**),
+      `K_asm` `0.0215 s -> 0.0077 s` (**2.8×**), peak RSS `207 MiB -> 162 MiB`.
+  - Equivalent `k×` 1-parameter `full(1, m)` runs (`1× diag(k, m)` vs `k× full(1, m)`):
+    **4.1×–8.5×** faster on SoA `exp`, **1.04×–4.8×** faster on linear algebra (`solve`, `eigh`,
+    `inv`, `qr`, `det`), and **3.3×–4.6×** (`fss`) / **2.8×–3.9×** (`fd`) faster on warm
+    `fem_twc.py` compute time across orders 2–4.
+  - Matched total derivative count (`k_d * m ≈ C(k_f + m, m) - 1`): `diagonal` is **1.31×–6.85×**
+    faster per derivative on SoA `exp` (`fss / dss`) and **5.1×–7.0×** faster per derivative on
+    scalar `(m=4, D≈496)`.
+
 ### Removed
 
 - `src/c/real/array/blas_level1.c`, which nothing used.
@@ -668,6 +638,30 @@ New, not breaking: `layout=` (`'C'` / `'F'`; default `'F'` for SoA arrays) in th
     array. Six more scalar-array functions (`oarr_sum_oO_to`, ...) dereferenced a NULL operand.
   - `oti_exec_plan` returned 0 workers when the estimated serial time overflowed; a negative rank
     passed the Fortran descriptor checks; `dmat.__dlpack__(copy=<not None/True/False>)` was accepted.
+
+- **Parallel build race:** `real_utils`, `master_parameters`, `otistatic` and `otiarrinter` compiled the
+  same Fortran modules into one directory, so `make -j` failed at random (`Cannot rename module file`,
+  `Error copying Fortran module`). Only `otistatic` compiles them now; `libreal_utils.a` and
+  `libmaster_parameters.a` are no longer built.
+- **`pyoti.sparse.abs()` of a real array** raised `AttributeError`.
+- **Truncated `matso` files:** reading a file shorter than its header states stops with an error instead
+  of using uninitialized data.
+- **Static `*_get_order_address()` / `*_get_ndir_order()`** return `NULL` / 0 for an order the type does
+  not hold, instead of an uninitialized value.
+- **Semi-sparse arrays silently lost coefficients with large base labels:** `array(z)`, `array([z])`
+  and `A[i] = z` in `pyoti.semisparse` (`oarrss_from_ssoti_to()`, `oarrss_set_item()`,
+  `oarrss_index_set_o()`) dropped every direction whose global index does not fit in 64 bits (e.g.
+  labels 999 and 1000 at order 8) without an error. `oarrss_put_elem()` now maps directions between
+  the two local layouts and never forms a global index.
+- **Diagonal C element writes lost data silently:** `oarrdss_set_item()` and `oarrd_set_item()` dropped
+  the orders above the array's truncation order; they now grow the array, as `oarrdss_index_set_o()`
+  does. A write that would have to grow the array through a view returns `OTI_ERR_BUSY`, a base missing
+  from the layout returns `OTI_ERR_ARGUMENT`, and `(i, j)` writes to an array of rank above 2 return
+  `OTI_ERR_INDEX`. Python results are unchanged.
+- **Diagonal scalars over a real number:** `x / val` in `pyoti.diagonal.{semisparse,dense}` divides every
+  coefficient instead of multiplying by `1 / val`, so scalars and AoS arrays give the same digits as SoA arrays.
+- **Wrong diagonal `det` outside the range of double:** 3x3 determinants and `singular='exact'` returned a
+  finite wrong value instead of `inf` or 0 when the determinant overflowed or underflowed.
 
 ## [1.4.0] - 2026-12-09
 

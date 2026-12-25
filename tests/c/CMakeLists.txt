@@ -55,7 +55,7 @@ add_executable(test_c_inv_tangent test_inv_tangent.c)
 target_link_libraries(test_c_inv_tangent oti oticwrap ${LINK_TARGET_OMP_C})
 add_test(NAME c_inv_tangent_test COMMAND test_c_inv_tangent)
 
-# Result columns of one full matmul in parallel: same bytes as the serial path.
+# Result columns of one full matmul in parallel: same result as the serial path.
 add_executable(test_c_matmul_parallel test_matmul_parallel.c)
 target_link_libraries(test_c_matmul_parallel oti oticwrap Threads::Threads ${LINK_TARGET_OMP_C})
 add_test(NAME c_matmul_parallel_test COMMAND test_c_matmul_parallel)

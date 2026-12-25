@@ -239,7 +239,8 @@ static inline int oti_soa_matmul_cols_try(uint64_t nrows, uint64_t ninner, uint6
  * Runs on the threads of the default context (OpenMP: OMP_NUM_THREADS) with BLAS serial in the workers.
  * An estimate decides; when it says no (small, thin or very large products, one thread, inside a parallel
  * region), or without memory for a copy of B, it leaves R alone and sets @p p_done to 0: the caller then
- * zeroes R and calls oti_soa_matmul_acc(). Both ways give the same result.
+ * zeroes R and calls oti_soa_matmul_acc(). Both ways add the same products in the same order; the last digits
+ * can differ on x86, where the rounding of dgemm depends on how a product is split.
  *
  * @param[in]     A      As in oti_soa_matmul_acc().
  * @param[in]     sa     As in oti_soa_matmul_acc().

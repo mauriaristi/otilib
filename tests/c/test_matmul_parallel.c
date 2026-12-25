@@ -1,6 +1,6 @@
 /* One 2-D matmul of the full SoA arrays (dense and semi-sparse) may compute ranges of its result columns in
- * parallel (oti_soa_matmul_cols()). The result must have the same bytes as the serial path for every thread
- * count. The reference is a stack of one matrix, which always takes the serial path, and in C order, where
+ * parallel (oti_soa_matmul_cols()). The result must be that of the serial path for every thread count (same
+ * bytes or rounding, see test_matmul_same.h). The reference is a stack of one matrix, which always takes the serial path, and in C order, where
  * the result of a stack has another layout, the same product with one thread. */
 #include <math.h>
 #include <pthread.h>
@@ -17,6 +17,7 @@
 #include "oti/dense.h"
 #include "oti/full/dense/soa/kernels.h"
 #include "oti/semisparse.h"
+#include "test_matmul_same.h"
 
 #define CHECK(c, name) do { if (!(c)){ \
     fprintf(stderr, "FAILED: %s (line %d)\n", name, __LINE__); n_failed++; } } while (0)
@@ -109,14 +110,14 @@ static void check_dense(bases_t ka, ord_t ma, bases_t kb, ord_t mb, const int64_
         set_threads(TH[it]);
         CHECK(oarr_matmul_OO_to(&a, &b, &r, dhl) == OTI_OK && r.blocks.shape[0] == ref.blocks.shape[0]
               && oarr_act_order(&r) == oarr_act_order(&ref)
-              && memcmp(oarr_data(&r), oarr_data(&ref), n * sizeof(coeff_t)) == 0, label);
+              && matmul_same(oarr_data(&r), oarr_data(&ref), n, (size_t)d[1]), label);
 
         for (i = 0; i < n; i++){
             oarr_data(&r)[i] = NAN;
         }
 
         CHECK(oarr_matmul_OO_to(&a, &b, &r, dhl) == OTI_OK
-              && memcmp(oarr_data(&r), oarr_data(&ref), n * sizeof(coeff_t)) == 0, label);
+              && matmul_same(oarr_data(&r), oarr_data(&ref), n, (size_t)d[1]), label);
         oarr_free(&r);
 
         // A copy can have another layout than its source: the first pass, with one thread, is the reference.
@@ -126,8 +127,8 @@ static void check_dense(bases_t ka, ord_t ma, bases_t kb, ord_t mb, const int64_
             CHECK(oarr_copy_to(&r, &alias) == OTI_OK, label);
         }
 
-        CHECK(memcmp(oarr_data(&r), oarr_data(&alias), n * sizeof(coeff_t)) == 0
-              && (layout == ND_LAYOUT_C || memcmp(oarr_data(&r), oarr_data(&ref), n * sizeof(coeff_t)) == 0),
+        CHECK(matmul_same(oarr_data(&r), oarr_data(&alias), n, (size_t)d[1])
+              && (layout == ND_LAYOUT_C || matmul_same(oarr_data(&r), oarr_data(&ref), n, (size_t)d[1])),
               label);
         oarr_free(&r);
 
@@ -174,14 +175,14 @@ static void check_semisparse(const bases_t* ba, bases_t ka, ord_t ma, const base
         set_threads(TH[it]);
         CHECK(oarrss_matmul_OO_to(&a, &b, &r, dhl) == OTI_OK && r.blocks.shape[0] == ref.blocks.shape[0]
               && oarrss_act_order(&r) == oarrss_act_order(&ref)
-              && memcmp(oarrss_data(&r), oarrss_data(&ref), n * sizeof(coeff_t)) == 0, label);
+              && matmul_same(oarrss_data(&r), oarrss_data(&ref), n, (size_t)d[1]), label);
 
         for (i = 0; i < n; i++){
             oarrss_data(&r)[i] = NAN;
         }
 
         CHECK(oarrss_matmul_OO_to(&a, &b, &r, dhl) == OTI_OK
-              && memcmp(oarrss_data(&r), oarrss_data(&ref), n * sizeof(coeff_t)) == 0, label);
+              && matmul_same(oarrss_data(&r), oarrss_data(&ref), n, (size_t)d[1]), label);
         oarrss_free(&r);
 
         // A copy can have another layout than its source: the first pass, with one thread, is the reference.
@@ -191,9 +192,9 @@ static void check_semisparse(const bases_t* ba, bases_t ka, ord_t ma, const base
             CHECK(oarrss_copy_to(&r, &alias) == OTI_OK, label);
         }
 
-        CHECK(memcmp(oarrss_data(&r), oarrss_data(&alias), n * sizeof(coeff_t)) == 0
+        CHECK(matmul_same(oarrss_data(&r), oarrss_data(&alias), n, (size_t)d[1])
               && (layout == ND_LAYOUT_C
-                  || memcmp(oarrss_data(&r), oarrss_data(&ref), n * sizeof(coeff_t)) == 0),
+                  || matmul_same(oarrss_data(&r), oarrss_data(&ref), n, (size_t)d[1])),
               label);
         oarrss_free(&r);
 
@@ -211,7 +212,7 @@ static void check_semisparse(const bases_t* ba, bases_t ka, ord_t ma, const base
 
 // *******************************************************************************************************
 // Sizes on both sides of the limits, with OpenBLAS and with Accelerate.
-static void test_same_bytes(void){
+static void test_same_result(void){
 
     static const int64_t D[][3] = {{8, 8, 8}, {16, 16, 16}, {33, 40, 29}, {64, 64, 64}, {16, 100, 101},
                                    {100, 16, 24}, {70, 90, 1}, {101, 97, 103}, {130, 120, 64},
@@ -345,7 +346,7 @@ typedef struct {
 static void* user_thread(void* arg){
 
     user_t* u = (user_t*)arg;
-    size_t n = (size_t)u->ref->blocks.shape[0] * (size_t)oarr_size(u->ref) * sizeof(coeff_t);
+    size_t n = (size_t)u->ref->blocks.shape[0] * (size_t)oarr_size(u->ref);
     int it;
 
     set_threads(4);
@@ -355,7 +356,7 @@ static void* user_thread(void* arg){
         oarr_t r = oarr_init();
 
         if (oarr_matmul_OO_to(u->a, u->a, &r, dhl) != OTI_OK
-            || memcmp(oarr_data(&r), oarr_data(u->ref), n) != 0){
+            || !matmul_same(oarr_data(&r), oarr_data(u->ref), n, (size_t)u->a->blocks.shape[2])){
             u->fails++;
         }
 
@@ -395,7 +396,7 @@ static void test_concurrent(void){
 
     for (t = 0; t < NT; t++){
         pthread_join(th[t], NULL);
-        CHECK(u[t].fails == 0, "concurrent: same bytes");
+        CHECK(u[t].fails == 0, "concurrent: same result");
     }
 
     oarr_free(&ref);
@@ -411,7 +412,7 @@ int main(void){
     dhelp_load("", &dhl);
 
     test_plan();
-    test_same_bytes();
+    test_same_result();
     test_single_nonzero();
     test_concurrent();
 

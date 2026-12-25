@@ -1,5 +1,5 @@
 """
-Check that one 2-D ``matmul`` of ``pyoti.full.dense`` and ``pyoti.full.semisparse`` gives the same bits as the
+Check that one 2-D ``matmul`` of ``pyoti.full.dense`` and ``pyoti.full.semisparse`` gives the result of the
 serial path. Ranges of its result columns may run in parallel; a stack of one matrix always runs serially.
 """
 
@@ -8,6 +8,8 @@ import pytest
 
 import pyoti.full.dense as fd
 import pyoti.full.semisparse as fs
+
+from ._matmul_same import assert_matmul_same
 
 MODULES = {"full.dense": fd, "full.semisparse": fs}
 
@@ -46,9 +48,9 @@ def _rand(mod, rng, shape, bases):
 # ********************************************************************************************************
 @pytest.mark.parametrize("name", list(MODULES))
 @pytest.mark.parametrize("shape", [(16, 16, 16), (48, 48, 48), (100, 100, 100), (150, 150, 150), (40, 90, 120)])
-def test_matmul_same_bits_as_serial(name, shape):
+def test_matmul_same_as_serial(name, shape):
     """
-    Compare ``a @ b`` and ``matmul(a, b, out=...)`` with a stack of one matrix, bit by bit.
+    Compare ``a @ b`` and ``matmul(a, b, out=...)`` with a stack of one matrix.
 
     Parameters
     ----------
@@ -68,11 +70,11 @@ def test_matmul_same_bits_as_serial(name, shape):
 
     for r in (a @ b, out):
 
-        np.testing.assert_array_equal(r.real, ref.real)
+        assert_matmul_same(r.real, ref.real, k)
 
         for i in range(1, 5):
-            np.testing.assert_array_equal(r.get_im([i]).real, ref.get_im([i]).real)
+            assert_matmul_same(r.get_im([i]).real, ref.get_im([i]).real, k)
 
             for j in range(i, 5):
-                np.testing.assert_array_equal(r.get_im([i, j]).real, ref.get_im([i, j]).real)
+                assert_matmul_same(r.get_im([i, j]).real, ref.get_im([i, j]).real, k)
 # --------------------------------------------------------------------------------------------------------

@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "oti/diagonal.h"
+#include "test_matmul_same.h"
 
 static int g_fails = 0;
 
@@ -141,12 +142,12 @@ typedef struct {
 
 static void* matmul_worker(void* varg){
     matmul_arg_t* w = (matmul_arg_t*)varg;
-    size_t nbytes = (size_t)w->ref->blocks.shape[0] * (size_t)oarrdss_size(w->ref) * sizeof(coeff_t);
+    size_t nc = (size_t)w->ref->blocks.shape[0] * (size_t)oarrdss_size(w->ref);
     int iter;
     for (iter = 0; iter < 10; iter++){
         oarrdss_t r = oarrdss_init();
         if (oarrdss_matmul_OO_to(w->a, w->b, &r) != OTI_OK
-            || memcmp(oarrdss_data(&r), oarrdss_data(w->ref), nbytes) != 0){ w->fails++; }
+            || !matmul_same(oarrdss_data(&r), oarrdss_data(w->ref), nc, (size_t)oarrdss_ncols(w->a))){ w->fails++; }
         oarrdss_free(&r);
     }
     return NULL;
@@ -173,13 +174,13 @@ static void test_matmul_bases(void){
         args[t].a = &a; args[t].b = &a; args[t].ref = &ref; args[t].fails = 0;
     }
     matmul_worker(&args[0]);
-    CHECK(args[0].fails == 0, "matmul bases bit-identical");
+    CHECK(args[0].fails == 0, "matmul bases: same result as serial");
     for (t = 0; t < NTHREADS; t++){
         CHECK(pthread_create(&th[t], NULL, matmul_worker, &args[t]) == 0, "pthread_create");
     }
     for (t = 0; t < NTHREADS; t++){
         pthread_join(th[t], NULL);
-        CHECK(args[t].fails == 0, "concurrent matmul bit-identical");
+        CHECK(args[t].fails == 0, "concurrent matmul: same result as serial");
     }
     oarrdss_free(&ref);
     oarrdss_free(&a1);

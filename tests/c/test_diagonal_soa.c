@@ -13,6 +13,7 @@
 #endif
 
 #include "oti/diagonal.h"
+#include "test_matmul_same.h"
 
 static int g_fails = 0;
 
@@ -1282,22 +1283,22 @@ static int matmul_serial(const oarrdss_t* a, const oarrdss_t* b, oarrdss_t* res)
 // Compares a * b (into a new result, a reused one full of garbage, and a itself) with the serial path.
 static void matmul_check(const oarrdss_t* a, const oarrdss_t* b, const char* label){
     oarrdss_t ref = oarrdss_init(), r = oarrdss_init();
-    size_t nbytes, i;
+    size_t nc, ninner = (size_t)oarrdss_ncols(a), i;
 
     CHECK(matmul_serial(a, b, &ref) == OTI_OK, label);
-    nbytes = (size_t)ref.blocks.shape[0] * (size_t)oarrdss_size(&ref) * sizeof(coeff_t);
+    nc = (size_t)ref.blocks.shape[0] * (size_t)oarrdss_size(&ref);
 
     CHECK(oarrdss_matmul_OO_to(a, b, &r) == OTI_OK, label);
     CHECK(oarrdss_size(&r) == oarrdss_size(&ref) && r.blocks.shape[0] == ref.blocks.shape[0]
           && oarrdss_act_order(&r) == oarrdss_act_order(&ref), label);
-    CHECK(memcmp(oarrdss_data(&r), oarrdss_data(&ref), nbytes) == 0, label);
+    CHECK(matmul_same(oarrdss_data(&r), oarrdss_data(&ref), nc, ninner), label);
 
-    for (i = 0; i < nbytes / sizeof(coeff_t); i++){ oarrdss_data(&r)[i] = NAN; }
+    for (i = 0; i < nc; i++){ oarrdss_data(&r)[i] = NAN; }
     CHECK(oarrdss_matmul_OO_to(a, b, &r) == OTI_OK, label);
-    CHECK(memcmp(oarrdss_data(&r), oarrdss_data(&ref), nbytes) == 0, label);
+    CHECK(matmul_same(oarrdss_data(&r), oarrdss_data(&ref), nc, ninner), label);
 
     CHECK(oarrdss_copy_to(a, &r) == OTI_OK && oarrdss_matmul_OO_to(&r, b, &r) == OTI_OK, label);
-    CHECK(memcmp(oarrdss_data(&r), oarrdss_data(&ref), nbytes) == 0, label);
+    CHECK(matmul_same(oarrdss_data(&r), oarrdss_data(&ref), nc, ninner), label);
     oarrdss_free(&r);
     oarrdss_free(&ref);
 }
@@ -1305,8 +1306,8 @@ static void matmul_check(const oarrdss_t* a, const oarrdss_t* b, const char* lab
 
 
 // *******************************************************************************************************
-// The bases of one matmul may run in parallel (dgoa_mmb_plan): same bytes as the serial path for every
-// thread count, for sizes on both sides of its limits (with OpenBLAS and with Accelerate).
+// The bases of one matmul may run in parallel (dgoa_mmb_plan): same result as the serial path for every
+// thread count (test_matmul_same.h), for sizes on both sides of its limits (with OpenBLAS and with Accelerate).
 static void test_matmul_parallel_bases(void){
     static const struct { int64_t m, k_in, n; bases_t k; } S[] = {
         { 8, 8, 8, 24 }, { 16, 17, 16, 24 }, { 33, 40, 29, 9 }, { 64, 64, 64, 5 }, { 90, 70, 1, 16 },
@@ -1356,7 +1357,8 @@ static void test_matmul_parallel_bases(void){
 
 // *******************************************************************************************************
 // Inner dimension above 512, where OpenBLAS rounds differently with 1 and with several threads: the blocks
-// of a product with 16 bases have the same bytes as products with one basis, which never run in parallel.
+// of a product with 16 bases are those of products with one basis, which never run in parallel
+// (test_matmul_same.h).
 static void test_matmul_large_inner(int IN){
     enum { M = 40, N = 36, K = 16, P = 2 };
     oarrdss_t a, b, a1, b1, r = oarrdss_init(), r1 = oarrdss_init();
@@ -1388,8 +1390,8 @@ static void test_matmul_large_inner(int IN){
         CHECK(oarrdss_matmul_OO_to(&a1, &b1, &r1) == OTI_OK, "large inner product, one basis");
         for (p = 0; p <= P; p++){
             size_t q = (p == 0) ? 0 : (size_t)oarrdss_block_index(K, (ord_t)p, (bases_t)u);
-            CHECK(memcmp(oarrdss_data(&r1) + (size_t)p * sr, oarrdss_data(&r) + q * sr,
-                         sr * sizeof(coeff_t)) == 0, "large inner product: same bytes");
+            CHECK(matmul_same(oarrdss_data(&r1) + (size_t)p * sr, oarrdss_data(&r) + q * sr, sr, (size_t)IN),
+                  "large inner product: same result");
         }
         oarrdss_free(&b1);
         oarrdss_free(&a1);

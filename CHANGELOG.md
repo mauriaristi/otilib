@@ -141,16 +141,16 @@ header, the Fortran module, the Python package and the conda recipe. Use
   threads on an Apple M4 Pro and 4 or 10 bases at order 2 it is 2.4 to 3.0 times as fast for 48x48 to
   100x100 and 1.3 to 2.2 times for 128x128 to 200x200 with OpenBLAS, and 1.2 to 1.9 times for 100x100 to
   200x200 with Accelerate. Small and very large matrices, and products with a real or nearly real left
-  operand, mostly run as before. Results are bit-identical to the serial path. `OMP_NUM_THREADS=1` turns it off;
-  use it when the program calls `matmul` from several threads or processes of its own.
+  operand, mostly run as before. Results are bit-identical to the serial path on the M4 Pro; on x86 the last
+  digits can differ. `OMP_NUM_THREADS=1` turns it off; use it when the program calls `matmul`
+  from several threads or processes of its own.
 - **Diagonal `matmul`:** one `A @ B` of 2-D arrays in `pyoti.diagonal.{semisparse,dense}` runs its bases in
   parallel on the OpenMP threads when that is faster than the threads of BLAS. With 8
   threads and 16 bases on an Apple M4 Pro it is 1.9 to 4.9 times as fast for 32x32 to 128x128 and 1.2 times
   for 256x256 with OpenBLAS, and 1.5 to 2.4 times for 100x100 to 256x256 with Accelerate.
   Small, thin and very large matrices, and products with few bases, run as before. Results are
-  bit-identical to the serial path on the M4 Pro; with OpenBLAS on x86 (not tested) the last digits could
-  differ for inner dimensions of 257 to 512. `OMP_NUM_THREADS=1` turns it off; use it when the program calls
-  `matmul` from several threads or processes of its own.
+  bit-identical to the serial path on the M4 Pro; on x86 the last digits can differ.
+  `OMP_NUM_THREADS=1` turns it off; use it when the program calls `matmul` from several threads or processes of its own.
 - **Compact local table dispatch in `sshelp_get_pair()` (`src/c/core/semisparse_helper.c`):**
   Stopped eagerly triggering `dhelp_get_multtabl()` for small `k` at order `>= 4`; `sshelp_get_pair()`
   now reuses a global `dhelp` table only when it is already materialized and its stride is within

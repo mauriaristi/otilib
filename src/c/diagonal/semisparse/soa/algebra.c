@@ -2044,7 +2044,8 @@ static inline void dgoa_mmb_acc(const dgoa_mmb_arg_t* g, bases_t u, int32_t ia, 
 }
 
 // All orders >= 1 of the chunk's bases, zeroed first. The products are added in the order of the serial
-// path (A0 * B_t first when the bases are shared, last otherwise), so both paths round alike.
+// path (A0 * B_t first when the bases are shared, last otherwise), so both paths round alike,
+// except for the last digits of dgemm itself on x86.
 static int dgoa_mmb_chunk(void* varg, int64_t c, int32_t worker){
     const dgoa_mmb_arg_t* g = (const dgoa_mmb_arg_t*)varg;
     bases_t nu = g->plan->nu, u, u0, u1;
@@ -2080,7 +2081,8 @@ static int dgoa_mmb_chunk(void* varg, int64_t c, int32_t worker){
 }
 
 // Workers and chunks for the bases of one product, or 0 to keep the serial path, where BLAS may use its
-// own threads. The limits were measured on an Apple M4 Pro; both paths give the same result.
+// own threads. The limits were measured on an Apple M4 Pro; both paths give the same result
+// (on x86 up to the last digits, which depend there on how dgemm splits its work).
 // Thin products always stay serial: BLAS computes them by other routines, and the serial path, which
 // passes all A0 * B_t to one dgemm, could then round differently.
 static int32_t dgoa_mmb_plan(dgoa_mmb_arg_t* g, int64_t* p_nch){

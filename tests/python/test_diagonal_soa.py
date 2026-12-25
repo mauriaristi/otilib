@@ -10,6 +10,8 @@ import pyoti.diagonal.dense as dd
 import pyoti.diagonal.semisparse as dg
 import pyoti.full.semisparse as ss
 
+from ._matmul_same import assert_matmul_same
+
 
 def test_nd_shapes_indexing_views_and_buffer_guard():
     a = dg.zeros((2, 3, 4), bases=(1, 2), order=2)
@@ -225,7 +227,7 @@ def test_real_number_rejects_other_types(mod):
 
 @pytest.mark.parametrize("mod", [dg, dd], ids=["semisparse", "dense"])
 @pytest.mark.parametrize("n", [16, 48, 100])
-def test_matmul_same_bits_as_serial(mod, n):
+def test_matmul_same_as_serial(mod, n):
     # The bases of one product may run in parallel; a stack of one matrix always takes the serial path.
     rng = np.random.default_rng(7)
 
@@ -241,7 +243,7 @@ def test_matmul_same_bits_as_serial(mod, n):
     mod.matmul(a, b, out=out)
 
     for x in (r, out):
-        np.testing.assert_array_equal(x.real, ref.real)
+        assert_matmul_same(x.real, ref.real, n)
         for u in range(1, 12):
             for d in ([u], [u, u]):
-                np.testing.assert_array_equal(x.get_im(d).real, ref.get_im(d).real)
+                assert_matmul_same(x.get_im(d).real, ref.get_im(d).real, n)

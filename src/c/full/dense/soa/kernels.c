@@ -1202,6 +1202,7 @@ static inline int dnok_mmc_looks_zero(const coeff_t* x, uint64_t n){
 // Workers and chunks for the columns of one product, or 0 to keep the serial path, where BLAS may use its
 // own threads. The limits were measured on an Apple M4 Pro. The number of chunks depends on ncols and the
 // BLAS only, and none is narrower than its least width: narrower products can round differently.
+// On x86 the last digits can differ from the serial path at any width.
 static int32_t dnok_mmc_plan(const dnok_mmc_t* g, int64_t* p_nch){
 
     double macs = (double)g->nrows * (double)g->ninner * (double)g->ncols, ns = 0.0, speedup, blas, wmax;

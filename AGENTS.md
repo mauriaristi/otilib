@@ -260,10 +260,10 @@ these local documents and are for context only.
     parallel through `oti_parallel_for_blas` (`dgoa_mmb_chunk`). `dgoa_mmb_plan` keeps the serial path, with
     BLAS's own threads, for small, thin (a dimension below 16) or very large matrices and for few bases;
     Accelerate has its own limits because cores share its matrix units. Both paths must add the products
-    in the same order (results are compared byte by byte). Beyond an inner dimension of 512 OpenBLAS itself
-    rounds differently with 1 and with several threads (seen on arm64), so the inner dimension is limited to
-    512 there. On x86, not tested, it may do so earlier; `full` stops at 256 for that reason. `tensordot`, exact `det` and the matrices of a
-    stack pass `par = 0`. This covers `matmul` only: threading `inv`, `det` or `solve` needs a decision.
+    in the same order (the tests compare them, see "OpenMP and BLAS" below). Beyond an inner dimension of 512
+    OpenBLAS itself rounds differently with 1 and with several threads (seen on arm64), so the inner dimension
+    is limited to 512 there (256 in `full`). On x86 the last digits can differ at any size. `tensordot`, exact
+    `det` and the matrices of a stack pass `par = 0`. This covers `matmul` only: threading `inv`, `det` or `solve` needs a decision.
   - **Conversions, I/O, FEM, and benchmarks**: closed-form hockey-stick conversions (`sshelp_comb`)
     to/from `full.{dense,semisparse,sparse}` (lossless diagonal -> full embedding; full -> diagonal
     projection); `'OTG'` v1 binary format (`DGIO_SUB_BASES = 1`, `DGIO_SUB_DENSE = 2`, reserved
@@ -668,11 +668,14 @@ these local documents and are for context only.
     serial in the workers (`oti_soa_matmul_cols()` in `dense/soa/kernels.c`). `dnok_mmc_plan` keeps the serial
     path when BLAS's own threads do as well: small, thin or very large products, and a left operand with few
     nonzero blocks times many blocks. Its limits were fitted on an M4 Pro at 2 to 14 threads. Both paths must
-    give the same bytes: the column ranges depend on the size and the BLAS only, never on the thread count,
-    with at least 8 columns (16 with Accelerate, which rounds narrower products differently). Beyond an inner
+    add the same products in the same order, and on Apple silicon give the same bytes: the column ranges
+    depend on the size and the BLAS only, never on the thread count, with at least 8 columns (16 with Accelerate, which rounds narrower products differently). Beyond an inner
     dimension of 512 OpenBLAS itself rounds differently with 1 and with several threads, so the inner dimension
-    is limited to 256 there. The products inside `det`, Gauss arrays and stacks pass `par = 0`; threading
-    anything else needs a decision.
+    is limited to 256 there. On x86 (OpenBLAS Haswell / Zen, MKL) the rounding of an entry depends on the
+    columns next to it and on the number of BLAS threads at any size, so the bytes cannot be guaranteed: the
+    tests compare with `tests/c/test_matmul_same.h` and `tests/python/_matmul_same.py` (bytes on Apple silicon,
+    a few units of rounding elsewhere), never with a plain `memcmp`. The products inside `det`, Gauss
+    arrays and stacks pass `par = 0`; threading anything else needs a decision.
 - **AoS keeps per-element orders; SoA has one trc.** Converting an AoS array (or a sparse `arrso_t`)
   with mixed element truncation orders to SoA zero-extends every element to the largest trc. A
   product or linear algebra computed in SoA (`arro_solve_to` / `arro_inv_to` / `arro_det_to`, and the
@@ -933,7 +936,7 @@ ctest --output-on-failure
 ./tests/c/test_c_dense_soa         # oarr_t (SoA) vs the arrso_t oracle and semi-sparse
 ./tests/c/test_c_dense_linalg      # LU / solve / inv / det of oarr_t
 ./tests/c/test_c_inv_tangent       # tangent solves of inv and inverse of det, dense and semi-sparse, at all condition numbers
-./tests/c/test_c_matmul_parallel   # one full matmul with its columns in parallel: same bytes as serial
+./tests/c/test_c_matmul_parallel   # one full matmul with its columns in parallel: same result as serial
 ./tests/c/test_c_dense_aos         # arro_t (AoS) vs arrso_t / arrss_t, mixed element orders
 ./tests/c/test_c_dense_utils       # extract, trunc_sub/matmul, dot_product, rom_eval, global layouts,
                                    #   moving_average, interp1d

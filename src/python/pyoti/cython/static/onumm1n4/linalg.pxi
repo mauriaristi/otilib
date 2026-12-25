@@ -107,6 +107,11 @@ cpdef dot(object lhs, object rhs, object out = None):
   """
   #***************************************************************************************************
 
+  if ((type(lhs) is omatm1n4 or type(rhs) is omatm1n4)
+      and type(lhs) is not feomatm1n4 and type(rhs) is not feomatm1n4
+      and type(lhs) is not csr_matrix and type(rhs) is not csr_matrix):
+    return _static_binary("dot", lhs, rhs, out=out)
+
   cdef omatm1n4      Olhs, Orhs, Ores
   cdef oarrm1n4_t   cOres
   cdef dmat       Rlhs, Rrhs, Rres
@@ -158,6 +163,7 @@ cpdef dot(object lhs, object rhs, object out = None):
     elif trhs is dmat:    # FR
 
       Rrhs = rhs
+      Rrhs._sync()
       if res_flag:
         Fres = out
         feoarrm1n4_matmul_FR_to( &Flhs.arr, &Rrhs.arr ,&Fres.arr)
@@ -197,6 +203,7 @@ cpdef dot(object lhs, object rhs, object out = None):
     elif trhs is dmat:    # OR
     
       Rrhs = rhs
+      Rrhs._sync()
       if res_flag:
         Ores = out
         oarrm1n4_matmul_OR_to( &Olhs.arr, &Rrhs.arr ,&Ores.arr)
@@ -227,6 +234,7 @@ cpdef dot(object lhs, object rhs, object out = None):
   elif tlhs is dmat:
     
     Rlhs = lhs
+    Rlhs._sync()
     if   trhs is feomatm1n4: # RF
       Frhs = rhs
       if res_flag:
@@ -249,8 +257,10 @@ cpdef dot(object lhs, object rhs, object out = None):
 
     elif trhs is dmat:    # RR
       Rrhs = rhs
+      Rrhs._sync()
       if res_flag:
         Rres = out
+        Rres._check_out()
         darr_matmul_to( &Rlhs.arr, &Rrhs.arr , &Rres.arr)
       else:
         cRres = darr_matmul( &Rlhs.arr, &Rrhs.arr)
@@ -326,11 +336,57 @@ cpdef trunc_dot(ord_t ord_lhs, object lhs, ord_t ord_rhs, object rhs, object out
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
+cpdef matmul(object lhs, object rhs, object out = None):
+  """
+  Matrix multiplication delegating to pyoti.dense.matmul for static arrays.
+  """
+  if ((type(lhs) is omatm1n4 or type(rhs) is omatm1n4)
+      and type(lhs) is not feomatm1n4 and type(rhs) is not feomatm1n4
+      and type(lhs) is not csr_matrix and type(rhs) is not csr_matrix):
+    return _static_binary("matmul", lhs, rhs, out=out)
+  return dot(lhs, rhs, out=out)
+
+#-----------------------------------------------------------------------------------------------------
+
+#*****************************************************************************************************
+cpdef lu_factor(object A, object out = None):
+  """
+  Factor a square static matrix using pyoti.dense.lu_factor.
+  """
+  return _dense.lu_factor(A, out=out)
+
+#-----------------------------------------------------------------------------------------------------
+
+#*****************************************************************************************************
+cpdef lu_solve(object lu_and_piv, object b, object out = None):
+  """
+  Solve a system using a reusable LU factorization from lu_factor.
+  """
+  cdef object res
+  if out is not None:
+    _dense.lu_solve(lu_and_piv, _as_dense_operand(b), out=out)
+    if isinstance(out, omatm1n4) and not oarr_is_view(&(<omatm1n4>out).arr):
+      oarr_set_act_order(&(<omatm1n4>out).arr, 4)
+    return out
+  res = _dense.lu_solve(lu_and_piv, _as_dense_operand(b))
+  return _wrap_dense_result(res)
+
+#-----------------------------------------------------------------------------------------------------
+
+#*****************************************************************************************************
 cpdef transpose(object arr, object out = None):
   """
   PURPOSE:  Matrix transpose
   """
   #***************************************************************************************************
+
+  if type(arr) is omatm1n4:
+    if out is not None:
+      _dense.transpose(arr, out=out)
+      if isinstance(out, omatm1n4) and not oarr_is_view(&(<omatm1n4>out).arr):
+        oarr_set_act_order(&(<omatm1n4>out).arr, 4)
+      return out
+    return _pin_and_adopt(_dense.transpose(arr))
 
   cdef omatm1n4      O, Ores
   cdef oarrm1n4_t   cOres
@@ -379,8 +435,10 @@ cpdef transpose(object arr, object out = None):
   elif tarr is dmat:
     
     R = arr
+    R._sync()
     if res_flag:
       Rres = out
+      Rres._check_out()
       darr_transpose_to( &R.arr, &Rres.arr)
     else:
       cRres = darr_transpose( &R.arr)
@@ -398,9 +456,9 @@ cpdef transpose(object arr, object out = None):
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
-cpdef det(object arr, object out = None):
+cpdef det(object arr, object out = None, object singular = "error"):
   """
-  PURPOSE:  Matrix determinant.
+  Matrix determinant (for static arrays, delegates to pyoti.dense.det with singular='error'|'exact').
   """
   #***************************************************************************************************
 
@@ -412,12 +470,56 @@ cpdef det(object arr, object out = None):
   cdef feonumm1n4_t  cfres
   cdef feonumm1n4     fres
   cdef onumm1n4    ores
+  cdef otinum_t cdet
+  cdef coeff_t* dst
+  cdef bases_t k_lim
+  cdef ord_t p_lim, p_idx
+  cdef ndir_t cnt, off_s, off_d
+  cdef int status
 
   cdef uint8_t res_flag = 1
 
   cdef object res
 
   tarr = type(arr)
+
+  if tarr is omatm1n4:
+    if out is None and singular == "error":
+      O = <omatm1n4>arr
+      if oarr_ndim(&O.arr) == 2 and oarr_nrows(&O.arr) == oarr_ncols(&O.arr):
+        cdet = oti_init()
+        with nogil:
+          status = oarr_det_to(&O.arr, &cdet, dhl)
+        if status == 0:
+          dst = <coeff_t*>&cores
+          if (cdet.nact == 1 and cdet.trc_order == 4
+              and (5 == 1 or cdet.p_im != NULL)):
+            dst[0] = cdet.re
+            if 5 > 1:
+              memcpy(dst + 1, cdet.p_im, (5 - 1) * sizeof(coeff_t))
+          else:
+            memset(dst, 0, 5 * sizeof(coeff_t))
+            dst[0] = cdet.re
+            if cdet.p_im != NULL:
+              k_lim = cdet.nact if cdet.nact < 1 else 1
+              p_lim = cdet.act_order if cdet.act_order < 4 else 4
+              if k_lim > 0:
+                for p_idx in range(1, p_lim + 1):
+                  cnt = sshelp_ndir_order(k_lim, p_idx)
+                  off_s = sshelp_order_offset(cdet.nact, p_idx)
+                  off_d = sshelp_order_offset(1, p_idx)
+                  memcpy(dst + 1 + off_d, cdet.p_im + off_s, cnt * sizeof(coeff_t))
+          oti_free(&cdet)
+          return onumm1n4.create(&cores)
+        oti_free(&cdet)
+        if status > 0:
+          raise np.linalg.LinAlgError("Singular matrix")
+    if out is not None:
+      _dense.det(arr, out=out, singular=singular)
+      if isinstance(out, omatm1n4) and not oarr_is_view(&(<omatm1n4>out).arr):
+        oarr_set_act_order(&(<omatm1n4>out).arr, 4)
+      return out
+    return _wrap_dense_result(_dense.det(arr, singular=singular))
 
   if out is None:
     res_flag = 0
@@ -453,6 +555,7 @@ cpdef det(object arr, object out = None):
   elif tarr is dmat:
     
     R = arr
+    R._sync()
     crres = darr_det( &R.arr)
 
     if res_flag:
@@ -530,6 +633,7 @@ cpdef norm(object arr, coeff_t p = 2.0, object out = None):
   elif tarr is dmat:
     
     R = arr
+    R._sync()
     crres = darr_pnorm( &R.arr, p)
     if res_flag:
       out = crres
@@ -550,9 +654,17 @@ cpdef norm(object arr, coeff_t p = 2.0, object out = None):
 #*****************************************************************************************************
 cpdef inv(object arr, object out = None):
   """
-  PURPOSE:   Matrix inverse. Only supported up to 3x3 matrices.
+  Matrix inverse (for static arrays, delegates to pyoti.dense.inv for any n).
   """
   #***************************************************************************************************
+
+  if type(arr) is omatm1n4:
+    if out is not None:
+      _dense.inv(arr, out=out)
+      if isinstance(out, omatm1n4) and not oarr_is_view(&(<omatm1n4>out).arr):
+        oarr_set_act_order(&(<omatm1n4>out).arr, 4)
+      return out
+    return _pin_and_adopt(_dense.inv(arr))
 
   cdef omatm1n4      O, Ores
   cdef oarrm1n4_t   cOres
@@ -596,8 +708,10 @@ cpdef inv(object arr, object out = None):
     # end if
   elif tarr is dmat:    
     R = arr
+    R._sync()
     if res_flag:
       Rres = out
+      Rres._check_out()
       darr_invert_to( &R.arr, &Rres.arr)
     else:
       cRres = darr_invert( &R.arr)
@@ -659,9 +773,9 @@ cpdef inv_block(object arr, object out = None):
     inverse = np.linalg.inv(O.real)
 
     # Copy the inverse to the values of the inverse.
-    for i in range(Ores.arr.nrows):
-      for j in range(Ores.arr.ncols):
-        k = j + i * Ores.arr.ncols
+    for i in range(oarr_nrows(&Ores.arr)):
+      for j in range(oarr_ncols(&Ores.arr)):
+        k = j + i * oarr_ncols(&Ores.arr)
         oarrm1n4_set_item_ij_r( inverse[i,j], i, j, &Ores.arr)
       # end for
     # end for    
@@ -693,7 +807,7 @@ cpdef inv_block(object arr, object out = None):
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
-cpdef solve(object K_in, omatm1n4 b_in, omatm1n4 out = None, solver = 'SuperLU',solver_args = {}):
+cpdef solve(object K_in, object b_in, object out = None, solver = 'SuperLU', solver_args = {}):
   """
   PURPOSE:   Solve OTI linear system of equations.
   """
@@ -721,12 +835,12 @@ cpdef solve(object K_in, omatm1n4 b_in, omatm1n4 out = None, solver = 'SuperLU',
   #    -  csr_matrix
 
   if   tK is omatm1n4:
-    
-    if res_flag:
-      solve_dense( K_in, b_in, out = out, solver = solver, solver_args=solver_args)
-    else:      
-      res = solve_dense(K_in, b_in, out = None, solver = solver, solver_args=solver_args)
-    # end if
+    if out is not None:
+      _dense.solve(K_in, _as_dense_operand(b_in), out=out, solver=solver, solver_args=solver_args)
+      if isinstance(out, omatm1n4) and not oarr_is_view(&(<omatm1n4>out).arr):
+        oarr_set_act_order(&(<omatm1n4>out).arr, 4)
+      return out
+    return _wrap_dense_result(_dense.solve(K_in, _as_dense_operand(b_in), solver=solver, solver_args=solver_args))
 
   elif tK is csr_matrix:
 
@@ -1116,15 +1230,16 @@ cpdef get_order_im_array(ord_t ordi, omatm1n4 tmp):
   cdef imdir_t maxidx = 0, idx
   cdef uint64_t i, j, k
 
-  maxidx = onumm1n4_get_ndir_order(ordi,&tmp.arr.p_data[0])
-  order  = onumm1n4_get_order( &tmp.arr.p_data[0] )
+  otmp   = oarrm1n4_get_item_i(&tmp.arr, 0)
+  maxidx = onumm1n4_get_ndir_order(ordi,&otmp)
+  order  = onumm1n4_get_order( &otmp )
   
   res = np.zeros(( tmp.nrows, tmp.ncols*maxidx ), dtype = np.float64)
 
   for i in range(tmp.nrows):
     for j in range(tmp.ncols):
 
-      otmp = tmp.arr.p_data[ j + i * tmp.ncols ]
+      otmp = oarrm1n4_get_item_ij(&tmp.arr, i, j)
 
       if order >= ordi:
 
@@ -1197,15 +1312,16 @@ cpdef get_order_im_array_2(ord_t ordi, omatm1n4 tmp):
   cdef imdir_t maxidx = 0, idx
   cdef uint64_t i, j, k
 
-  maxidx = onumm1n4_get_ndir_order(ordi,&tmp.arr.p_data[0])
-  order  = onumm1n4_get_order( &tmp.arr.p_data[0] )
+  otmp   = oarrm1n4_get_item_i(&tmp.arr, 0)
+  maxidx = onumm1n4_get_ndir_order(ordi,&otmp)
+  order  = onumm1n4_get_order( &otmp )
   
   res = np.zeros(( tmp.nrows, tmp.ncols*maxidx ), dtype = np.float64)
 
   for i in range(tmp.nrows):
     for j in range(tmp.ncols):
 
-      otmp = tmp.arr.p_data[ j + i * tmp.ncols ]
+      otmp = oarrm1n4_get_item_ij(&tmp.arr, i, j)
 
       if order >= ordi:
         

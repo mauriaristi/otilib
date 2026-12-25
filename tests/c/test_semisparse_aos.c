@@ -287,7 +287,7 @@ static void test_roundtrip(dhelpl_t dhl){
             (unsigned long long)shapes[s][0], (unsigned long long)shapes[s][1]);
         compare_arrso_exhaustive(tag, &src, &back, dhl);
 
-        check((int)(mid.nrows == shapes[s][0] && mid.ncols == shapes[s][1]),
+        check((int)(arrss_nrows(&mid) == shapes[s][0] && arrss_ncols(&mid) == shapes[s][1]),
             "arrss_from_arrso keeps shape");
 
         arrso_free(&src);
@@ -301,17 +301,17 @@ static void test_roundtrip(dhelpl_t dhl){
 
 
 typedef void (*arrso_oo_fn)(arrso_t*, arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_oo_fn)(const arrss_t*, const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_oo_fn)(const arrss_t*, const arrss_t*, arrss_t*, dhelpl_t);
 typedef void (*arrso_oscalar_fn)(sotinum_t*, arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_oscalar_fn)(const ssotinum_t*, const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_oscalar_fn)(const ssotinum_t*, const arrss_t*, arrss_t*, dhelpl_t);
 typedef void (*arrso_rO_fn)(coeff_t, arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_rO_fn)(coeff_t, const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_rO_fn)(coeff_t, const arrss_t*, arrss_t*, dhelpl_t);
 typedef void (*arrso_Oscalar_fn)(arrso_t*, sotinum_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_Oscalar_fn)(const arrss_t*, const ssotinum_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_Oscalar_fn)(const arrss_t*, const ssotinum_t*, arrss_t*, dhelpl_t);
 typedef void (*arrso_Or_fn)(arrso_t*, coeff_t, arrso_t*, dhelpl_t);
-typedef void (*arrss_Or_fn)(const arrss_t*, coeff_t, arrss_t*, dhelpl_t);
+typedef int (*arrss_Or_fn)(const arrss_t*, coeff_t, arrss_t*, dhelpl_t);
 typedef void (*arrso_unary_fn)(arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*arrss_unary_fn)(const arrss_t*, arrss_t*, dhelpl_t);
+typedef int (*arrss_unary_fn)(const arrss_t*, arrss_t*, dhelpl_t);
 
 
 // *******************************************************************************************************
@@ -621,14 +621,14 @@ static void test_truncation_compact(dhelpl_t dhl){
         arrso_truncate_order_to(2, &a1, &exp, dhl);
         arrss_truncate_order_to(2, (const arrss_t*)&s1, &got_ss, dhl);
 
-        for (e = 0; e < got_ss.size; e++){
-            nbases_before += got_ss.p_data[e].nbases;
+        for (e = 0; e < arrss_size(&got_ss); e++){
+            nbases_before += arrss_data(&got_ss)[e].nbases;
         }
 
         arrss_compact_to((const arrss_t*)&got_ss, &got_ss, dhl);
 
-        for (e = 0; e < got_ss.size; e++){
-            nbases_after += got_ss.p_data[e].nbases;
+        for (e = 0; e < arrss_size(&got_ss); e++){
+            nbases_after += arrss_data(&got_ss)[e].nbases;
         }
 
         got = arrss_to_arrso(&got_ss, dhl);
@@ -682,7 +682,8 @@ static void test_matmul(dhelpl_t dhl){
     got = arrss_to_arrso(&got_ss, dhl);
 
     compare_arrso_exhaustive("matmul 2x4 . 4x3", &exp, &got, dhl);
-    check((int)(got_ss.nrows == 2 && got_ss.ncols == 3), "matmul_OO result shape 2x3");
+    check((int)(arrss_nrows(&got_ss) == 2 && arrss_ncols(&got_ss) == 3),
+        "matmul_OO result shape 2x3");
 
     arrso_free(&a1);
     arrso_free(&a2);
@@ -717,7 +718,7 @@ static void test_transpose(dhelpl_t dhl){
         snprintf(tag, sizeof(tag), "transpose %llux%llu (aliased)",
             (unsigned long long)shapes[s][0], (unsigned long long)shapes[s][1]);
         compare_arrso_exhaustive(tag, &exp, &got, dhl);
-        check((int)(s1.nrows == shapes[s][1] && s1.ncols == shapes[s][0]),
+        check((int)(arrss_nrows(&s1) == shapes[s][1] && arrss_ncols(&s1) == shapes[s][0]),
             "arrss_transpose_to swaps shape in place");
 
         arrso_free(&a1);
@@ -834,7 +835,8 @@ static void test_soa_roundtrip(dhelpl_t dhl){
     got = arrss_to_arrso(&back, dhl);
 
     compare_arrso_exhaustive("arrss<->oarrss roundtrip 3x3", &exp, &got, dhl);
-    check((int)(back.nrows == 3 && back.ncols == 3), "arrss_from_oarrss keeps shape");
+    check((int)(arrss_nrows(&back) == 3 && arrss_ncols(&back) == 3),
+        "arrss_from_oarrss keeps shape");
 
     arrso_free(&a1);
     arrss_free(&s1);

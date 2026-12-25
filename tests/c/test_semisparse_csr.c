@@ -95,13 +95,14 @@ static oarrss_t make_soa(const bases_t* bases, bases_t k, uint64_t nrows, uint64
                          ord_t trc){
 
     oarrss_t arr = oarrss_zeros(bases, k, nrows, ncols, trc);
-    uint64_t e, n = (1 + sshelp_ndir_total(k, trc)) * arr.size;
+    uint64_t e, n = (1 + sshelp_ndir_total(k, trc)) * oarrss_size(&arr);
+    coeff_t* d = oarrss_data(&arr);
 
     for (e = 0; e < n; e++){
-        arr.p_data[e] = rng_value();
+        d[e] = rng_value();
     }
 
-    arr.act_order = trc;
+    oarrss_set_act_order(&arr, trc);
 
     return arr;
 
@@ -181,12 +182,14 @@ static double scalar_max_abs(const ssotinum_t* num){
 static double soa_max_abs(const oarrss_t* arr){
 
     double m = 0.0;
-    uint64_t e, n = (1 + sshelp_ndir_total(arr->nbases, arr->trc_order)) * arr->size;
+    uint64_t e, n = (1 + sshelp_ndir_total(oarrss_nbases(arr), oarrss_trc_order(arr)))
+                    * oarrss_size(arr);
+    const coeff_t* d = oarrss_data(arr);
 
     for (e = 0; e < n; e++){
 
-        if (fabs(arr->p_data[e]) > m){
-            m = fabs(arr->p_data[e]);
+        if (fabs(d[e]) > m){
+            m = fabs(d[e]);
         }
 
     }
@@ -321,23 +324,24 @@ static void real_solve(double* A, uint64_t n, double* B, uint64_t nrhs){
 static oarrss_t block_solve(const csrss_t* K, const oarrss_t* b, dhelpl_t dhl){
 
     oarrss_t u = oarrss_init(), dense = oarrss_init();
-    uint64_t n = K->nrows, m = b->ncols;
+    uint64_t n = K->nrows, m = oarrss_ncols(b);
     double* A = (double*)malloc((size_t)(n * n) * sizeof(double) + 1);
     ord_t p;
 
     check(csrss_solve_init(K, b, &u) == CSRSS_OK, "block solve: init status");
     csrss_to_dense(K, &dense);
 
-    memcpy(A, dense.p_data, (size_t)(n * n) * sizeof(double));
-    real_solve(A, n, u.p_data, m);
+    memcpy(A, oarrss_data(&dense), (size_t)(n * n) * sizeof(double));
+    real_solve(A, n, oarrss_data(&u), m);
 
-    for (p = 1; p <= u.trc_order; p++){
+    for (p = 1; p <= oarrss_trc_order(&u); p++){
 
-        ndir_t Np = sshelp_ndir_order(u.nbases, p);
+        ndir_t Np = sshelp_ndir_order(oarrss_nbases(&u), p);
 
         check(csrss_solve_rhs(K, &u, p, dhl) == CSRSS_OK, "block solve: rhs status");
-        memcpy(A, dense.p_data, (size_t)(n * n) * sizeof(double));
-        real_solve(A, n, u.p_data + oarrss_block_index(u.nbases, p, 0) * u.size, m * Np);
+        memcpy(A, oarrss_data(&dense), (size_t)(n * n) * sizeof(double));
+        real_solve(A, n, oarrss_data(&u) + oarrss_block_index(oarrss_nbases(&u), p, 0)
+                         * oarrss_size(&u), m * Np);
 
     }
 
@@ -521,9 +525,10 @@ static void test_to_csr(dhelpl_t dhl){
 
     K = to_csr(&lil, &val, &indices, &indptr);
 
-    check(val.nrows == 5 && val.ncols == 1, "to_csr: values are nnz x 1");
-    check(val.nbases == 5 && val.p_bases[0] == 1 && val.p_bases[4] == 5, "to_csr: union set");
-    check(val.trc_order == 3 && val.act_order == 3, "to_csr: largest orders");
+    check(oarrss_nrows(&val) == 5 && oarrss_ncols(&val) == 1, "to_csr: values are nnz x 1");
+    check(oarrss_nbases(&val) == 5 && oarrss_bases(&val)[0] == 1 && oarrss_bases(&val)[4] == 5,
+          "to_csr: union set");
+    check(oarrss_trc_order(&val) == 3 && oarrss_act_order(&val) == 3, "to_csr: largest orders");
     check(indptr[0] == 0 && indptr[1] == 2 && indptr[2] == 3 && indptr[3] == 5, "to_csr: indptr");
     check(indices[0] == 0 && indices[1] == 1 && indices[2] == 2 && indices[3] == 0 &&
         indices[4] == 3, "to_csr: indices sorted within rows");
@@ -557,7 +562,7 @@ static void test_to_csr(dhelpl_t dhl){
         csrss_to_dense(&K, &dense);
         oarrss_get_item_to(0, 1, &dense, &e);
         ssoti_sub_oo_to(&e, &c, &diff, dhl);
-        check(dense.nrows == 3 && dense.ncols == 4 && scalar_max_abs(&diff) == 0.0,
+        check(oarrss_nrows(&dense) == 3 && oarrss_ncols(&dense) == 4 && scalar_max_abs(&diff) == 0.0,
             "to_dense: element value");
         oarrss_get_item_to(1, 1, &dense, &e);
         check(scalar_max_abs(&e) == 0.0, "to_dense: missing element is zero");
@@ -584,7 +589,8 @@ static void test_to_csr(dhelpl_t dhl){
         int64_t *eind, *eptr;
         csrss_t E = to_csr(&empty, &eval, &eind, &eptr);
 
-        check(eval.nrows == 0 && eptr[2] == 0 && csrss_check(&E) == CSRSS_OK, "to_csr: empty");
+        check(oarrss_nrows(&eval) == 0 && eptr[2] == 0 && csrss_check(&E) == CSRSS_OK,
+              "to_csr: empty");
 
         oarrss_free(&eval);
         free(eind);
@@ -653,8 +659,10 @@ static void test_matmul(dhelpl_t dhl){
         check(csrss_matmul_to(&K, &x, &res, dhl) == CSRSS_OK, "matmul: status");
 
         snprintf(name, sizeof(name), "matmul (%s): same set and order as dense", sc->name);
-        check(res.nbases == ref.nbases && res.trc_order == ref.trc_order &&
-            memcmp(res.p_bases, ref.p_bases, (size_t)res.nbases * sizeof(bases_t)) == 0, name);
+        check(oarrss_nbases(&res) == oarrss_nbases(&ref)
+            && oarrss_trc_order(&res) == oarrss_trc_order(&ref)
+            && memcmp(oarrss_bases(&res), oarrss_bases(&ref),
+                      (size_t)oarrss_nbases(&res) * sizeof(bases_t)) == 0, name);
         snprintf(name, sizeof(name), "matmul (%s): matches dense matmul", sc->name);
         check(soa_rel_diff(&res, &ref, dhl) < 1e-13, name);
 
@@ -675,7 +683,7 @@ static void test_matmul(dhelpl_t dhl){
         int64_t *indices, *indptr;
         csrss_t K = to_csr(&lil, &val, &indices, &indptr);
 
-        check(csrss_matmul_to(&K, &x, &res, dhl) == CSRSS_ERR_SIZE && res.p_data == NULL,
+        check(csrss_matmul_to(&K, &x, &res, dhl) == CSRSS_ERR_SIZE && oarrss_data(&res) == NULL,
             "matmul: shape mismatch leaves res alone");
 
         oarrss_free(&val);
@@ -709,7 +717,8 @@ static void test_solve(dhelpl_t dhl){
         u = block_solve(&K, &b, dhl);
 
         snprintf(name, sizeof(name), "solve (%s): matches dense solve", sc->name);
-        check(u.nbases == ref.nbases && u.trc_order == ref.trc_order &&
+        check(oarrss_nbases(&u) == oarrss_nbases(&ref)
+            && oarrss_trc_order(&u) == oarrss_trc_order(&ref) &&
             soa_rel_diff(&u, &ref, dhl) < 1e-12, name);
 
         csrss_matmul_to(&K, &u, &Ku, dhl);

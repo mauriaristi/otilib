@@ -31,6 +31,8 @@ target_link_libraries ( ex3_static_m1n2  otistatic   ${LINK_TARGET_OMP_Fortran} 
 
 add_executable(basic_scalar_c c/basic_scalar.c)
 add_executable(basic_array_c c/basic_array.c)
+add_executable(basic_diagonal_c c/basic_diagonal.c)
 
-target_link_libraries ( basic_scalar_c  oti  oticwrap  ${LINK_TARGET_OMP_C}  )
-target_link_libraries ( basic_array_c   oti  oticwrap  ${LINK_TARGET_OMP_C}  )
+target_link_libraries ( basic_scalar_c    oti  oticwrap  ${LINK_TARGET_OMP_C}  )
+target_link_libraries ( basic_array_c     oti  oticwrap  ${LINK_TARGET_OMP_C}  )
+target_link_libraries ( basic_diagonal_c  oti  oticwrap  ${LINK_TARGET_OMP_C}  )

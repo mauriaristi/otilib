@@ -185,6 +185,18 @@ void dhelp_alloc_tmp( dhelp_t* p_dH, ndir_t i);
 // ----------------------------------------------------------------------------------------------------
 
 /**************************************************************************************************//**
+@brief Thread-safe slow path of dhelp_tmp_ensure().
+
+Allocates temporal slot `i` under a pthread mutex if another thread has not already done so, so
+concurrent first uses from OpenMP, pthreads, or arbitrary host threads are safe.
+
+@param p_dH: Pointer to a Direction helper
+@param i: Slot index, i < p_dH->Ntmps.
+******************************************************************************************************/
+void dhelp_ensure_tmp( dhelp_t* p_dH, ndir_t i);
+// ----------------------------------------------------------------------------------------------------
+
+/**************************************************************************************************//**
 @brief Print the data of a direction helper.
 
 @param p_dH: Pointer to a Direction helper

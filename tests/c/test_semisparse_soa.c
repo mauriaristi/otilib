@@ -204,11 +204,11 @@ static void compare_oarrss_vs_arrso(const oarrss_t* res, arrso_t* oracle, dhelpl
     const uint64_t max_reported = 5;
     char name[224];
 
-    check(res->nrows == oracle->nrows && res->ncols == oracle->ncols, ctx);
+    check(oarrss_nrows(res) == oracle->nrows && oarrss_ncols(res) == oracle->ncols, ctx);
 
-    for (i = 0; i < res->nrows; i++){
+    for (i = 0; i < oarrss_nrows(res); i++){
 
-        for (j = 0; j < res->ncols; j++){
+        for (j = 0; j < oarrss_ncols(res); j++){
 
             ssotinum_t item = oarrss_get_item(i, j, res);
             sotinum_t* oracle_elem = &oracle->p_data[j + i * oracle->ncols];
@@ -318,15 +318,17 @@ static void test_memory_and_access(void){
     ssotinum_t num = ssoti_create_empty(bases, 3, 3);
     coeff_t* blk;
 
-    check(arr.nrows == 2 && arr.ncols == 3 && arr.size == 6, "zeros: shape");
-    check(arr.nbases == 3 && arr.trc_order == 3 && arr.act_order == 0, "zeros: fields");
+    check(oarrss_nrows(&arr) == 2 && oarrss_ncols(&arr) == 3 && oarrss_size(&arr) == 6,
+          "zeros: shape");
+    check(oarrss_nbases(&arr) == 3 && oarrss_trc_order(&arr) == 3 && oarrss_act_order(&arr) == 0,
+          "zeros: fields");
     check(oarrss_density(&arr) == 0.0, "zeros: density is 0");
 
     ssoti_set_item(1.5, 0, 1, &num);
     { bases_t g[2] = {2, 4}; imdir_t gidx = sshelp_global_rank(g, 2); ssoti_set_item(-2.5, gidx, 2, &num); }
 
     oarrss_set_item(&num, 1, 2, &arr);
-    check(arr.act_order == 2, "set_item: raises act_order");
+    check(oarrss_act_order(&arr) == 2, "set_item: raises act_order");
 
     {
         ssotinum_t got = oarrss_get_item(1, 2, &arr);
@@ -346,7 +348,8 @@ static void test_memory_and_access(void){
     }
 
     blk = oarrss_get_block(0, 1, &arr);
-    check(blk != NULL && blk[1 + 2 * arr.nrows] == 1.5, "get_block: order1 block matches set value");
+    check(blk != NULL && blk[1 + 2 * oarrss_nrows(&arr)] == 1.5,
+          "get_block: order1 block matches set value");
     check(oarrss_get_block(999999, 1, &arr) == NULL, "get_block: inactive base returns NULL");
     check(oarrss_get_block(0, 9, &arr) == NULL, "get_block: order above trc_order returns NULL");
 
@@ -458,9 +461,10 @@ static void test_add_bases(dhelpl_t dhl){
 
         oarrss_add_bases(add, 2, &after);
 
-        check(after.nbases == 4, "add_bases (leading): new nbases");
-        check(after.p_bases[0] == 1 && after.p_bases[1] == 2 && after.p_bases[2] == 3
-            && after.p_bases[3] == 4, "add_bases (leading): new active set");
+        check(oarrss_nbases(&after) == 4, "add_bases (leading): new nbases");
+        check(oarrss_bases(&after)[0] == 1 && oarrss_bases(&after)[1] == 2
+            && oarrss_bases(&after)[2] == 3
+            && oarrss_bases(&after)[3] == 4, "add_bases (leading): new active set");
         compare_oarrss_vs_arrso(&after, &arr, dhl, 0.0, "add_bases(leading) value preserved");
 
         oarrss_free(&before);
@@ -479,8 +483,9 @@ static void test_add_bases(dhelpl_t dhl){
 
         oarrss_add_bases(add, 2, &after);
 
-        check(after.nbases == 3, "add_bases (interleaved): new nbases");
-        check(after.p_bases[0] == 2 && after.p_bases[1] == 3 && after.p_bases[2] == 4,
+        check(oarrss_nbases(&after) == 3, "add_bases (interleaved): new nbases");
+        check(oarrss_bases(&after)[0] == 2 && oarrss_bases(&after)[1] == 3
+            && oarrss_bases(&after)[2] == 4,
             "add_bases (interleaved): new active set");
         compare_oarrss_vs_arrso(&after, &arr, dhl, 0.0, "add_bases(interleaved) value preserved");
 
@@ -498,7 +503,7 @@ static void test_add_bases(dhelpl_t dhl){
 // -------------------------------------------------------------------------------------------------------
 
 typedef void (*arrso_OO_fn)(arrso_t*, arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*oarrss_OO_fn)(const oarrss_t*, const oarrss_t*, oarrss_t*, dhelpl_t);
+typedef int (*oarrss_OO_fn)(const oarrss_t*, const oarrss_t*, oarrss_t*, dhelpl_t);
 
 typedef struct { const char* name; arrso_OO_fn arrso_fn; oarrss_OO_fn oarrss_fn; double tol; }
     oo_op_t;
@@ -718,7 +723,7 @@ static void test_elementwise_mixed(dhelpl_t dhl){
 // -------------------------------------------------------------------------------------------------------
 
 typedef void (*arrso_un_fn)(arrso_t*, arrso_t*, dhelpl_t);
-typedef void (*oarrss_un_fn)(const oarrss_t*, oarrss_t*, dhelpl_t);
+typedef int (*oarrss_un_fn)(const oarrss_t*, oarrss_t*, dhelpl_t);
 
 typedef struct { const char* name; coeff_t re_lo, re_hi; arrso_un_fn arrso_fn; oarrss_un_fn oarrss_fn; }
     unary_case_t;
@@ -874,7 +879,7 @@ static void test_transpose(dhelpl_t dhl){
 
     oarrss_transpose_to(&soa, &res, dhl);
 
-    check(res.nrows == 2 && res.ncols == 4, "transpose: shape swapped");
+    check(oarrss_nrows(&res) == 2 && oarrss_ncols(&res) == 4, "transpose: shape swapped");
     compare_oarrss_vs_arrso(&res, &oracle, dhl, 0.0, "transpose (4x2 -> 2x4)");
 
     oarrss_free(&res);
@@ -1001,8 +1006,9 @@ static void test_compact(dhelpl_t dhl){
 
         oarrss_compact_to(&arr, &after);
 
-        check(after.nbases == 2, "compact: drops the all-zero base");
-        check(after.p_bases[0] == 1 && after.p_bases[1] == 3, "compact: kept bases are {1,3}");
+        check(oarrss_nbases(&after) == 2, "compact: drops the all-zero base");
+        check(oarrss_bases(&after)[0] == 1 && oarrss_bases(&after)[1] == 3,
+              "compact: kept bases are {1,3}");
 
         // Cross-check against the arrso oracle built independently with only bases {1,3}.
         for (i = 0; i < 2; i++){
@@ -1244,8 +1250,8 @@ static void test_result_paths_mixed(dhelpl_t dhl){
 
     typedef void (*arrso_oO_fn)(sotinum_t*, arrso_t*, arrso_t*, dhelpl_t);
     typedef void (*arrso_Oo_fn)(arrso_t*, sotinum_t*, arrso_t*, dhelpl_t);
-    typedef void (*oarrss_oO_fn)(const ssotinum_t*, const oarrss_t*, oarrss_t*, dhelpl_t);
-    typedef void (*oarrss_Oo_fn)(const oarrss_t*, const ssotinum_t*, oarrss_t*, dhelpl_t);
+    typedef int (*oarrss_oO_fn)(const ssotinum_t*, const oarrss_t*, oarrss_t*, dhelpl_t);
+    typedef int (*oarrss_Oo_fn)(const oarrss_t*, const ssotinum_t*, oarrss_t*, dhelpl_t);
 
     static const struct { const char* name; arrso_oO_fn ofn; oarrss_oO_fn sfn; double tol; } OO_S[] = {
         { "sum_oO", arrso_sum_oO_to, oarrss_sum_oO_to, 0.0 },
@@ -1533,11 +1539,11 @@ static void test_workspace_not_used(dhelpl_t dhl){
 
     // {1,3} + {2}: interleaved (non-leading) remap, then compact drops the zero base 2 again.
     oarrss_add_bases(add_mid, 1, &y);
-    check(y.nbases == 3, "workspace: add_bases (interleaved) grew the set");
+    check(oarrss_nbases(&y) == 3, "workspace: add_bases (interleaved) grew the set");
     oarrss_compact_to(&y, &res);
-    check(res.nbases == 2, "workspace: compact dropped the zero base");
+    check(oarrss_nbases(&res) == 2, "workspace: compact dropped the zero base");
     oarrss_compact_to(&y, &y);
-    check(y.nbases == 2, "workspace: aliased compact dropped the zero base");
+    check(oarrss_nbases(&y) == 2, "workspace: aliased compact dropped the zero base");
 
     oarrss_sum_OO_to(&soa_a, &soa_b, &res, dhl);
     oarrss_mul_OO_to(&soa_a, &soa_b, &res, dhl);
@@ -1603,20 +1609,26 @@ static void test_openmp_threads(dhelpl_t dhl){
 #endif
 
     {
-        size_t n = (size_t)(1 + sshelp_ndir_total(mul_1t.nbases, mul_1t.trc_order)) * mul_1t.size;
+        size_t n = (size_t)(1 + sshelp_ndir_total(oarrss_nbases(&mul_1t),
+                                                  oarrss_trc_order(&mul_1t)))
+                   * oarrss_size(&mul_1t);
 
-        check(mul_1t.nbases == mul_nt.nbases && mul_1t.trc_order == mul_nt.trc_order,
+        check(oarrss_nbases(&mul_1t) == oarrss_nbases(&mul_nt)
+              && oarrss_trc_order(&mul_1t) == oarrss_trc_order(&mul_nt),
             "mul (1 vs N threads): same shape/set");
-        check(memcmp(mul_1t.p_data, mul_nt.p_data, n * sizeof(coeff_t)) == 0,
+        check(memcmp(oarrss_data(&mul_1t), oarrss_data(&mul_nt), n * sizeof(coeff_t)) == 0,
             "mul (1 vs N threads): bit-identical result");
     }
 
     {
-        size_t n = (size_t)(1 + sshelp_ndir_total(exp_1t.nbases, exp_1t.trc_order)) * exp_1t.size;
+        size_t n = (size_t)(1 + sshelp_ndir_total(oarrss_nbases(&exp_1t),
+                                                  oarrss_trc_order(&exp_1t)))
+                   * oarrss_size(&exp_1t);
 
-        check(exp_1t.nbases == exp_nt.nbases && exp_1t.trc_order == exp_nt.trc_order,
+        check(oarrss_nbases(&exp_1t) == oarrss_nbases(&exp_nt)
+              && oarrss_trc_order(&exp_1t) == oarrss_trc_order(&exp_nt),
             "exp (1 vs N threads): same shape/set");
-        check(memcmp(exp_1t.p_data, exp_nt.p_data, n * sizeof(coeff_t)) == 0,
+        check(memcmp(oarrss_data(&exp_1t), oarrss_data(&exp_nt), n * sizeof(coeff_t)) == 0,
             "exp (1 vs N threads): bit-identical result");
     }
 
@@ -1644,11 +1656,11 @@ static void compare_real_block(const oarrss_t* soa, arrso_t* oracle, double tol,
     uint64_t i, j;
     int ok = 1;
 
-    for (i = 0; i < soa->nrows; i++){
+    for (i = 0; i < oarrss_nrows(soa); i++){
 
-        for (j = 0; j < soa->ncols; j++){
+        for (j = 0; j < oarrss_ncols(soa); j++){
 
-            coeff_t v1 = soa->p_data[i + j * soa->nrows];
+            coeff_t v1 = oarrss_data(soa)[i + j * oarrss_nrows(soa)];
             coeff_t v2 = oracle->p_data[j + i * oracle->ncols].re;
 
             if (!approx_equal(v1, v2, tol)){
@@ -2269,6 +2281,185 @@ static void test_det_multiplicative(dhelpl_t dhl){
 // -------------------------------------------------------------------------------------------------------
 
 
+// -------------------------------------------------------------------------------------------------------
+// --------------------------------------     ELEMENT ASSIGNMENT     -------------------------------------
+// -------------------------------------------------------------------------------------------------------
+
+// *******************************************************************************************************
+/* Checks that element (i, j) of `arr` is exactly `num`: each direction of the array's layout is mapped
+ * base label by base label into num's layout (never through a global index, which overflows 64 bits
+ * for large labels), so a direction with a base num does not have must be zero. */
+static void check_elem_is(const oarrss_t* arr, int32_t n, const int64_t* index, const ssotinum_t* num,
+                          const char* name){
+
+    ssotinum_t got = ssoti_init();
+    sshelp_rank_tab_t tab = {NULL, 0, 0};
+    ord_t top = (num->act_order < num->trc_order) ? num->act_order : num->trc_order, p, q;
+    ndir_t idx, nz_num = 0, nz_got = 0;
+    int ok = (oarrss_get_elem_to(arr, n, index, &got) == OTI_OK && got.re == num->re);
+
+    ok = ok && sshelp_rank_tab_init(&tab, num->nbases, num->trc_order) == SSHELP_OK;
+
+    for (p = 1; ok && p <= got.trc_order; p++){
+
+        for (idx = 0; idx < sshelp_ndir_order(got.nbases, p); idx++){
+
+            bases_t u[256], v[256], b;
+            coeff_t val = got.p_im[sshelp_order_offset(got.nbases, p) + idx], expected = 0.0;
+            int found = (p <= top);
+
+            sshelp_unrank(idx, p, u);
+
+            for (q = 0; q < p && found; q++){
+
+                for (b = 0; b < num->nbases && num->p_bases[b] != got.p_bases[u[q]]; b++){}
+
+                found = (b < num->nbases);
+                v[q]  = b;
+
+            }
+
+            if (found){
+                expected = num->p_im[sshelp_order_offset(num->nbases, p) + sshelp_rank(v, p, &tab)];
+            }
+
+            nz_got += (val != 0.0);
+            ok = ok && (val == expected);
+
+        }
+
+    }
+
+    // Nothing of num may be missing from the array's layout.
+    for (p = 1; ok && p <= top; p++){
+
+        for (idx = 0; idx < sshelp_ndir_order(num->nbases, p); idx++){
+            nz_num += (num->p_im[sshelp_order_offset(num->nbases, p) + idx] != 0.0);
+        }
+
+    }
+
+    check(ok && nz_num == nz_got && oarrss_act_order(arr) >= top, name);
+
+    sshelp_rank_tab_free(&tab);
+    ssoti_free(&got);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+/* A scalar whose coefficients of orders 0..act are all nonzero and distinct. */
+static ssotinum_t build_full_ssoti(const bases_t* bases, bases_t k, ord_t trc, ord_t act, coeff_t re){
+
+    ssotinum_t num = ssoti_create_empty(bases, k, trc);
+    ndir_t i;
+
+    num.re        = re;
+    num.act_order = act;
+
+    for (i = 0; i < sshelp_ndir_total(k, act); i++){
+        num.p_im[i] = re + 1.0 + (coeff_t)i;
+    }
+
+    return num;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+/* Writes scalars over the same bases, a prefix, a gap and large labels (whose global direction index
+ * does not fit in 64 bits) into one element of F and C arrays, over a dense element. */
+static void test_put_elem(void){
+
+    static const bases_t DST[4] = {1, 2, 3, 5}, PRE[2] = {1, 2}, GAP[2] = {2, 5}, NEW[2] = {4, 9};
+    static const bases_t BIG[2] = {999, 1000}, HUGE_L[2] = {64999, 65000}, BIG_GAP[2] = {7, 65000};
+    static const struct { const bases_t* bases; bases_t k; ord_t trc, act; const char* name; } CASES[] = {
+        {DST,     4, 4, 4, "same bases"},
+        {DST,     4, 4, 1, "same bases, lower active order"},
+        {DST,     4, 2, 2, "same bases, lower truncation order"},
+        {PRE,     2, 4, 4, "prefix"},
+        {GAP,     2, 4, 4, "gap"},
+        {GAP,     2, 3, 2, "gap, lower orders"},
+        {NEW,     2, 4, 4, "new bases"},
+        {GAP,     2, 6, 6, "gap, higher order"},
+        {BIG,     2, 8, 8, "labels 999, 1000 at order 8"},
+        {HUGE_L,  2, 5, 5, "labels 64999, 65000 at order 5"},
+        {BIG_GAP, 2, 8, 8, "labels 7, 65000 at order 8"},
+        {DST,     0, 4, 0, "no bases"}
+    };
+    static const int32_t LAYOUTS[2] = {ND_LAYOUT_F, ND_LAYOUT_C};
+    int64_t shape[2] = {2, 3}, i, j;
+    ssotinum_t old = build_full_ssoti(DST, 4, 4, 4, 100.0);
+    size_t c;
+    int l;
+    char name[160];
+
+    for (c = 0; c < sizeof(CASES) / sizeof(CASES[0]); c++){
+
+        ssotinum_t num = build_full_ssoti(CASES[c].bases, CASES[c].k, CASES[c].trc, CASES[c].act, 2.0);
+        oarrss_t one = oarrss_init();
+
+        snprintf(name, sizeof(name), "from_ssoti: %s", CASES[c].name);
+        check(oarrss_from_ssoti_to(&num, &one) == OTI_OK, name);
+        check_elem_is(&one, 0, NULL, &num, name);
+        oarrss_free(&one);
+
+        for (l = 0; l < 2; l++){
+
+            oarrss_t arr = oarrss_init();
+            nd_index_t key[2];
+            int st = oarrss_zeros_nd_to(DST, 4, 2, shape, LAYOUTS[l], 4, &arr);
+
+            memset(key, 0, sizeof(key));
+            key[0].kind = ND_IDX_INT;
+            key[1].kind = ND_IDX_INT;
+
+            for (i = 0; i < 2; i++){
+
+                for (j = 0; j < 3; j++){
+
+                    key[0].start = i;
+                    key[1].start = j;
+                    st = (st == OTI_OK) ? oarrss_index_set_o(&arr, 2, key, &old) : st;
+
+                }
+
+            }
+
+            key[0].start = 1;
+            key[1].start = 1;
+            st = (st == OTI_OK) ? oarrss_index_set_o(&arr, 2, key, &num) : st;
+            snprintf(name, sizeof(name), "put_elem (%s): %s", l == 0 ? "F" : "C", CASES[c].name);
+            check(st == OTI_OK, name);
+
+            for (i = 0; i < 2 && st == OTI_OK; i++){
+
+                for (j = 0; j < 3; j++){
+
+                    int64_t index[2] = {i, j};
+
+                    check_elem_is(&arr, 2, index, (i == 1 && j == 1) ? &num : &old, name);
+
+                }
+
+            }
+
+            oarrss_free(&arr);
+
+        }
+
+        ssoti_free(&num);
+
+    }
+
+    ssoti_free(&old);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
 // *******************************************************************************************************
 int main(void){
 
@@ -2278,6 +2469,7 @@ int main(void){
     rng_seed(0xC0FFEE1234567890ULL);
 
     test_memory_and_access();
+    test_put_elem();
     test_conversion_roundtrip(dhl);
     test_add_bases(dhl);
     test_elementwise_OO(dhl);

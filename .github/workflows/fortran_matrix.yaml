@@ -1,0 +1,168 @@
+name: Fortran compiler matrix
+
+on:
+  push:
+    branches:
+      - master
+      - develop
+      - feature/ndarray-v2
+    paths:
+      - 'src/fortran/**'
+      - 'src/c/real/ndarray/**'
+      - 'include/oti/real/ndarray/**'
+      - 'CMakeLists.txt'
+      - 'src/CMakeLists.txt'
+      - '.github/workflows/fortran_matrix.yaml'
+  pull_request:
+    branches:
+      - master
+      - develop
+      - feature/ndarray-v2
+    paths:
+      - 'src/fortran/**'
+      - 'src/c/real/ndarray/**'
+      - 'include/oti/real/ndarray/**'
+      - 'CMakeLists.txt'
+      - 'src/CMakeLists.txt'
+      - '.github/workflows/fortran_matrix.yaml'
+  workflow_dispatch:
+
+jobs:
+  linux_gfortran:
+    name: Linux gfortran ${{ matrix.gfortran_version }} (${{ matrix.parallel }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+    strategy:
+      fail-fast: false
+      matrix:
+        gfortran_version: ['12', '13', '14', '15']
+        parallel: ['pthreads']
+        include:
+          - gfortran_version: '14'
+            parallel: 'openmp'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Conda environment
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: true
+          channels: conda-forge
+          channel-priority: strict
+          conda-remove-defaults: true
+          activate-environment: oti-fc
+          python-version: '3.13'
+
+      - name: Install toolchain (gfortran ${{ matrix.gfortran_version }})
+        run: |
+          conda install -y -c conda-forge \
+            "gfortran_linux-64=${{ matrix.gfortran_version }}.*" \
+            gcc_linux-64 gxx_linux-64 \
+            cmake ninja libblas liblapack libopenblas
+
+      - name: Show compiler versions
+        run: |
+          "$FC" --version
+          "$CC" --version
+          cmake --version
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER="$CC" \
+            -DCMAKE_Fortran_COMPILER="$FC" \
+            -DCMAKE_CXX_COMPILER="$CXX" \
+            -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" \
+            -DOTI_BLA_VENDOR=Generic \
+            -DOTI_BUILD_PYTHON=OFF \
+            -DOTI_BUILD_EXAMPLES=OFF \
+            -DOTI_FORTRAN_CFI_REQUIRED=ON \
+            -DOTI_PARALLEL=${{ matrix.parallel }}
+          cmake --build build -j 4
+
+      - name: Run Fortran and CFI shim tests
+        run: |
+          ctest --test-dir build \
+            -R "(fortran_nd|fortran_static|fortran_sparse|fortran_version|c_fortran_shim)" \
+            --output-on-failure
+
+  linux_ifx:
+    name: Linux Intel ifx (pthreads)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Intel oneAPI Fortran (ifx) and dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl gpg gcc g++ cmake ninja-build libopenblas-dev liblapack-dev
+          curl -fsSL https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB \
+            | sudo gpg --dearmor -o /usr/share/keyrings/oneapi-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" \
+            | sudo tee /etc/apt/sources.list.d/oneAPI.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends intel-oneapi-compiler-fortran
+
+      - name: Configure, build, and test with ifx
+        run: |
+          set +u
+          source /opt/intel/oneapi/setvars.sh --force
+          set -u
+          ifx --version
+          gcc --version
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_Fortran_COMPILER=ifx \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DOTI_BUILD_PYTHON=OFF \
+            -DOTI_BUILD_EXAMPLES=OFF \
+            -DOTI_FORTRAN_CFI_REQUIRED=ON \
+            -DOTI_PARALLEL=pthreads
+          cmake --build build -j 4
+          ctest --test-dir build \
+            -R "(fortran_nd|fortran_static|fortran_sparse|fortran_version|c_fortran_shim)" \
+            --output-on-failure
+
+  macos_fortran:
+    name: macOS ${{ matrix.compiler }} (pthreads)
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: ['gfortran', 'flang']
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Fortran compiler and OpenBLAS
+        run: |
+          brew update
+          if [ "${{ matrix.compiler }}" = "gfortran" ]; then
+            brew install gcc openblas
+          else
+            brew install flang openblas
+          fi
+          echo "OPENBLAS_PREFIX=$(brew --prefix openblas)" >> "$GITHUB_ENV"
+
+      - name: Configure, build, and test
+        run: |
+          FC_BIN="${{ matrix.compiler }}"
+          "$FC_BIN" --version
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_Fortran_COMPILER="$FC_BIN" \
+            -DCMAKE_PREFIX_PATH="$OPENBLAS_PREFIX" \
+            -DOTI_BLA_VENDOR=OpenBLAS \
+            -DOTI_BUILD_PYTHON=OFF \
+            -DOTI_BUILD_EXAMPLES=OFF \
+            -DOTI_FORTRAN_CFI_REQUIRED=ON \
+            -DOTI_PARALLEL=pthreads
+          cmake --build build -j 4
+          ctest --test-dir build \
+            -R "(fortran_nd|fortran_static|fortran_sparse|fortran_version|c_fortran_shim)" \
+            --output-on-failure

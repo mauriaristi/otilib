@@ -772,10 +772,11 @@ def test_array_indexing(layout, order, pattern):
 
     # end for
 
-    # The result is an independent copy.
+    # SoA slices are tracked views from Phase 8 (A2); AoS slices remain copies.
     block = array[0]
-    block[0, 0] = 42.0
-    assert array[0, 0].real == reference[0, 0].real
+    block[0] = 42.0
+    expected_val = 42.0 if layout == "soa" else reference[0, 0].real
+    assert array[0, 0].real == expected_val
 
     for bad in (3, (3, 0), (0, 4), 1.5, (0, 1, 2), "a"):
 
@@ -852,9 +853,15 @@ def test_array_slice_assignment(layout, order, pattern):
     array[1, 0:4:2] = to_layout(row, layout)
     assert_array_matches(array, reference, order)
 
-    reference[:, 3] = column
-    array[:, 3] = to_layout(column, layout)
+    reference[:, 3:4] = column
+    array[:, 3:4] = to_layout(column, layout)
     assert_array_matches(array, reference, order)
+
+    with pytest.raises(ValueError):
+
+        array[:, 3] = to_layout(column, layout)
+
+    # end with
 
     reference[2, 1] = scalar
     array[2, 1] = ss.ssotinum(scalar)
@@ -1084,7 +1091,7 @@ def test_array_inplace_and_printing(layout, order, pattern):
     # As in sparse, the in-place operators bind a new array; other names keep the old one.
     assert alias is not array
 
-    assert str(array).startswith("matso< shape: (2, 3)")
+    assert str(array).startswith(type(array).__name__ + "< shape: (2, 3)")
     assert "shape: (2, 3)" in array.short_repr()
     assert "order: {}".format(order) in array.long_repr()
 
@@ -1122,7 +1129,7 @@ def test_math_functions_on_arrays_and_reals(name, order, layout):
     assert_array_matches(result, expected, order)
 
     holder = to_layout(sp.zeros((2, 2)), layout)
-    assert function(array, out=holder) is None
+    assert function(array, out=holder) is holder
     assert_array_matches(holder, expected, order)
 
     point = DOMAIN.get(name, (0.5, 1.5))[0] + 0.1
@@ -1201,8 +1208,8 @@ def test_array_creators(order):
         Truncation order.
     """
 
-    assert ss.zeros(4).shape == sp.zeros(4).shape == (4, 1)
-    assert ss.zeros((3,)).shape == (3, 1)
+    assert ss.zeros(4).shape == sp.zeros(4).shape == (4,)
+    assert ss.zeros((3,)).shape == (3,)
     assert ss.zeros((2, 3), order=order).shape == (2, 3)
     assert ss.zeros((2, 3), 4, order).order == order
     assert ss.zeros((2, 3), nbases=4, order=order).active_bases == ()
@@ -1214,11 +1221,7 @@ def test_array_creators(order):
     assert_array_matches(ss.eye(3, order=order), sp.eye(3, order=order), order)
     assert ss.eye(3, nbases=2, order=order).order == order
 
-    with pytest.raises(ValueError):
-
-        ss.zeros((2, 3, 4))
-
-    # end with
+    assert ss.zeros((2, 3, 4)).shape == (2, 3, 4)
 
     with pytest.raises(ValueError):
 
@@ -1261,9 +1264,8 @@ def test_array_from_nested_lists(order, pattern):
     assert_array_matches(ss.array([[1, 2], [3, 4]]), sp.array([[1, 2], [3, 4]]), order)
 
     column = np.arange(1.0, 5.0)
-    assert ss.array(column).shape == (4, 1)
-    assert ss.array(column)[2, 0].real == 3.0
-    assert ss.array(column)[2].real.item() == 3.0
+    assert ss.array(column).shape == (4,)
+    assert ss.array(column)[2].real == 3.0
     assert_close(ss.array(np.arange(6.0).reshape(2, 3)).real, np.arange(6.0).reshape(2, 3))
 
     # Lists of sparse scalars are accepted too, and a higher minimum order is honoured.
@@ -1272,11 +1274,9 @@ def test_array_from_nested_lists(order, pattern):
     assert_array_matches(ss.array(ss.array([firsts])), sp.array([first]), order)
     assert_array_matches(ss.array(sp.array([first])), sp.array([first]), order)
 
-    with pytest.raises(ValueError):
-
-        ss.array(np.zeros((1, 1, 1, 1)))
-
-    # end with
+    arr4d = ss.array(np.zeros((1, 1, 1, 1)))
+    assert arr4d.shape == (1, 1, 1, 1)
+    assert arr4d.ndim == 4
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -1436,7 +1436,7 @@ def test_algebra_functions(layout, order, pattern):
         assert_scalar_matches(function(scalar, scalar), oracle(scalar_ref, scalar_ref), order)
 
         holder = to_layout(sp.zeros((2, 3)), layout)
-        assert function(left, right, out=holder) is None
+        assert function(left, right, out=holder) is holder
         assert_array_matches(holder, oracle(left_ref, right_ref), order)
 
     # end for
@@ -1457,15 +1457,15 @@ def test_algebra_functions(layout, order, pattern):
     assert_scalar_matches(ss.norm(left), sp.norm(left_ref), order)
 
     holder = ss.number(0.0)
-    assert ss.norm(left, out=holder) is None
+    assert ss.norm(left, out=holder) is holder
     assert_scalar_matches(holder, sp.norm(left_ref), order)
 
     holder = to_layout(sp.zeros((3, 2)), layout)
-    assert ss.transpose(left, out=holder) is None
+    assert ss.transpose(left, out=holder) is holder
     assert_array_matches(holder, sp.transpose(left_ref), order)
 
     holder = ss.number(0.0)
-    assert ss.neg(scalar, out=holder) is None
+    assert ss.neg(scalar, out=holder) is holder
     assert_scalar_matches(holder, sp.neg(scalar_ref), order)
 
     with pytest.raises(ValueError):
@@ -1535,7 +1535,7 @@ def test_direction_functions(layout, order, pattern):
     # end for
 
     holder = to_layout(sp.zeros((2, 2)), layout)
-    assert ss.get_deriv([1], array, out=holder) is None
+    assert ss.get_deriv([1], array, out=holder) is holder
     assert_close(holder.real, sp.get_deriv([1], reference).real)
 
 # end function
@@ -1632,7 +1632,7 @@ def run_script(oti, order):
 
     for k in range(2 * nb):
 
-        fe[k, 0] = fe[k, 0] + (-Pi) * Ke[k, (k + 1) % (2 * nb)] / E
+        fe[k] = fe[k] + (-Pi) * Ke[k, (k + 1) % (2 * nb)] / E
 
     # end for
 
@@ -1650,7 +1650,7 @@ def run_script(oti, order):
         "u": u.real,
         "du_dE": u.get_deriv(1),
         "x": x.real,
-        "x2": np.array([x[2, 0].real, x[2].real.item(), x.nrows, x.ncols, x.size]),
+        "x2": np.array([x[2].real, x[2].real, x.nrows, x.ncols, x.size]),
         "element": np.array([Ke[1, 2].order, len(Ke[1, 2].get_active_bases()), Ke[1, 2].real,
                              (Ke[1, 2] ** 0.5).real]),
         "norm": np.array([oti.norm(Ke[0:2, 0:3]).real, oti.norm(Ke, 1.0).real]),
@@ -1810,7 +1810,14 @@ def test_get_block_of_zero_size_arrays(shape):
 
     # The non-empty case still shares memory with the array.
     full = ss.zeros((2, 2), bases=[1])
-    full.get_block(0)[0, 1] = 5.0
+
+    with pytest.raises(ValueError):
+
+        full.get_block(0)[0, 1] = 5.0
+
+    # end with
+
+    full.get_block(0, writeable=True)[0, 1] = 5.0
     assert full[0, 1].real == 5.0
 
 # end function
@@ -1825,8 +1832,16 @@ def test_get_block_of_zero_size_arrays(shape):
 # pyoti.semisparse, reason)}. The names listed are the exact semi-sparse parameters, so the test also
 # fails when an entry becomes stale (after a rename, delete its entry).
 NAME_ALLOW_LIST = {
-    "zeros": (["shape_in", "nbases", "order", "nip", "bases"],
-              "intentional: the semi-sparse extra bases= comes last"),
+    "zeros": (["shape_in", "nbases", "order", "nip", "bases", "layout"],
+              "intentional: semi-sparse extras bases= and layout= (Phase 8)"),
+    "ones": (["shape_in", "nbases", "order", "nip", "layout"],
+             "intentional: Phase 8 layout= keyword"),
+    "eye": (["size", "nbases", "order", "nip", "layout", "bases"],
+            "intentional: Phase 8 layout= and bases= keywords"),
+    "array": (["arr", "nbases", "order", "nip", "layout"],
+              "intentional: Phase 8 layout= keyword"),
+    "det": (["arr", "out", "singular"],
+            "intentional: Phase 7c/8 singular= keyword"),
     "lil_matrix.tocsr": (["preserve_in"], "intentional: extra keyword of the semi-sparse builder"),
     # Pending renames owned by other work packages (see build-orch/briefs/WPN-report.md).
 }
@@ -2017,7 +2032,7 @@ def test_keyword_calls_from_sparse_scripts():
     assert ss.det(arr=array).real == pytest.approx(5.5)
     assert ss.inv(arr=array).shape == (2, 2)
     assert ss.zeros(shape_in=(2, 3)).shape == (2, 3)
-    assert ss.ones(shape_in=2).shape == (2, 1)
+    assert ss.ones(shape_in=2).shape == (2,)
     assert ss.get_active_bases(obj_in=number) == [1]
     assert ss.imdir(hum_dir=[1, 2]) == sp.imdir([1, 2])
     assert ss.get_deriv(humdir=1, val=number).real == 1.0
@@ -2062,7 +2077,7 @@ def test_keyword_calls_from_sparse_scripts():
     assert_close(ss.matmul(lhs=array, rhs=solution).real, right.real)
 
     holder = ss.zeros((2, 1))
-    assert ss.solve(K_in=array, b_in=right, out=holder) is None
+    assert ss.solve(K_in=array, b_in=right, out=holder) is holder
     assert_close(holder.real, solution.real)
 
     factors = ss.lu_factor(A=array)
@@ -2071,7 +2086,7 @@ def test_keyword_calls_from_sparse_scripts():
     assert_close(stored.real, np.array([[2.0, 1.0], [0.25, 2.75]]))
     assert_close(ss.lu_solve(lu_and_piv=factors, b=right).real, solution.real)
     holder = ss.zeros((2, 1))
-    assert ss.lu_solve(lu_and_piv=factors, b=right, out=holder) is None
+    assert ss.lu_solve(lu_and_piv=factors, b=right, out=holder) is holder
     assert_close(holder.real, solution.real)
 
     with tempfile.TemporaryDirectory() as folder:
@@ -2139,8 +2154,10 @@ def test_printing_uses_plain_integers_like_sparse(order, pattern, terms_print):
 
         for layout in LAYOUTS:
 
-            printed = str(to_layout(matrix, layout))
-            assert printed == plain(str(matrix))
+            built = to_layout(matrix, layout)
+            printed = str(built)
+            # the header carries the array's own class name (oarrss< / arrss<), the body is sparse's
+            assert printed == plain(str(matrix)).replace("matso<", type(built).__name__ + "<", 1)
             assert "np." not in printed
 
         # end for
@@ -2219,7 +2236,7 @@ def test_array_builder_edge_cases():
     number = 1.0 + ss.e(1, order=2)
 
     assert_close(ss.array(((1, 2.5), (np.float64(3.0), True))).real, [[1.0, 2.5], [3.0, 1.0]])
-    assert ss.array((number, 2.0)).shape == (2, 1)
+    assert ss.array((number, 2.0)).shape == (2,)
     assert ss.array([[number, 1], [2.0, number]]).order == 2
     assert ss.array([[number], [1.0]], order=4).order == 4
     assert ss.array([[1.0, 2.0], [3.0, 4.0]], order=3).order == 3

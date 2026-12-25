@@ -1,155 +1,141 @@
-# OTI numbers in C -> CMakeLists.txt file
-#
-# Created by:
-# Mauricio Aristizabal Cano
-# Date: June 14 2018
-#
+# OTIlib Python package (pyoti) build using first-class CMake Cython targets.
 
+find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter Development.Module NumPy)
 
-# -------------------------------------------------------------------
-# --------------------- BUILD OTILIB - PYTHON -----------------------
-# -------------------------------------------------------------------
-
-# 1. Copy python files to the lib directory.
-# Change to generate the proper file in compile time.
-
-FILE(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/tmp_src)
-
-# Copy the pure python files of the library to the library folder.
-FILE(COPY  python/whereotilib.py  python/auxFunctions.py
-	DESTINATION "${PROJECT_BINARY_DIR}/pyoti/" )
-
-FILE(COPY  python/__init__.py
-	DESTINATION "${PROJECT_BINARY_DIR}/pyoti" )
-
-
-SET(CYTHON_BUILD_DIR     "${PROJECT_BINARY_DIR}/pyoti"                   )
-SET(CYTHON_SOUCE_DIR     "${PROJECT_SOURCE_DIR}/src/python/pyoti/cython" )
-SET(CYTHON_INCLUDE_DIR   "${PROJECT_SOURCE_DIR}/include"                 )
-
-# Where CMake generated "oti/version.h" lives; the extensions include it through c_otilib.pxd.
-SET(CYTHON_GENERATED_INCLUDE_DIR "${OTI_GENERATED_INCLUDE_DIR}"          )
-SET(CYTHON_SETUP_DIR     "${PROJECT_BINARY_DIR}/tmp_src"                 )
-SET(CYTHON_LINK_DIR      "${PROJECT_BINARY_DIR}/lib"                     )
-
-
-SET(CYTHON_COMPILE_INTEL_FLAG "False")
-SET(CYTHON_COMPILE_GNU_FLAG "False")
-
-# Use the default compiler as the precall for the cython command line (passed through
-# "cmake -E env", which works with every generator and shell).
-SET(CYTHON_CMD_CALL_PREC "CC=${CMAKE_C_COMPILER}")
-SET(CYTHON_SETUP_COMPILER_ARG "")
-
-if (MINGW)
-  # setuptools uses MSVC on Windows unless told otherwise; its mingw32 compiler reads CC.
-  SET(CYTHON_SETUP_COMPILER_ARG "--compiler=mingw32")
+execute_process(
+  COMMAND "${Python3_EXECUTABLE}" -c "import Cython; print(Cython.__version__)"
+  OUTPUT_VARIABLE OTI_CYTHON_VERSION
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+  RESULT_VARIABLE _oti_cython_rc
+)
+if(NOT _oti_cython_rc EQUAL 0)
+  message(FATAL_ERROR "Cython >= 3.0 is required when OTI_BUILD_PYTHON=ON")
 endif()
-
-# Compiler dependent flags:
-if (CMAKE_C_COMPILER_ID STREQUAL "Intel")
-  # using Intel icc.
-  SET(CYTHON_COMPILE_INTEL_FLAG  "True") 	
+if(OTI_CYTHON_VERSION VERSION_LESS "3.0")
+  message(FATAL_ERROR "Cython >= 3.0 is required; found ${OTI_CYTHON_VERSION}")
 endif()
+message(STATUS "Found Cython: ${OTI_CYTHON_VERSION} (${Python3_EXECUTABLE})")
 
-if (CMAKE_C_COMPILER_ID STREQUAL "IntelLLVM")
-  # using Intel icx.
-	SET(CYTHON_COMPILE_INTEL_FLAG  "True") 	
-endif()
+include(OTICython)
 
-if (CMAKE_C_COMPILER_ID STREQUAL "AppleClang")
-  
-  # Avoidin using Clang (compilation issues)
-  SET(CYTHON_COMPILE_GNU_FLAG  "False")
+# Shared .pxd/.pxi dependencies across all Cython extension modules.
+file(GLOB_RECURSE _oti_pxd_deps CONFIGURE_DEPENDS
+  "${PROJECT_SOURCE_DIR}/include/pyoti/*.pxd"
+  "${PROJECT_SOURCE_DIR}/include/pyoti/*.pxi"
+)
+file(GLOB _oti_common_pxi CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/cython/common/*.pxi"
+)
+file(GLOB _oti_nd_pxi CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/cython/real/ndarray/*.pxi"
+)
+set(OTI_CYTHON_SHARED_DEPS ${_oti_pxd_deps} ${_oti_common_pxi} ${_oti_nd_pxi})
 
-  # Reset the cython pre-compilation flag
-  # to use "gcc wrapper".
-  set(CYTHON_CMD_CALL_PREC "DISTUTILS_DEBUG=1")
-
-endif()
-
-# if (CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-#   # using Visual Studio C++
-# endif()
-
-if (CMAKE_C_COMPILER_ID STREQUAL "GNU")
-  # using GCC
-  SET(CYTHON_COMPILE_GNU_FLAG  "True") 	
-endif()
-
-
-
-# TODO: Add option to selectively compile static libraries.
-SET(CYTHON_COMPILE_STATIC_FLAG "True")
-
-
-
-SET(CYTHON_SOURCES_NAMES dense.pyx core.pyx)
-
-SET(CYTHONIZE_BUILD_DIR   "${PROJECT_BINARY_DIR}/tmp_src"                )
-SET(CYTHONIZE_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/include"                )
-
-if(APPLE)
-	# Apple requires the arquitecture to be defined.
-	# SET(DUTILS_ECARG1 "-arch i386"  )
-	# SET(DUTILS_ECARG2 "-arch x86_64")
-
-	SET(DUTILS_ECARG1 "-I.")
-	SET(DUTILS_ECARG2 "-I.")
-
-else()
-	# these are dummy arguments for distutils, because linux does
-	# not require setting this
-	SET(DUTILS_ECARG1 "-I.")
-	SET(DUTILS_ECARG2 "-I.")
-
-endif()
-
-configure_file (
-  "${PROJECT_SOURCE_DIR}/src/python/pyoti/cython/setup.py.in"
-  "${PROJECT_BINARY_DIR}/tmp_src/setup.py"
+# Core and algebra extension modules.
+set(_all_cython_targets "")
+foreach(_mod core real fem)
+  oti_add_cython_module(
+    "pyoti_${_mod}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cython/${_mod}.pyx"
+    "pyoti.${_mod}"
+    ""
   )
+  list(APPEND _all_cython_targets "pyoti_${_mod}")
+endforeach()
 
+foreach(_mod dense sparse semisparse)
+  oti_add_cython_module(
+    "pyoti_full_${_mod}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cython/full/${_mod}.pyx"
+    "pyoti.full.${_mod}"
+    "full"
+  )
+  list(APPEND _all_cython_targets "pyoti_full_${_mod}")
+endforeach()
 
-# message( STATUS "Using the f")
+foreach(_mod semisparse dense)
+  oti_add_cython_module(
+    "pyoti_diagonal_${_mod}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cython/diagonal/${_mod}.pyx"
+    "pyoti.diagonal.${_mod}"
+    "diagonal"
+  )
+  list(APPEND _all_cython_targets "pyoti_diagonal_${_mod}")
+endforeach()
 
-message(STATUS ">>> CYTHON_CMD_CALL_PREC: ${CYTHON_CMD_CALL_PREC}")
+option(OTI_BUILD_STATIC_PYTHON "Build the 17 static pyoti.static.* and experimental modules" ON)
+if(OTI_BUILD_STATIC_PYTHON)
+  file(GLOB _static_pyx CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/cython/static/*.pyx"
+  )
+  foreach(_pyx ${_static_pyx})
+    get_filename_component(_name "${_pyx}" NAME_WE)
+    oti_add_cython_module(
+      "pyoti_static_${_name}"
+      "${_pyx}"
+      "pyoti.static.${_name}"
+      "static"
+    )
+    list(APPEND _all_cython_targets "pyoti_static_${_name}")
+  endforeach()
 
+  oti_add_cython_module(
+    "pyoti_experimental"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cython/experimental.pyx"
+    "pyoti.experimental"
+    ""
+    EXTRA_LIBS otiarrinter
+  )
+  list(APPEND _all_cython_targets "pyoti_experimental")
+endif()
 
-
-# CMAKE
-ADD_CUSTOM_TARGET(oticython ALL
-	DEPENDS oti otiarrinter otilapack)
-
-# # 2. Execute Cython setup call 
-ADD_CUSTOM_COMMAND (
-	TARGET  oticython
-	POST_BUILD
-	# COMMAND python3 ${CYTHON_SETUP_DIR}/setup.py build_ext -b${PROJECT_BINARY_DIR} 
-	# COMMAND CC=icc python3 ${CYTHON_SETUP_DIR}/setup.py build_ext -b${PROJECT_BINARY_DIR} 
-	COMMAND ${CMAKE_COMMAND} -E env ${CYTHON_CMD_CALL_PREC}
-	        ${Python_EXECUTABLE} ${CYTHON_SETUP_DIR}/setup.py -q build_ext
-	        ${CYTHON_SETUP_COMPILER_ARG} -b${PROJECT_BINARY_DIR} -j 8 -v
+# Copy pure-Python sources and code-generation assets into build/pyoti/ and register install rules.
+set(_pyoti_copy_files
+  __init__.py
+  whereotilib.py
+  residual.py
+  auxFunctions.py
+  fmod_writer.py
+  cmod_writer.py
+  block_kernel_writer.py
+  base_derivs_fortran.f90
+  core_functions.f90
 )
-# Copy the pure Python files with CMake's portable copy commands.
-SET(PYOTI_PY_SRC_DIR "${PROJECT_SOURCE_DIR}/src/python/pyoti/python")
+foreach(_f ${_pyoti_copy_files})
+  configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/python/${_f}"
+    "${PROJECT_BINARY_DIR}/pyoti/${_f}"
+    COPYONLY
+  )
+  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/python/${_f}" DESTINATION "pyoti")
+endforeach()
 
-ADD_CUSTOM_COMMAND (
-	TARGET  oticython
-	POST_BUILD
-	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/__init__.py            ${CYTHON_BUILD_DIR}/
-	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/whereotilib.py         ${CYTHON_BUILD_DIR}/
-	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/auxFunctions.py        ${CYTHON_BUILD_DIR}/
-	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/fmod_writer.py         ${CYTHON_BUILD_DIR}/
-	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/cmod_writer.py         ${CYTHON_BUILD_DIR}/
-	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/base_derivs_fortran.f90 ${CYTHON_BUILD_DIR}/
-	COMMAND ${CMAKE_COMMAND} -E copy ${PYOTI_PY_SRC_DIR}/core_functions.f90     ${CYTHON_BUILD_DIR}/
-	# copy_directory copies the contents, so the destination names source_conv itself.
-	COMMAND ${CMAKE_COMMAND} -E copy_directory ${PYOTI_PY_SRC_DIR}/source_conv
-	        ${CYTHON_BUILD_DIR}/source_conv
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/python/full/__init__.py"
+  "${PROJECT_BINARY_DIR}/pyoti/full/__init__.py"
+  COPYONLY
 )
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/python/full/__init__.py" DESTINATION "pyoti/full")
 
-# -------------------------------------------------------------------
-# --------------------- BUILD OTILIB - PYTHON -----------------------
-# -------------------------------------------------------------------
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/python/diagonal/__init__.py"
+  "${PROJECT_BINARY_DIR}/pyoti/diagonal/__init__.py"
+  COPYONLY
+)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/python/diagonal/__init__.py" DESTINATION "pyoti/diagonal")
 
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/python/static/__init__.py"
+  "${PROJECT_BINARY_DIR}/pyoti/static/__init__.py"
+  COPYONLY
+)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/python/static/__init__.py" DESTINATION "pyoti/static")
+
+install(FILES "${PROJECT_BINARY_DIR}/pyoti/_version.py" DESTINATION "pyoti")
+
+file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/python/source_conv"
+     DESTINATION "${PROJECT_BINARY_DIR}/pyoti")
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/python/source_conv" DESTINATION "pyoti")
+
+# Convenience aggregate target matching the legacy build command (`make oticython`).
+add_custom_target(oticython ALL DEPENDS ${_all_cython_targets})

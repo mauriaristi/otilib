@@ -1,8 +1,8 @@
 # Dense C declarations: structures, status codes, scalar, SoA, linear algebra and AoS.
-# GENERATED from include/oti/dense/**/*.h (PLAN-dense-update.md) by
+# GENERATED from include/oti/full/dense/**/*.h (PLAN-dense-update.md) by
 # tools/gen_dense_pxi.py; re-run it when a dense header changes.
 # Do not edit by hand.
-cdef extern from "oti/dense.h" nogil:
+cdef extern from "oti/full/dense.h" nogil:
 
     # scalar/structures.h
     cdef enum:
@@ -130,25 +130,43 @@ cdef extern from "oti/dense.h" nogil:
     int oti_logb_to(const otinum_t* num,coeff_t base, otinum_t* res, dhelpl_t dhl)
 
     # soa/structures.h
+    cdef enum:
+        OARR_GAUSS
+        OARR_VIEW
+        OARR_CANON
+
     ctypedef struct oarr_t:
-        coeff_t* p_data
-        bases_t nbases
-        bases_t nact
-        ord_t trc_order
-        ord_t act_order
-        uint64_t nrows
-        uint64_t ncols
-        uint64_t size
+        # ndarr_t blocks (declared later; use the accessors)
+        # oti_meta_t* meta (declared later; use the accessors)
+        bases_t cap
+        int32_t flags
 
     ctypedef struct oarr_lu_t:
         oarr_t A
         int* p_ipiv
 
+    coeff_t* oarr_data(const oarr_t* a)
+    ndarr_t* oarr_blocks(oarr_t* a)
+    int32_t oarr_ndim(const oarr_t* a)
+    int64_t oarr_shape(const oarr_t* a, int32_t d)
+    uint64_t oarr_nrows(const oarr_t* a)
+    uint64_t oarr_ncols(const oarr_t* a)
+    uint64_t oarr_size(const oarr_t* a)
+    bases_t oarr_capacity(const oarr_t* a)
+    int oarr_is_view(const oarr_t* a)
+    int64_t oarr_bstride(const oarr_t* a)
+    bases_t oarr_nact(const oarr_t* a)
+    ord_t oarr_trc_order(const oarr_t* a)
+    ord_t oarr_act_order(const oarr_t* a)
+    int oarr_owns(const oarr_t* a)
+    void oarr_set_act_order(oarr_t* a, ord_t act)
 
     # soa/base.h
     uint64_t oarr_block_index(bases_t k, ord_t p, ndir_t i)
     oarr_t oarr_init()
+    void oarr_init_empty(oarr_t* arr)
     int oarr_zeros_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order, oarr_t* res)
+    int oarr_empty_to(bases_t nact, uint64_t nrows, uint64_t ncols, ord_t trc_order, oarr_t* res)
     int oarr_from_real_to(const coeff_t* data, uint64_t nrows, uint64_t ncols, ord_t trc_order,
                           oarr_t* res)
     int oarr_eye_to(uint64_t n, ord_t trc_order, oarr_t* res)
@@ -157,6 +175,7 @@ cdef extern from "oti/dense.h" nogil:
     int oarr_copy_to(const oarr_t* arr, oarr_t* res)
     int oarr_add_bases(bases_t nact, oarr_t* arr)
     void oarr_kernel_expand(const oarr_t* arr, bases_t ku, ord_t trc, coeff_t* dst)
+    int oarr_view_matrix(const oarr_t* arr, uint64_t nrows, uint64_t ncols, oarr_t* view)
     coeff_t* oarr_get_block(imdir_t idx, ord_t order, const oarr_t* arr)
     int oarr_get_item_to(uint64_t i, uint64_t j, const oarr_t* arr, otinum_t* res)
     int oarr_set_item(const otinum_t* num, uint64_t i, uint64_t j, oarr_t* arr)
@@ -169,6 +188,26 @@ cdef extern from "oti/dense.h" nogil:
     int oarr_truncate_order_to(ord_t order, const oarr_t* arr, oarr_t* res)
     int oarr_get_order_im_to(ord_t order, const oarr_t* arr, oarr_t* res)
     int oarr_compact_to(const oarr_t* arr, oarr_t* res)
+    int oarr_zeros_nd_to(bases_t nact, int32_t ndim, const int64_t* shape, int32_t layout,
+                         ord_t trc_order, oarr_t* res)
+    int oarr_from_real_nd_to(const ndarr_t* data, ord_t trc_order, int32_t layout, oarr_t* res)
+    int oarr_from_oti_to(const otinum_t* num, oarr_t* res)
+    int oarr_get_elem_to(const oarr_t* arr, int32_t n, const int64_t* index, otinum_t* res)
+    int oarr_grow_layout(oarr_t* arr, bases_t nact, ord_t trc_order)
+    int oarr_assign_to(const oarr_t* src, oarr_t* dst)
+    int oarr_view_index(const oarr_t* src, int32_t nidx, const nd_index_t* idx, oarr_t* res)
+    int oarr_view_transpose(const oarr_t* src, int32_t naxes, const int32_t* axes, oarr_t* res)
+    int oarr_view_reshape(const oarr_t* src, int32_t ndim, const int64_t* shape, int32_t layout,
+                          oarr_t* res)
+    int oarr_reshape_copy_to(const oarr_t* src, int32_t ndim, const int64_t* shape, int32_t layout,
+                             oarr_t* res)
+    int oarr_index_get_to(const oarr_t* src, int32_t nidx, const nd_index_t* idx, oarr_t* res)
+    int oarr_index_set(oarr_t* dst, int32_t nidx, const nd_index_t* idx, const oarr_t* src)
+    int oarr_index_set_o(oarr_t* dst, int32_t nidx, const nd_index_t* idx, const otinum_t* num)
+    int oarr_index_set_r(oarr_t* dst, int32_t nidx, const nd_index_t* idx, coeff_t val)
+    int oarr_reshape_root(oarr_t* arr, int32_t ndim, const int64_t* shape)
+    int oarr_is_shared(const oarr_t* arr)
+    void oarr_raise_act(oarr_t* arr, ord_t act)
 
     # soa/algebra.h
     void oarr_kernel_mul_acc(const coeff_t* A, ord_t alo, ord_t ahi, const coeff_t* B, ord_t blo,
@@ -216,22 +255,47 @@ cdef extern from "oti/dense.h" nogil:
     int oarr_pow_to(const oarr_t* arr1, coeff_t e, oarr_t* res, dhelpl_t dhl)
     int oarr_matmul_OO_to(const oarr_t* arr1, const oarr_t* arr2, oarr_t* res, dhelpl_t dhl)
     int oarr_transpose_to(const oarr_t* arr1, oarr_t* res, dhelpl_t dhl)
+    int oarr_tensordot_to(const oarr_t* A, const oarr_t* B, int32_t naxes, const int32_t* axes_a,
+                          const int32_t* axes_b, oarr_t* res, dhelpl_t dhl)
+    int oarr_kron_to(const oarr_t* A, const oarr_t* B, oarr_t* res, dhelpl_t dhl)
 
     # soa/linalg.h
+    cdef enum:
+        OARR_DET_ERROR
+        OARR_DET_EXACT
+
     int oarr_lu_factor(const oarr_t* A, oarr_lu_t* lu)
     void oarr_lu_free(oarr_lu_t* lu)
     int oarr_lu_solve(const oarr_lu_t* lu, const oarr_t* b, oarr_t* x, dhelpl_t dhl)
     int oarr_solve_to(const oarr_t* K, const oarr_t* b, oarr_t* x, dhelpl_t dhl)
     int oarr_inv_to(const oarr_t* A, oarr_t* res, dhelpl_t dhl)
+    int oarr_det_ex_to(const oarr_t* A, int32_t singular, otinum_t* res, dhelpl_t dhl)
     int oarr_det_to(const oarr_t* A, otinum_t* res, dhelpl_t dhl)
+    int oarr_det_nd_to(const oarr_t* A, int32_t singular, oarr_t* res, dhelpl_t dhl)
+    int oarr_eigh_to(const oarr_t* A, int32_t lower, int32_t eigvals_only, double tol, oarr_t* w,
+                     oarr_t* V, dhelpl_t dhl)
+    int oarr_geigh_to(const oarr_t* K, const oarr_t* M, int32_t lower, const int64_t* subset_idx,
+                      int64_t n_subset, int32_t eigvals_only, double tol, oarr_t* w, oarr_t* V,
+                      dhelpl_t dhl)
+    int oarr_qr_to(const oarr_t* A, double tol, oarr_t* Q, oarr_t* R, dhelpl_t dhl)
+    int oarr_lstsq_to(const oarr_t* A, const oarr_t* b, double tol, oarr_t* x, dhelpl_t dhl)
+    int oarr_svd_to(const oarr_t* A, int32_t compute_uv, double tol, oarr_t* U, oarr_t* s, oarr_t* Vt,
+                    dhelpl_t dhl)
 
     # aos/aos.h
     ctypedef struct arro_t:
-        otinum_t* p_data
-        uint64_t nrows
-        uint64_t ncols
-        uint64_t size
+        # ndarr_t elems (declared later; use the accessors)
+        pass
 
+    otinum_t* arro_data(const arro_t* a)
+    ndarr_t* arro_elems(arro_t* a)
+    int32_t arro_ndim(const arro_t* a)
+    int64_t arro_shape(const arro_t* a, int32_t d)
+    uint64_t arro_nrows(const arro_t* a)
+    uint64_t arro_ncols(const arro_t* a)
+    uint64_t arro_size(const arro_t* a)
+    int arro_reshape(int32_t ndim, const int64_t* shape, arro_t* arr)
+    int arro_zeros_nd_to(int32_t ndim, const int64_t* shape, ord_t trc_order, arro_t* res)
     arro_t arro_init()
     int arro_zeros_to(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* res)
     int arro_resize(uint64_t nrows, uint64_t ncols, ord_t trc_order, arro_t* arr)

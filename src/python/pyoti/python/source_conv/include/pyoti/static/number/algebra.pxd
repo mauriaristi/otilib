@@ -26,7 +26,7 @@ cdef object __mul__fX__( {fenum_pytype} lhs, object rhs, object out = *)
 cdef object __mul__oX__({num_pytype} lhs, object rhs, object out = *)
 cdef object __mul__rX__(coeff_t lhs, object rhs, object out = *)
 
-# Divition operations.
+# Division operations.
 cpdef div(object lhs, object rhs, object out = *)
 cdef object __div__FX__({fearr_pytype} lhs, object rhs, object out = *)
 cdef object __div__OX__(  {arr_pytype} lhs, object rhs, object out = *)
@@ -37,7 +37,10 @@ cdef object __div__rX__(coeff_t lhs, object rhs, object out = *)
 
 cpdef dot_product(object lhs,  object rhs,    object out = *)
 cpdef dot(        object lhs,  object rhs,    object out = *)
+cpdef matmul(     object lhs,  object rhs,    object out = *)
 cpdef inv(        object arr,                 object out = *)
-cpdef det(        object arr,                 object out = *)
+cpdef det(        object arr,                 object out = *, object singular = *)
+cpdef lu_factor(  object A,                   object out = *)
+cpdef lu_solve(   object lu_and_piv, object b, object out = *)
 cpdef transpose(  object arr,                 object out = *)
 cpdef norm(       object arr, coeff_t p = *,  object out = *)

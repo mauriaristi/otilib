@@ -14,9 +14,9 @@
 // #include "oti/complex.h"
 
 // Algebras.
-#include "oti/dense.h"
-#include "oti/sparse.h"
-#include "oti/semisparse.h"
+#include "oti/full/dense.h"
+#include "oti/full/sparse.h"
+#include "oti/full/semisparse.h"
 
 // Multidual
 #include "oti/static.h"

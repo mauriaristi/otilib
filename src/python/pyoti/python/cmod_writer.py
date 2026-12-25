@@ -7,6 +7,9 @@ import os
 import errno
 
 import re
+import json
+import importlib.util
+from pathlib import Path
 
 getpath = coti.whereotilib.getpath
 
@@ -36,13 +39,19 @@ class writer:
 
   #***************************************************************************************************
   def __init__(self, nbases, order, tab = "  ", coeff_type = "coeff_t", mdual = False,
-    type_name = None ):
+    type_name = None, source_dir=None, checked_in=False ):
     """
     PORPUSE:  The porpuse of this class is to create Modules that allow dense OTI structures
               to be manipulated in languages like Fortran and Cython. 
+
+    source_dir selects source_conv explicitly instead of the installed package's copy.
+    checked_in selects the historical 17-module profile, including its hand edits and
+    aggregate include lists. Use tools/regen_static.py to generate that complete profile.
     """
 
     global imdir_base_name, h
+    self.source_dir = Path(source_dir or (getpath() + "source_conv/")).resolve()
+    self.checked_in = checked_in
     
     # Only pre-generated data for up to multidual of 10 imbases.
     if mdual and (nbases <= 10) : 
@@ -54,6 +63,7 @@ class writer:
     # end if
 
     self.nbases  = nbases
+    self.mdual   = mdual
     self.tab     = tab
     self.coeff_t = coeff_type
 
@@ -1254,8 +1264,13 @@ class writer:
     # Required variables 
     str_out += level + self.comment + " Definitions" + endl
     str_out += level + self.coeff_t + " factor=1, coef = 0"+self.endl
-    str_out += level + self.type_name + " deltax = (*"+lhs_name+"), deltax_power = (*"+lhs_name+")"+self.endl
-    str_out += level +"deltax.r = " + self.zero + self.endl
+    # deltax only builds the powers of order 2 and above.
+    if self.order > 1:
+      str_out += level + self.type_name + " deltax = (*"+lhs_name+"), deltax_power = (*"+lhs_name+")"+self.endl
+      str_out += level +"deltax.r = " + self.zero + self.endl
+    else:
+      str_out += level + self.type_name + " deltax_power = (*"+lhs_name+")"+self.endl
+    # end if
     str_out += level +"deltax_power.r = " + self.zero + self.endl
 
     str_out += level + self.func_name + "_set_r("+self.zero+", "
@@ -2519,7 +2534,8 @@ class writer:
 
     str_out += func_header +"{"+endl+endl
 
-    str_out += leveli*tab + self.coeff_t + "* " + res + self.endl
+    # NULL for an order the type does not hold.
+    str_out += leveli*tab + self.coeff_t + "* " + res + " = NULL" + self.endl
     str_out += endl
     
     str_out += leveli*tab + 'switch(order){'+ endl
@@ -2579,7 +2595,8 @@ class writer:
 
     str_out += func_header +"{"+endl+endl
 
-    str_out += leveli*tab + "ndir_t " + res + self.endl
+    # 0 directions for an order the type does not hold.
+    str_out += leveli*tab + "ndir_t " + res + " = 0" + self.endl
     str_out += endl
     
     if total:
@@ -3115,7 +3132,7 @@ class writer:
     # end if 
 
 
-    src_path = getpath()+"source_conv/"
+    src_path = str(self.source_dir) + os.sep
     files=[]
     
     # Supported extensions.
@@ -3123,7 +3140,8 @@ class writer:
 
     # r=>root, d=>directories, f=>files
     for r, d, f in os.walk(src_path):
-      for item in f:
+      d[:] = sorted(name for name in d if name != 'baseline')
+      for item in sorted(f):
         ext = item.split('.')[-1]
         if ext in supp_ext:
           files.append(os.path.join(r.replace(src_path,""), item))
@@ -3144,6 +3162,19 @@ class writer:
     algebra_str = self.gen_algebra_file( level = level, tab = tab)
 
     algebra_include = self.write_header( header = 'algebra')
+
+    # Compile-time layout checks of the scalar and Gauss value types (none for multidual types).
+    layout_asserts = _layout_asserts(self) if not self.mdual else {
+      'num': '', 'fenum': '', 'fearr': ''}
+
+    # Static arrays are fixed-(k, p) dense SoA arrays (Phase 10 item 3): their products run the
+    # generated block kernels, whose product table is the OTI one (not the multidual one).
+    if self.mdual:
+      raise NotImplementedError('Static arrays need the OTI block kernels; multidual modules have none')
+    # end if
+    kernels = _block_kernel_writer()
+    nblocks = kernels.binomial(self.nbases + self.order, self.order)
+    block_kernels_src = kernels.library_source(self.nbases, self.order).rstrip('\n')
 
     for file in files:
       # Write the header file
@@ -3170,7 +3201,14 @@ class writer:
         oti_order = self.order, real_str = self.real_str, module_name = mname, 
         module_name_upper = mname.upper(), base_src = base_str, algebra_src = algebra_str,
         base_include = base_include, algebra_include = algebra_include, 
-        utils_include = "",  num_struct = num_struct, nbases = self.nbases)
+        utils_include = "",  num_struct = num_struct, nbases = self.nbases,
+        num_layout_asserts = layout_asserts['num'], fenum_layout_asserts = layout_asserts['fenum'],
+        fearr_layout_asserts = layout_asserts['fearr'], nblocks = nblocks,
+        block_kernels_src = block_kernels_src)
+
+      if self.checked_in:
+        f_exp = _checked_in_template(self, file, f_exp)
+      # end if
 
       f = open(exp_file, "w" )
       f.write(f_exp)
@@ -3523,6 +3561,16 @@ class writer:
 
   #***************************************************************************************************
   def process_static_include_files(self, base_dir = ''):
+    if self.checked_in:
+      aggregate_dir = self.source_dir / 'baseline' / 'aggregates'
+      for template in sorted(aggregate_dir.rglob('*.in')):
+        relative = template.relative_to(aggregate_dir).with_suffix('')
+        target = Path(base_dir) / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(template.read_bytes())
+      # end for
+      return
+    # end if
     
     folders = ['include/oti/',
     'include/pyoti/c_otilib/',
@@ -3643,6 +3691,15 @@ class writer:
     InterHeader = """# ========================================================================================="""
          
     for key, files in folders.items():
+      if self.checked_in:
+        order_file = self.source_dir / 'baseline' / 'header_order.json'
+        orders = json.loads(order_file.read_text())
+        profile = 'array_first' if key in (
+          'onumm10n1', 'onumm1n10', 'onumm1n20', 'onumm1n30') else 'scalar_first'
+        prefix = os.path.join(include_path_val, key)
+        rank = {name: index for index, name in enumerate(orders[profile])}
+        files.sort(key=lambda name: (rank.get(os.path.relpath(name, prefix), len(rank)), name))
+      # end if
       structures = {}
       structures['num']   = ""
       structures['fenum'] = ""
@@ -3657,6 +3714,12 @@ class writer:
         f = open(file,"r")
         string = f.read()
         f.close()
+        # C-only compile-time checks have no Cython counterpart.
+        string = _strip_layout_asserts(string)
+        if self.checked_in:
+          # Preserve the historical comment spelling without embedding the output directory.
+          file = '../../../' + os.path.relpath(file, base_dir)
+        # end if
         if "enums" in file:
           header_out += "\n# From "+file+"\n"
           string =  remove_annotations(string).replace("enum", "cdef enum")
@@ -3665,6 +3728,12 @@ class writer:
           string = string.replace("{",": # {")
           header_out += string
           header_out += "\n"
+        elif "structures" in file and "}" not in remove_annotations(string):
+          # A typedef alias (the static array: typedef oarr_t oarrmXnY_t;), declared by pyoti.c_otilib's
+          # dense declarations, which come before the static ones.
+          val_key = 'fearr' if 'gauss' in file else 'arr'
+          alias = remove_annotations(string).strip().replace("typedef", "ctypedef").rstrip(";")
+          structures[val_key] = "\n# From "+file+"\n" + alias + "\n"
         elif "structures" in file:
           struct = "\n# From "+file+"\n"
           string =  remove_annotations(string).replace("enum", "cdef enum")
@@ -3800,3 +3869,354 @@ def remove_annotations(string):
 
   return str_nocomm
 
+
+
+# ********************************************************************************************************
+def _checked_in_template(writer, filename, contents):
+    """
+    Apply the historical specializations used by the checked-in static modules.
+
+    Parameters
+    ----------
+    writer : writer
+        Generator configured with the checked-in compatibility profile.
+    filename : str
+        Template path relative to source_conv.
+    contents : str
+        Generated generic implementation.
+
+    Returns
+    -------
+    str
+        Implementation including the original hand edits and their exact formatting.
+    """
+    combo = (writer.nbases, writer.order)
+    # The twelve combinations that have Fortran wrappers (the array functions and division no longer
+    # call them: Phase 10 item 3 runs them on the dense SoA layout).
+    wrapped = writer.nbases in (1, 2, 3) and writer.order in (1, 2, 3, 4)
+
+    if wrapped and filename == 'src/python/pyoti/cython/static/number/utils.pxi':
+
+        if not contents.startswith('\n\n'):
+
+            raise ValueError('Static utils template no longer starts with the expected blank lines')
+
+        # end if
+
+        return f'def size_of_onum():\n    return sizeof({writer.type_name})\n' + contents[1:]
+
+    # end if
+
+    if combo == (1, 1) and filename == 'src/c/static/number/scalar/functions.c':
+
+        for name, derivative in (('cos', '-sin'), ('sin', 'cos')):
+
+            original = f'    der_r_{name}(num->r, 1, derivs);'
+            replacement = (
+                f'    //der_r_{name}(num->r, 1, derivs);\n'
+                f'    derivs[0] = {name}(num->r);\n'
+                f'    derivs[1] = {derivative}(num->r);'
+            )
+            contents = _replace_once(contents, original, replacement)
+
+        # end for
+
+    # end if
+
+    if combo == (1, 1) and filename == 'src/c/static/number/scalar/algebra.c':
+
+        contents = _replace_once(
+            contents,
+            '  onumm1n1_gem_ro_to( coef, &deltax_power, &res, &res);\n\n',
+            '  // onumm1n1_gem_ro_to( coef, &deltax_power, &res, &res);\n'
+            '  res.e1 = coef*deltax_power.e1 + res.e1;\n',
+        )
+        contents = _replace_once(
+            contents,
+            '  onumm1n1_gem_ro_to( coef, &deltax_power, res, res);\n',
+            '  //onumm1n1_gem_ro_to( coef, &deltax_power, res, res);\n'
+            '  res->e1 = coef*deltax_power.e1 + res->e1;\n',
+        )
+    # end if
+
+    return contents
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _block_kernel_writer():
+    """
+    Load block_kernel_writer.py from beside this file (source checkout or built package).
+
+    Returns
+    -------
+    module
+        The block-kernel generator (library_source(), binomial()).
+    """
+    path = Path(__file__).resolve().parent / 'block_kernel_writer.py'
+    spec = importlib.util.spec_from_file_location('_oti_block_kernel_writer', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _binomial(n, k):
+    """
+    Binomial coefficient, zero outside 0 <= k <= n.
+
+    Parameters
+    ----------
+    n, k : int
+        Arguments.
+
+    Returns
+    -------
+    int
+        C(n, k).
+    """
+
+    if k < 0 or n < 0 or k > n:
+
+        return 0
+
+    # end if
+
+    result = 1
+
+    for i in range(k):
+
+        result = result * (n - i) // (i + 1)
+
+    # end for
+
+    return result
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _colex_position(nbases, field):
+    """
+    Coefficient position of a static scalar field in the dense colex layout, real part first.
+
+    The position is computed from the field name alone, independently of the direction helper that
+    orders the generated struct, so the emitted asserts check that order: order p starts at
+    C(m + p - 1, p - 1) (orders 0 .. p-1 hold sum_q C(m + q - 1, q) coefficients), and the sorted
+    bases b_1 <= ... <= b_p (1-based) rank as sum_t C(b_t + t - 2, t) within the order.
+
+    Parameters
+    ----------
+    nbases : int
+        Number of bases m.
+    field : str
+        Field name: 'r' or 'e' followed by one base character per factor ('1'..'9', 'A', ...).
+
+    Returns
+    -------
+    int
+        Position of the coefficient, in coefficients.
+    """
+
+    if field == 'r':
+
+        return 0
+
+    # end if
+
+    bases = sorted(valid_chars.index(char) for char in field[1:])
+    order = len(bases)
+    rank = 0
+
+    for t, base in enumerate(bases, start=1):
+
+        rank += _binomial(base + t - 2, t)
+
+    # end for
+
+    return _binomial(nbases + order - 1, order - 1) + rank
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _assert_lines(condition, message):
+    """
+    Format one layout assert, wrapping the message when the line would pass 106 columns.
+
+    Parameters
+    ----------
+    condition, message : str
+        C condition and diagnostic text.
+
+    Returns
+    -------
+    str
+        Assert statement, newline terminated.
+    """
+    head = 'OTI_STATIC_LAYOUT_ASSERT(' + condition + ','
+    line = head + ' "' + message + '");\n'
+
+    if len(line) <= 107:
+
+        return line
+
+    # end if
+
+    return head + '\n' + ' ' * len('OTI_STATIC_LAYOUT_ASSERT(') + '"' + message + '");\n'
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _layout_asserts(writer):
+    """
+    Generate the compile-time layout checks of a static module's value types (PLAN-ndarray Phase 10).
+
+    For the scalar: its size is C(m + n, n) coefficients (no padding) and every field sits at its
+    colex position (_colex_position). For the Gauss scalar and the Gauss array: their size and every
+    field offset (no padding). C99 has no _Static_assert keyword; the asserts use the project's
+    idiom (include/oti/core/status.h, include/oti/real/ndarray/structures.h): _Static_assert in C,
+    which GCC and Clang accept in -std=c99, and static_assert in C++. The block is delimited so that
+    the Cython declaration writer can drop it (_strip_layout_asserts).
+
+    Parameters
+    ----------
+    writer : writer
+        Generator of one (m, n) module (not multidual).
+
+    Returns
+    -------
+    dict
+        Blocks keyed 'num', 'fenum' and 'fearr', inserted after each structure.
+    """
+    header = (
+        '// Layout checks (generated): {0}.\n'
+        '// BEGIN LAYOUT ASSERTS\n'
+        '#include <stddef.h>\n'
+        '#ifndef OTI_STATIC_LAYOUT_ASSERT\n'
+        '#if defined(__cplusplus)\n'
+        '#define OTI_STATIC_LAYOUT_ASSERT(c, m) static_assert(c, m)\n'
+        '#else\n'
+        '#define OTI_STATIC_LAYOUT_ASSERT(c, m) _Static_assert(c, m)\n'
+        '#endif\n'
+        '#endif\n'
+    )
+    footer = '// END LAYOUT ASSERTS\n'
+    blocks = {}
+
+    # Scalar: every coefficient, in declaration order, at its colex position.
+    num = writer.type_name
+    fields = [name for names in writer.name_imdir for name in names]
+    ncoef = _binomial(writer.nbases + writer.order, writer.order)
+
+    if len(fields) != ncoef:
+
+        raise ValueError(f'{num}: {len(fields)} fields, expected C(m + n, n) = {ncoef}')
+
+    # end if
+
+    body = _assert_lines(f'sizeof({num}) == {ncoef} * sizeof(coeff_t)', f'{num} has padding')
+
+    for field in fields:
+
+        position = _colex_position(writer.nbases, field)
+        body += _assert_lines(f'offsetof({num}, {field}) == {position} * sizeof(coeff_t)',
+                              f'{num}.{field}: colex {position}')
+
+    # end for
+
+    blocks['num'] = header.format('no padding, coefficients in colex order (real part first)') + body
+    blocks['num'] += footer
+
+    # Gauss types: a data pointer followed by uint64_t counters, packed.
+    gauss = {
+        'fenum': (writer.type_name_fe, writer.type_name, ('nip',)),
+        'fearr': (writer.type_name_fearr, writer.type_name_arr, ('nrows', 'ncols', 'size', 'nip')),
+    }
+
+    for key, (name, data_type, counters) in gauss.items():
+
+        pointer = f'sizeof({data_type}*)'
+        body = _assert_lines(
+            f'sizeof({name}) == {pointer} + {len(counters)} * sizeof(uint64_t)', f'{name} has padding'
+        )
+        body += _assert_lines(f'offsetof({name}, p_data) == 0', f'{name}.p_data offset')
+
+        for index, counter in enumerate(counters):
+
+            body += _assert_lines(
+                f'offsetof({name}, {counter}) == {pointer} + {index} * sizeof(uint64_t)',
+                f'{name}.{counter} offset',
+            )
+
+        # end for
+
+        blocks[key] = '\n' + header.format('no padding') + body + footer
+
+    # end for
+
+    return blocks
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _strip_layout_asserts(string):
+    """
+    Remove the generated layout-assert blocks from a header before its Cython conversion.
+
+    Parameters
+    ----------
+    string : str
+        Header contents.
+
+    Returns
+    -------
+    str
+        Contents without the blocks and their leading comment line.
+    """
+    return re.sub(
+        r'// Layout checks \(generated\)[^\n]*\n// BEGIN LAYOUT ASSERTS\n.*?// END LAYOUT ASSERTS\n',
+        '', string, flags=re.DOTALL,
+    )
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _replace_once(contents, original, replacement):
+    """
+    Replace one specialization site, rejecting stale or ambiguous templates.
+
+    Parameters
+    ----------
+    contents, original, replacement : str
+        Template output, expected fragment, and its specialized implementation.
+
+    Returns
+    -------
+    str
+        Updated output.
+    """
+
+    if contents.count(original) != 1:
+
+        raise ValueError('Static baseline specialization no longer matches exactly one site')
+
+    # end if
+
+    return contents.replace(original, replacement, 1)
+
+# end function
+# --------------------------------------------------------------------------------------------------------

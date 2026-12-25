@@ -2,8 +2,6 @@
 from pyoti.c_otilib cimport * 
 from pyoti.experimental.c_pytorch_graph_interface cimport * 
 
-from openmp cimport omp_get_thread_num, omp_get_num_threads, omp_get_num_procs
-from cython.parallel cimport prange
 from libc.stdlib cimport malloc, free
 
 # # Import all c-capabilities from pyoti.
@@ -47,8 +45,8 @@ from libc.stdlib cimport malloc, free
 import  numpy as np
 cimport numpy as np
 
-import  pyoti.sparse as otispr
-cimport pyoti.sparse as otispr 
+import  pyoti.full.sparse as otispr
+cimport pyoti.full.sparse as otispr 
 
 from pyoti.core cimport  get_cython_dHelp, dHelp
 

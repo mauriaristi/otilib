@@ -299,7 +299,7 @@ def test_get_order_im(order, sets):
         _same_array(semi.get_order_im(k, aos), ref, order, f"aos order {k}")
 
         out = semi.zeros((2, 3))
-        assert semi.get_order_im(k, soa, out=out) is None
+        assert semi.get_order_im(k, soa, out=out) is out
         _same_array(out, ref, order, f"soa out order {k}")
 
     # end for
@@ -358,7 +358,7 @@ def test_extract_im_and_deriv(order, sets):
             _same_array(getattr(aos, name)(d), ref_m, order, f"{name} aos method {d}")
 
             out = semi.ssotinum(0.0)
-            assert sfun(d, sx, out=out) is None
+            assert sfun(d, sx, out=out) is out
             _same_scalar(out, ref_s, order, f"{name} scalar out {d}")
 
         # end for
@@ -697,7 +697,7 @@ def test_trunc_dot(order, sets):
     # end for
 
     out = sb.copy() if hasattr(sb, "copy") else semi.oarrss.from_sparse(b)
-    assert semi.trunc_dot(0, sb, 1, out, out=out) is None
+    assert semi.trunc_dot(0, sb, 1, out, out=out) is out
     _same_array(out, _trunc_dot_reference(0, b, 1, b), order, "out aliasing the right operand")
 
     with pytest.raises(ValueError):
@@ -741,7 +741,7 @@ def test_trunc_sub(order, sets):
         _same_array(semi.trunc_sub(k, aa, ab), ref, order, f"aos order {k}")
 
         out = semi.oarrss.from_sparse(a)
-        assert semi.trunc_sub(k, out, sb, out=out) is None
+        assert semi.trunc_sub(k, out, sb, out=out) is out
         _same_array(out, ref, order, f"soa out aliasing order {k}")
 
         _same_scalar(semi.trunc_sub(k, semi.ssotinum(x), semi.ssotinum(y)),
@@ -802,7 +802,7 @@ def test_dot_product(order, sets):
 
     out = semi.ssotinum(0.0)
     assert semi.dot_product(semi.oarrss.from_sparse(col), semi.oarrss.from_sparse(row),
-                            out=out) is None
+                            out=out) is out
     _same_scalar(out, sparse.dot_product(col, row), order, "out")
 
     with pytest.raises(ValueError):
@@ -816,7 +816,7 @@ def test_dot_product(order, sets):
 
 
 # --------------------------------------------------------------------------------------------------------
-# rom_eval, rom_eval_array, rom_eval_object
+# rom_eval (unified API)
 # --------------------------------------------------------------------------------------------------------
 
 # ********************************************************************************************************
@@ -824,7 +824,7 @@ def test_dot_product(order, sets):
 @pytest.mark.parametrize("sets", list(SETS))
 def test_rom_eval(order, sets):
     """
-    Test the scalar and array rom_eval against sparse, with deltas for a subset of the bases.
+    Test the unified scalar and array rom_eval against sparse, with deltas for a subset of bases.
 
     Parameters
     ----------
@@ -842,21 +842,29 @@ def test_rom_eval(order, sets):
     listed = bases[:-1] if len(bases) > 1 else bases
     deltas = list(rng.uniform(-0.3, 0.3, size=len(listed)))
 
-    res = semi.ssotinum(x).rom_eval(listed, deltas)
-    assert res.order == 0
-    _close(res.real, x.rom_eval(listed, deltas).real, "scalar")
+    sx = semi.ssotinum(x)
+    assert not hasattr(sx, "rom_eval_array")
+    assert not hasattr(sx, "rom_eval_object")
 
-    ref = m.rom_eval(listed, deltas).real
-    _close(soa.rom_eval(listed, deltas).real, ref, "soa")
-    _close(aos.rom_eval(listed, deltas).to_sparse().real, ref, "aos")
+    res = sx.rom_eval(listed, deltas)
+    assert isinstance(res, float)
+    _close(res, x.rom_eval(listed, deltas), "scalar")
+
+    ref = m.rom_eval(listed, deltas)
+    soa_res = soa.rom_eval(listed, deltas)
+    aos_res = aos.rom_eval(listed, deltas)
+    assert isinstance(soa_res, np.ndarray) and soa_res.shape == (2, 3)
+    assert isinstance(aos_res, np.ndarray) and aos_res.shape == (2, 3)
+    _close(soa_res, ref, "soa")
+    _close(aos_res, ref, "aos")
 
     # A single delta perturbs every active base.
-    full = m.rom_eval(bases, [0.1] * len(bases)).real
-    _close(soa.rom_eval(None, 0.1).real, full, "soa with one delta for every base")
+    full = m.rom_eval(bases, [0.1] * len(bases))
+    _close(soa.rom_eval(None, 0.1), full, "soa with one delta for every base")
 
     with pytest.raises(ValueError):
 
-        semi.ssotinum(x).rom_eval([1, 2], [0.1])
+        sx.rom_eval([1, 2], [0.1])
 
     # end with
 
@@ -867,17 +875,18 @@ def test_rom_eval(order, sets):
 # ********************************************************************************************************
 def test_sparse_rom_eval_array_and_object_oracle():
     """
-    Check the sparse rom_eval_array and rom_eval_object against rom_eval point by point.
+    Check unified sparse rom_eval on arrays against point-by-point rom_eval and verify legacy
+    methods are removed.
     """
 
     rng = np.random.default_rng(120)
     x = _rand_scalar([1, 2, 3], 4, rng)
+    assert not hasattr(x, "rom_eval_array")
+    assert not hasattr(x, "rom_eval_object")
     dx = rng.uniform(-0.3, 0.3, size=(3, 5))
-    arr = x.rom_eval_array([1, 2, 3], [dx[0], dx[1], dx[2]])
-    pts = [x.rom_eval([1, 2, 3], list(dx[:, t])).real for t in range(5)]
-    obj = [x.rom_eval_object([1, 2, 3], list(dx[:, t])) for t in range(5)]
-    _close(arr, pts, "sparse rom_eval_array")
-    _close(obj, pts, "sparse rom_eval_object")
+    arr = x.rom_eval([1, 2, 3], [dx[0], dx[1], dx[2]])
+    pts = [x.rom_eval([1, 2, 3], list(dx[:, t])) for t in range(5)]
+    _close(arr, pts, "sparse rom_eval array")
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -888,7 +897,7 @@ def test_sparse_rom_eval_array_and_object_oracle():
 @pytest.mark.parametrize("sets", list(SETS))
 def test_rom_eval_array_and_object(order, sets):
     """
-    Test ssotinum.rom_eval_array (2-D grids of deltas) and rom_eval_object (float and OTI deltas).
+    Test unified ssotinum.rom_eval on 2-D grids of real deltas and on float / foreign OTI deltas.
 
     Parameters
     ----------
@@ -903,19 +912,19 @@ def test_rom_eval_array_and_object(order, sets):
     x = _rand_scalar(bases, order, rng)
     sx = semi.ssotinum(x)
     grids = [rng.uniform(-0.3, 0.3, size=(3, 4)) for _ in bases]
-    res = sx.rom_eval_array(bases, grids)
-    assert res.shape == (3, 4)
-    _close(res, x.rom_eval_array(bases, grids), "rom_eval_array")
+    res = sx.rom_eval(bases, grids)
+    assert isinstance(res, np.ndarray) and res.shape == (3, 4)
+    _close(res, x.rom_eval(bases, grids), "rom_eval grid")
 
     deltas = list(rng.uniform(-0.3, 0.3, size=len(bases)))
-    _close(sx.rom_eval_object(bases, deltas), x.rom_eval_object(bases, deltas), "object floats")
+    _close(sx.rom_eval(bases, deltas), x.rom_eval(bases, deltas), "float deltas")
 
-    # Sparse OTI deltas: the result is a sparse number, compared direction by direction.
+    # Sparse OTI deltas go through the foreign-object fallback.
     oti_deltas = [d + 0.1 * sparse.e(7, order=2) for d in deltas]
-    ref = x.rom_eval_object(bases, oti_deltas)
-    res = sx.rom_eval_object(bases, oti_deltas)
+    ref = x.rom_eval(bases, oti_deltas)
+    res = sx.rom_eval(bases, oti_deltas)
     _close([res.real, res.get_im(7), res.get_im([7, 7])],
-           [ref.real, ref.get_im(7), ref.get_im([7, 7])], "object OTI deltas")
+           [ref.real, ref.get_im(7), ref.get_im([7, 7])], "sparse OTI deltas fallback")
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -1041,7 +1050,7 @@ def test_inv_block(order, sets):
     _same_array(semi.inv_block(aos), ref, order, "aos")
 
     out = semi.zeros((3, 3))
-    assert semi.inv_block(soa, out=out) is None
+    assert semi.inv_block(soa, out=out) is out
     _same_array(out, ref, order, "soa out")
 
     with pytest.raises(ValueError):

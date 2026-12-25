@@ -1,26 +1,38 @@
+// Static array base functions on the fixed-(k, p) dense SoA layout (array/kernels.c). Elementwise
+// operations walk the elements in storage order (all operands of one call have the same shape, so the
+// same order); matrix indices go through oarrm3n3_at() and the 1.x row-major linear index through
+// oarrm3n3_at_rm().
 
 // ****************************************************************************************************
 void oarrm3n3_taylor_integrate_to( coeff_t* deltas, oarrm3n3_t* arr, oarrm3n3_t* res){
-    
+
     uint64_t i;
+    onumm3n3_t x, r;
 
     oarrm3n3_dimCheck_OO_elementwise(arr,res,res);
 
-    for (i = 0; i<arr->size; i++ ){
-        
-        onumm3n3_taylor_integrate_to( deltas, &arr->p_data[i], &res->p_data[i]);
+    for (i = 0; i < oarr_size(arr); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm3n3_gather(res, i, &r);
+        oarrm3n3_gather(arr, i, &x);
+        onumm3n3_taylor_integrate_to( deltas, &x, &r);
+        oarrm3n3_scatter(&r, i, res);
 
     }
+
+    oarrm3n3_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 oarrm3n3_t oarrm3n3_taylor_integrate( coeff_t* deltas, oarrm3n3_t* arr){
-    
+
     oarrm3n3_t res;
 
-    res = oarrm3n3_zeros( arr->nrows, arr->ncols);
+    res = oarrm3n3_zeros( oarr_nrows(arr), oarr_ncols(arr));
 
     oarrm3n3_taylor_integrate_to( deltas, arr, &res);
 
@@ -31,26 +43,34 @@ oarrm3n3_t oarrm3n3_taylor_integrate( coeff_t* deltas, oarrm3n3_t* arr){
 
 // ****************************************************************************************************
 void oarrm3n3_get_order_im_to( ord_t order, oarrm3n3_t* arr, oarrm3n3_t* res){
-    
+
     uint64_t i;
+    onumm3n3_t x, r;
 
     oarrm3n3_dimCheck_OO_elementwise(arr,res,res);
 
-    for (i = 0; i<arr->size; i++ ){
-        
-        onumm3n3_get_order_im_to( order, &arr->p_data[i], &res->p_data[i]);
+    for (i = 0; i < oarr_size(arr); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm3n3_gather(res, i, &r);
+        oarrm3n3_gather(arr, i, &x);
+        onumm3n3_get_order_im_to( order, &x, &r);
+        oarrm3n3_scatter(&r, i, res);
 
     }
+
+    oarrm3n3_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 oarrm3n3_t oarrm3n3_get_order_im( ord_t order, oarrm3n3_t* arr){
-    
+
     oarrm3n3_t res;
 
-    res = oarrm3n3_zeros( arr->nrows, arr->ncols);
+    res = oarrm3n3_zeros( oarr_nrows(arr), oarr_ncols(arr));
 
     oarrm3n3_get_order_im_to( order, arr, &res);
 
@@ -61,26 +81,34 @@ oarrm3n3_t oarrm3n3_get_order_im( ord_t order, oarrm3n3_t* arr){
 
 // ****************************************************************************************************
 void oarrm3n3_truncate_im_to( imdir_t idx, ord_t order, oarrm3n3_t* arr, oarrm3n3_t* res){
-    
+
     uint64_t i;
+    onumm3n3_t x, r;
 
     oarrm3n3_dimCheck_OO_elementwise(arr,res,res);
 
-    for (i = 0; i<arr->size; i++ ){
-        
-        onumm3n3_truncate_im_to( idx, order, &arr->p_data[i], &res->p_data[i]);
+    for (i = 0; i < oarr_size(arr); i++){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm3n3_gather(res, i, &r);
+        oarrm3n3_gather(arr, i, &x);
+        onumm3n3_truncate_im_to( idx, order, &x, &r);
+        oarrm3n3_scatter(&r, i, res);
 
     }
+
+    oarrm3n3_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 oarrm3n3_t oarrm3n3_truncate_im( imdir_t idx, ord_t order, oarrm3n3_t* arr){
-    
+
     oarrm3n3_t res;
 
-    res = oarrm3n3_zeros( arr->nrows, arr->ncols);
+    res = oarrm3n3_zeros( oarr_nrows(arr), oarr_ncols(arr));
 
     oarrm3n3_truncate_im_to( idx, order, arr, &res);
 
@@ -93,18 +121,25 @@ oarrm3n3_t oarrm3n3_truncate_im( imdir_t idx, ord_t order, oarrm3n3_t* arr){
 // ****************************************************************************************************
 void oarrm3n3_copy_to(oarrm3n3_t* arr, oarrm3n3_t* res){
 
-    uint64_t i;
-    // TODO: add allocation check.
-    if(res->nrows != arr->nrows || res->ncols != arr->ncols || res->size != arr->size){
+    uint64_t n = oarr_size(arr), d;
+
+    if (oarr_nrows(res) != oarr_nrows(arr) || oarr_ncols(res) != oarr_ncols(arr)){
         printf("ERROR: Assignment mismatch in dimensions. Check destination.\n");
         exit(OTI_undetErr);
-    } 
+    }
 
-    for (i=0; i<arr->size; i++){
+    if (n == 0 || oarrm3n3_alias(arr, res)){
+        return;
+    }
 
-        onumm3n3_copy_to(&arr->p_data[i],&res->p_data[i]);
+    for (d = 0; d < ONUMM3N3_NBLOCKS; d++){
+
+        memcpy(oarr_data(res) + d * oarr_bstride(res), oarr_data(arr) + d * oarr_bstride(arr),
+               n * sizeof(coeff_t));
 
     }
+
+    oarrm3n3_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -125,40 +160,37 @@ oarrm3n3_t oarrm3n3_copy(oarrm3n3_t* arr){
 // Setter by one index.
 
 // ****************************************************************************************************
-inline void oarrm3n3_set_all_r( coeff_t num, oarrm3n3_t* arr){
-    
+void oarrm3n3_set_all_r( coeff_t num, oarrm3n3_t* arr){
+
     uint64_t i;
 
-    for (i = 0; i<arr->size; i++ ){
-        oarrm3n3_set_item_i_r( num, i, arr);
+    for (i = 0; i < oarr_size(arr); i++){
+        oarrm3n3_scatter_r(num, i, arr);
     }
+
+    oarrm3n3_pin(arr);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void oarrm3n3_set_r( coeff_t num, oarrm3n3_t* arr){
-    
-    uint64_t i;
+void oarrm3n3_set_r( coeff_t num, oarrm3n3_t* arr){
 
-    for (i = 0; i<arr->size; i++ ){
-        oarrm3n3_set_item_i_r( num, i, arr);
-    }
+    oarrm3n3_set_all_r(num, arr);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void oarrm3n3_set_item_i_r( coeff_t num, uint64_t i, oarrm3n3_t* arr){
-        
-    if( i<arr->size ){
-        
-        onumm3n3_set_r( num, &arr->p_data[i]);
+void oarrm3n3_set_item_i_r( coeff_t num, uint64_t i, oarrm3n3_t* arr){
+
+    if (i < oarr_size(arr)){
+
+        oarrm3n3_scatter_r(num, oarrm3n3_at_rm(arr, i), arr);
+        oarrm3n3_pin(arr);
 
     } else {
 
-        // res = onumm3n3_init();
-        
         printf("ERROR: Index out of bounds in oarrm3n3_get_item_i(...)\n Exiting...\n");
         exit(OTI_BadIndx);
 
@@ -168,59 +200,61 @@ inline void oarrm3n3_set_item_i_r( coeff_t num, uint64_t i, oarrm3n3_t* arr){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void oarrm3n3_set_item_ij_r( coeff_t num, uint64_t i, uint64_t j, oarrm3n3_t* arr){
+void oarrm3n3_set_item_ij_r( coeff_t num, uint64_t i, uint64_t j, oarrm3n3_t* arr){
 
-    oarrm3n3_set_item_i_r( num, j + i*arr->ncols, arr);
+    oarrm3n3_set_item_i_r( num, j + i * oarr_ncols(arr), arr);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void oarrm3n3_set_all_o( onumm3n3_t* num, oarrm3n3_t* arr){
+void oarrm3n3_set_all_o( onumm3n3_t* num, oarrm3n3_t* arr){
 
     uint64_t i;
+    onumm3n3_t x = *num;
 
-    for (i = 0; i<arr->size; i++ ){
-        oarrm3n3_set_item_i_o( num, i, arr);
+    for (i = 0; i < oarr_size(arr); i++){
+        oarrm3n3_scatter(&x, i, arr);
     }
+
+    oarrm3n3_pin(arr);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void oarrm3n3_set_o( onumm3n3_t* num, oarrm3n3_t* arr){
+void oarrm3n3_set_o( onumm3n3_t* num, oarrm3n3_t* arr){
 
-    uint64_t i;
-
-    for (i = 0; i<arr->size; i++ ){
-        oarrm3n3_set_item_i_o( num, i, arr);
-    }
+    oarrm3n3_set_all_o(num, arr);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void oarrm3n3_set_item_i_o( onumm3n3_t* src, uint64_t i, oarrm3n3_t* arr){
-    
-    if (i < arr->size){
+void oarrm3n3_set_item_i_o( onumm3n3_t* src, uint64_t i, oarrm3n3_t* arr){
 
-        onumm3n3_copy_to(src, &arr->p_data[i]);
+    if (i < oarr_size(arr)){
 
-    }  else {
-        
+        oarrm3n3_scatter(src, oarrm3n3_at_rm(arr, i), arr);
+        oarrm3n3_pin(arr);
+
+    } else {
+
         printf("ERROR: Index out of bounds in oarrm3n3_get_item_i(...)\n Exiting...\n");
         exit(OTI_BadIndx);
 
     }
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline void oarrm3n3_set_item_ij_o( onumm3n3_t* num, uint64_t i, uint64_t j, oarrm3n3_t* arr){
+void oarrm3n3_set_item_ij_o( onumm3n3_t* num, uint64_t i, uint64_t j, oarrm3n3_t* arr){
 
-    if ( i < arr->nrows && j < arr->ncols ){
+    if ( i < oarr_nrows(arr) && j < oarr_ncols(arr) ){
 
-        oarrm3n3_set_item_i_o( num, j + i*arr->ncols, arr);
+        oarrm3n3_scatter(num, oarrm3n3_at(arr, i, j), arr);
+        oarrm3n3_pin(arr);
 
     } else {
 
@@ -233,153 +267,141 @@ inline void oarrm3n3_set_item_ij_o( onumm3n3_t* num, uint64_t i, uint64_t j, oar
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void oarrm3n3_set_slice_O( oarrm3n3_t* arr, 
+void oarrm3n3_set_slice_O( oarrm3n3_t* arr,
                         int64_t starti, int64_t stopi, int64_t stepi,
                         int64_t startj, int64_t stopj, int64_t stepj,
                          oarrm3n3_t* res){
 
     int64_t ncols = 0, nrows = 0; // Resulting number of rows and columns
-    int64_t i, j, ii, jj; 
-
-    // Handle broadcasting?
+    int64_t i, j, ii, jj;
+    oarrm3n3_t src = oarrm3n3_init();
+    onumm3n3_t x;
 
     nrows = slice_size(starti, stopi, stepi);
     ncols = slice_size(startj, stopj, stepj);
 
-    // printf("nrows: %lld, ncols %lld \n",nrows, ncols);
-
-    // printf("i: (%lld, %lld, %lld) \n", starti, stopi, stepi);
-    // printf("j: (%lld, %lld, %lld) \n", startj, stopj, stepj);
-
     // Check dimensions:
-    if ( (arr->ncols != ncols) ||
-         (arr->nrows != nrows)    ){
+    if ( ((int64_t)oarr_ncols(arr) != ncols) || ((int64_t)oarr_nrows(arr) != nrows) ){
 
         printf("ERROR: Wrong dimensions for input array.\n");
         exit(OTI_BadIndx);
 
     }
-    
+
+    // A value that is the target itself is read from a copy (1.x read and wrote element by element).
+    if (oarrm3n3_alias(arr, res)){
+        src = oarrm3n3_copy(arr);
+        arr = &src;
+    }
+
     ii = starti;
-    
+
     for ( i = 0; i < nrows; i++){
 
         jj = startj;
-        
+
         for ( j = 0; j < ncols; j++){
 
-            // printf("Setting result ( i, j) (%lld,%lld) from source (ii,jj) (%lld,%lld) \n", i, j, ii, jj);
-            // printf("( i, j) (%lld,%lld) equates: %lld\n",  i,  j,  j +  i * res->ncols );
-            // printf("(ii,jj) (%lld,%lld) equates: %lld\n", ii, jj, jj + ii * arr->ncols );
-
-            onumm3n3_copy_to( &arr->p_data[  j +  i * arr->ncols ], 
-                          &res->p_data[ jj + ii * res->ncols ]);
+            oarrm3n3_gather(arr, oarrm3n3_at(arr, (uint64_t)i, (uint64_t)j), &x);
+            oarrm3n3_scatter(&x, oarrm3n3_at(res, (uint64_t)ii, (uint64_t)jj), res);
 
             jj += stepj;
-        
-        }   
+
+        }
 
         ii += stepi;
 
     }
+
+    oarrm3n3_free(&src);
+    oarrm3n3_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void oarrm3n3_set_slice_o( onumm3n3_t* num, 
+void oarrm3n3_set_slice_o( onumm3n3_t* num,
                         int64_t starti, int64_t stopi, int64_t stepi,
                         int64_t startj, int64_t stopj, int64_t stepj,
                          oarrm3n3_t* res){
 
     int64_t ncols = 0, nrows = 0; // Resulting number of rows and columns
-    int64_t i, j, ii, jj; 
+    int64_t i, j, ii, jj;
+    onumm3n3_t x = *num;
 
-    // Handle broadcasting?
     nrows = slice_size(starti, stopi, stepi);
     ncols = slice_size(startj, stopj, stepj);
 
     // Check dimensions:
-    if ( (res->ncols < ncols) ||
-         (res->nrows < nrows)    ){
+    if ( ((int64_t)oarr_ncols(res) < ncols) || ((int64_t)oarr_nrows(res) < nrows) ){
 
         printf("ERROR: Wrong dimensions resulting slicing array.\n");
         exit(OTI_BadIndx);
 
     }
-    
+
     ii = starti;
-    
+
     for ( i = 0; i < nrows; i++){
 
         jj = startj;
-        
+
         for ( j = 0; j < ncols; j++){
 
-            onumm3n3_set_o( num, 
-                       &res->p_data[ jj + ii * res->ncols ]);
+            oarrm3n3_scatter(&x, oarrm3n3_at(res, (uint64_t)ii, (uint64_t)jj), res);
 
             jj += stepj;
-        
-        }   
+
+        }
 
         ii += stepi;
 
     }
+
+    oarrm3n3_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void oarrm3n3_set_slice_r( coeff_t val, 
+void oarrm3n3_set_slice_r( coeff_t val,
                         int64_t starti, int64_t stopi, int64_t stepi,
                         int64_t startj, int64_t stopj, int64_t stepj,
                          oarrm3n3_t* res){
 
     int64_t ncols = 0, nrows = 0; // Resulting number of rows and columns
-    int64_t i, j, ii, jj; 
-
-    // Handle broadcasting?
+    int64_t i, j, ii, jj;
 
     nrows = slice_size(starti, stopi, stepi);
     ncols = slice_size(startj, stopj, stepj);
 
-    // printf("nrows: %lld, ncols %lld \n",nrows, ncols);
-
-    // printf("i: (%lld, %lld, %lld) \n", starti, stopi, stepi);
-    // printf("j: (%lld, %lld, %lld) \n", startj, stopj, stepj);
-
     // Check dimensions:
-    if ( (res->ncols < ncols) ||
-         (res->nrows < nrows)    ){
+    if ( ((int64_t)oarr_ncols(res) < ncols) || ((int64_t)oarr_nrows(res) < nrows) ){
 
         printf("ERROR: Wrong dimensions resulting slicing array.\n");
         exit(OTI_BadIndx);
 
     }
-    
+
     ii = starti;
-    
+
     for ( i = 0; i < nrows; i++){
 
         jj = startj;
-        
+
         for ( j = 0; j < ncols; j++){
 
-            // printf("Setting result ( i, j) (%lld,%lld) from source (ii,jj) (%lld,%lld) \n", i, j, ii, jj);
-            // printf("( i, j) (%lld,%lld) equates: %lld\n",  i,  j,  j +  i * res->ncols );
-            // printf("(ii,jj) (%lld,%lld) equates: %lld\n", ii, jj, jj + ii * arr->ncols );
-
-            onumm3n3_set_r( val, 
-                        &res->p_data[ jj + ii * res->ncols ]);
+            oarrm3n3_scatter_r(val, oarrm3n3_at(res, (uint64_t)ii, (uint64_t)jj), res);
 
             jj += stepj;
-        
-        }   
+
+        }
 
         ii += stepi;
 
     }
+
+    oarrm3n3_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -394,187 +416,218 @@ void oarrm3n3_set_O( oarrm3n3_t* arrin, oarrm3n3_t* arr){
 
 // ****************************************************************************************************
 darr_t oarrm3n3_get_im(imdir_t idx, ord_t order, oarrm3n3_t* arr){
-    
-    darr_t res = darr_zeros( arr->nrows, arr->ncols);
+
+    darr_t res = darr_zeros( oarr_nrows(arr), oarr_ncols(arr));
     uint64_t i;
-    
-    for( i = 0; i < arr->size ; i++ ){
-        
-        darr_set_item_i(  
-            onumm3n3_get_item( idx, order, &arr->p_data[i]), 
-            i, &res);
+    onumm3n3_t x;
+
+    // darr_t is row-major: element i of res is the 1.x linear index i.
+    for( i = 0; i < oarr_size(arr) ; i++ ){
+
+        oarrm3n3_gather(arr, oarrm3n3_at_rm(arr, i), &x);
+        darr_set_item_i( onumm3n3_get_item( idx, order, &x), i, &res);
 
     }
 
     return res;
-    
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 oarrm3n3_t oarrm3n3_extract_im(imdir_t idx, ord_t order, oarrm3n3_t* arr){
-    
-    oarrm3n3_t res = oarrm3n3_zeros( arr->nrows, arr->ncols);
-    
+
+    oarrm3n3_t res = oarrm3n3_zeros( oarr_nrows(arr), oarr_ncols(arr));
+
     oarrm3n3_extract_im_to( idx, order, arr, &res);
 
     return res;
-    
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm3n3_extract_im_to(imdir_t idx, ord_t order, oarrm3n3_t* arr, oarrm3n3_t* res){
-    
+
     uint64_t i;
-    
+    onumm3n3_t x, r;
+
     // Check first dimensions.
     oarrm3n3_dimCheck_OO_elementwise(arr,arr,res);
 
-    for( i = 0; i < arr->size ; i++ ){
-                
-        onumm3n3_extract_im_to( idx, order, &arr->p_data[i], &res->p_data[i]);
+    for( i = 0; i < oarr_size(arr) ; i++ ){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm3n3_gather(res, i, &r);
+        oarrm3n3_gather(arr, i, &x);
+        onumm3n3_extract_im_to( idx, order, &x, &r);
+        oarrm3n3_scatter(&r, i, res);
 
     }
-    
+
+    oarrm3n3_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 darr_t oarrm3n3_get_deriv(imdir_t idx, ord_t order, oarrm3n3_t* arr){
-    
-    darr_t res = darr_zeros( arr->nrows, arr->ncols);
+
+    darr_t res = darr_zeros( oarr_nrows(arr), oarr_ncols(arr));
     uint64_t i;
-    
-    for( i = 0; i < arr->size ; i++ ){
-        
-        darr_set_item_i(  
-            onumm3n3_get_deriv( idx, order, &arr->p_data[i]), 
-            i, &res);
+    onumm3n3_t x;
+
+    for( i = 0; i < oarr_size(arr) ; i++ ){
+
+        oarrm3n3_gather(arr, oarrm3n3_at_rm(arr, i), &x);
+        darr_set_item_i( onumm3n3_get_deriv( idx, order, &x), i, &res);
 
     }
 
     return res;
-    
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 oarrm3n3_t oarrm3n3_get_im_o(imdir_t idx, ord_t order, oarrm3n3_t* arr){
-    
-    oarrm3n3_t res = oarrm3n3_zeros( arr->nrows, arr->ncols);
-    
+
+    oarrm3n3_t res = oarrm3n3_zeros( oarr_nrows(arr), oarr_ncols(arr));
+
     oarrm3n3_get_im_to( idx, order, arr, &res);
 
     return res;
-    
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm3n3_get_im_to(imdir_t idx, ord_t order, oarrm3n3_t* arr, oarrm3n3_t* res){
-    
+
     uint64_t i;
-    
+    onumm3n3_t x, r;
+
     // Check first dimensions.
     oarrm3n3_dimCheck_OO_elementwise(arr,arr,res);
 
-    for( i = 0; i < arr->size ; i++ ){
-        
-        onumm3n3_get_im_to_o( idx, order, &arr->p_data[i], &res->p_data[i]);
+    for( i = 0; i < oarr_size(arr) ; i++ ){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm3n3_gather(res, i, &r);
+        oarrm3n3_gather(arr, i, &x);
+        onumm3n3_get_im_to_o( idx, order, &x, &r);
+        oarrm3n3_scatter(&r, i, res);
 
     }
-    
+
+    oarrm3n3_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 oarrm3n3_t oarrm3n3_get_deriv_o(imdir_t idx, ord_t order, oarrm3n3_t* arr){
-    
-    oarrm3n3_t res = oarrm3n3_zeros( arr->nrows, arr->ncols);
-    
+
+    oarrm3n3_t res = oarrm3n3_zeros( oarr_nrows(arr), oarr_ncols(arr));
+
     oarrm3n3_get_deriv_to( idx, order, arr, &res);
 
     return res;
-    
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm3n3_get_deriv_to(imdir_t idx, ord_t order, oarrm3n3_t* arr, oarrm3n3_t* res){
-    
+
     uint64_t i;
-    
+    onumm3n3_t x, r;
+
     // Check first dimensions.
     oarrm3n3_dimCheck_OO_elementwise(arr,arr,res);
 
-    for( i = 0; i < arr->size ; i++ ){
-        
-        onumm3n3_get_deriv_to( idx, order, &arr->p_data[i], &res->p_data[i]);
+    for( i = 0; i < oarr_size(arr) ; i++ ){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm3n3_gather(res, i, &r);
+        oarrm3n3_gather(arr, i, &x);
+        onumm3n3_get_deriv_to( idx, order, &x, &r);
+        oarrm3n3_scatter(&r, i, res);
 
     }
-    
+
+    oarrm3n3_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 oarrm3n3_t oarrm3n3_extract_deriv(imdir_t idx, ord_t order, oarrm3n3_t* arr){
-    
-    oarrm3n3_t res = oarrm3n3_zeros( arr->nrows, arr->ncols);
-    
+
+    oarrm3n3_t res = oarrm3n3_zeros( oarr_nrows(arr), oarr_ncols(arr));
+
     oarrm3n3_extract_deriv_to( idx, order, arr, &res);
 
     return res;
-    
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm3n3_extract_deriv_to(imdir_t idx, ord_t order, oarrm3n3_t* arr, oarrm3n3_t* res){
-    
+
     uint64_t i;
-    
+    onumm3n3_t x, r;
+
     // Check first dimensions.
     oarrm3n3_dimCheck_OO_elementwise(arr,arr,res);
 
-    for( i = 0; i < arr->size ; i++ ){
-                
-        onumm3n3_extract_deriv_to( idx, order, &arr->p_data[i], &res->p_data[i]);
+    for( i = 0; i < oarr_size(arr) ; i++ ){
+
+        // Start from the result element: a scalar function may leave fields unwritten (1.x
+        // wrote into the result element in place).
+        oarrm3n3_gather(res, i, &r);
+        oarrm3n3_gather(arr, i, &x);
+        onumm3n3_extract_deriv_to( idx, order, &x, &r);
+        oarrm3n3_scatter(&r, i, res);
 
     }
-    
+
+    oarrm3n3_pin(res);
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // Getters.
 // ****************************************************************************************************
-inline onumm3n3_t oarrm3n3_get_item_i(oarrm3n3_t* arr, uint64_t i){
-    
+onumm3n3_t oarrm3n3_get_item_i(oarrm3n3_t* arr, uint64_t i){
+
     onumm3n3_t res;
 
     // Check boundness
-    if (i < arr->size){
+    if (i < oarr_size(arr)){
 
-        res = arr->p_data[i];
-        
+        oarrm3n3_gather(arr, oarrm3n3_at_rm(arr, i), &res);
+
     } else {
 
-        // res = onumm3n3_init();
-        
         printf("ERROR: Index out of bounds in oarrm3n3_get_item_i(...)\n Exiting...\n");
         exit(OTI_BadIndx);
 
     }
 
     return res;
-    
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 onumm3n3_t oarrm3n3_get_item_ij(oarrm3n3_t* arr, uint64_t i, uint64_t j){
 
-    onumm3n3_t res = oarrm3n3_get_item_i(arr, j + i*arr->ncols );
+    onumm3n3_t res = oarrm3n3_get_item_i(arr, j + i * oarr_ncols(arr) );
 
     return res;
 
@@ -583,40 +636,41 @@ onumm3n3_t oarrm3n3_get_item_ij(oarrm3n3_t* arr, uint64_t i, uint64_t j){
 
 // ****************************************************************************************************
 void oarrm3n3_get_item_i_to(oarrm3n3_t* arr, uint64_t i, onumm3n3_t* res){
-    
-    // Check boundness
-    if (i < arr->size){
 
-        onumm3n3_copy_to( &arr->p_data[i], res);
-        
+    // Check boundness
+    if (i < oarr_size(arr)){
+
+        oarrm3n3_gather(arr, oarrm3n3_at_rm(arr, i), res);
+
     } else {
-        // Raise error?
+
         printf("ERROR: Index out of bounds in oarrm3n3_get_item_i_to(...)\n");
         exit(OTI_BadIndx);
+
     }
-    
+
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
 void oarrm3n3_get_item_ij_to(oarrm3n3_t* arr, uint64_t i, uint64_t j, onumm3n3_t* res){
 
-    oarrm3n3_get_item_i_to(arr, j + i*arr->ncols, res);
+    oarrm3n3_get_item_i_to(arr, j + i * oarr_ncols(arr), res);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-oarrm3n3_t oarrm3n3_get_slice( oarrm3n3_t* arr, 
+oarrm3n3_t oarrm3n3_get_slice( oarrm3n3_t* arr,
                         int64_t starti, int64_t stopi, int64_t stepi,
                         int64_t startj, int64_t stopj, int64_t stepj){
 
     uint64_t ncols, nrows; // Resulting number of rows and columns
-    oarrm3n3_t res = oarrm3n3_init();
+    oarrm3n3_t res;
 
     nrows = slice_size(starti, stopi, stepi);
     ncols = slice_size(startj, stopj, stepj);
-    
+
     res = oarrm3n3_zeros( nrows, ncols);
 
     oarrm3n3_get_slice_to( arr, starti, stopi, stepi, startj, stopj, stepj, &res);
@@ -626,49 +680,53 @@ oarrm3n3_t oarrm3n3_get_slice( oarrm3n3_t* arr,
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-void oarrm3n3_get_slice_to( oarrm3n3_t* arr, 
+void oarrm3n3_get_slice_to( oarrm3n3_t* arr,
                         int64_t starti, int64_t stopi, int64_t stepi,
                         int64_t startj, int64_t stopj, int64_t stepj,
                          oarrm3n3_t* res){
 
     int64_t ncols = 0, nrows = 0; // Resulting number of rows and columns
-    int64_t i, j, ii, jj; 
-
-    // Handle broadcasting?
+    int64_t i, j, ii, jj;
+    oarrm3n3_t src = oarrm3n3_init();
+    onumm3n3_t x;
 
     nrows = slice_size(starti, stopi, stepi);
     ncols = slice_size(startj, stopj, stepj);
 
     // Check dimensions:
-    if ( (res->ncols != ncols) || (res->nrows != nrows) ){
+    if ( ((int64_t)oarr_ncols(res) != ncols) || ((int64_t)oarr_nrows(res) != nrows) ){
 
         printf("ERROR: Wrong dimensions resulting slicing array.\n");
         exit(OTI_BadIndx);
 
     }
-    
+
+    if (oarrm3n3_alias(arr, res)){
+        src = oarrm3n3_copy(arr);
+        arr = &src;
+    }
+
     ii = starti;
-    
+
     for ( i = 0; i < nrows; i++){
 
         jj = startj;
-        
+
         for ( j = 0; j < ncols; j++){
 
-            // printf("Setting result ( i, j) (%lld,%lld) from source (ii,jj) (%lld,%lld) \n", i, j, ii, jj);
-            // printf("( i, j) (%lld,%lld) equates: %lld\n",  i,  j,  j +  i * res->ncols );
-            // printf("(ii,jj) (%lld,%lld) equates: %lld\n", ii, jj, jj + ii * arr->ncols );
-
-            onumm3n3_copy_to( &arr->p_data[ jj + ii * arr->ncols ], 
-                          &res->p_data[  j +  i * res->ncols ]);
+            oarrm3n3_gather(arr, oarrm3n3_at(arr, (uint64_t)ii, (uint64_t)jj), &x);
+            oarrm3n3_scatter(&x, oarrm3n3_at(res, (uint64_t)i, (uint64_t)j), res);
 
             jj += stepj;
-        
-        }   
+
+        }
 
         ii += stepi;
 
     }
+
+    oarrm3n3_free(&src);
+    oarrm3n3_pin(res);
 
 }
 // ----------------------------------------------------------------------------------------------------
@@ -681,11 +739,11 @@ oarrm3n3_t oarrm3n3_eye(uint64_t nrows){
     uint64_t i;
 
     res = oarrm3n3_zeros( nrows, nrows);
-    
-    for (i=0; i<res.nrows; i++ ){
-        res.p_data[ i + i*res.ncols ].r = 1.0;
+
+    for (i = 0; i < nrows; i++){
+        oarr_data(&res)[oarrm3n3_at(&res, i, i)] = 1.0;
     }
-    
+
     return res;
 
 }
@@ -696,13 +754,13 @@ oarrm3n3_t oarrm3n3_ones(uint64_t nrows, uint64_t ncols){
 
     oarrm3n3_t  res;
     uint64_t i;
-    
-    res = oarrm3n3_createEmpty(nrows, ncols);
 
-    for (i=0; i<res.size; i++ ){
-        onumm3n3_set_r(1.0,&res.p_data[i]);
+    res = oarrm3n3_zeros(nrows, ncols);
+
+    for (i = 0; i < oarr_size(&res); i++){
+        oarr_data(&res)[i] = 1.0;
     }
-    
+
     return res;
 
 }
@@ -710,49 +768,33 @@ oarrm3n3_t oarrm3n3_ones(uint64_t nrows, uint64_t ncols){
 
 // ****************************************************************************************************
 oarrm3n3_t oarrm3n3_zeros(uint64_t nrows, uint64_t ncols){
-    
-    oarrm3n3_t  res;
-    uint64_t i;
-    
-    res = oarrm3n3_createEmpty(nrows, ncols);
-    
-    for (i=0; i<res.size; i++ ){
-        onumm3n3_set_r(0.0,&res.p_data[i]);
-    }
-    
-    return res;
+
+    return oarrm3n3_createEmpty(nrows, ncols);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline oarrm3n3_t oarrm3n3_empty_like(oarrm3n3_t* arr){
+oarrm3n3_t oarrm3n3_empty_like(oarrm3n3_t* arr){
 
-    oarrm3n3_t  res;
-    
-    res = oarrm3n3_createEmpty(arr->nrows, arr->ncols);    
-
-    return res;
+    return oarrm3n3_createEmpty(oarr_nrows(arr), oarr_ncols(arr));
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
-inline oarrm3n3_t oarrm3n3_createEmpty(uint64_t nrows, uint64_t ncols){
+oarrm3n3_t oarrm3n3_createEmpty(uint64_t nrows, uint64_t ncols){
 
-    oarrm3n3_t  res ;
-    uint64_t size = nrows * ncols;
+    oarrm3n3_t res;
+    oarr_init_empty(&res);
 
-    res.p_data = (onumm3n3_t*) malloc( size * sizeof( onumm3n3_t ) );
-
-    if ( res.p_data == NULL ){
+    // nact = 3, trc_order = 3, zero-filled; act_order = trc_order (every block live).
+    if (oarr_zeros_to(3, nrows, ncols, 3, &res) != DN_OK){
         printf("ERROR: Not enough memory to handle oarrm3n3.\n Exiting...\n");
         exit(OTI_OutOfMemory);
     }
 
-    res.ncols = ncols;
-    res.nrows = nrows;
-    res.size  = size;
+    oarrm3n3_pin(&res);
 
     return res;
 
@@ -762,27 +804,16 @@ inline oarrm3n3_t oarrm3n3_createEmpty(uint64_t nrows, uint64_t ncols){
 // ****************************************************************************************************
 void oarrm3n3_free(oarrm3n3_t* arr){
 
-    if ( arr->p_data!= NULL ){
-        free(arr->p_data);
-    }
-
-    (*arr) = oarrm3n3_init();
+    oarr_free(arr);
 
 }
 // ----------------------------------------------------------------------------------------------------
 
 // Initialization
 // ****************************************************************************************************
-inline oarrm3n3_t oarrm3n3_init(void){
+oarrm3n3_t oarrm3n3_init(void){
 
-    oarrm3n3_t res;
-
-    res.p_data = NULL;
-    res.nrows = 0;
-    res.ncols = 0;
-    res.size  = 0;
-
-    return res;
+    return oarr_init();
 
 }
 // ----------------------------------------------------------------------------------------------------

@@ -54,13 +54,14 @@ static void test_lu_solve_empty_matrix(dhelpl_t dhl){
     oarrss_t x = oarrss_init();
     int status;
 
-    check(K.p_data == NULL, "setup: oarrss_zeros(0x0) legitimately leaves p_data NULL");
+    check(oarrss_size(&K) == 0, "setup: oarrss_zeros(0x0) has zero size");
 
     status = oarrss_solve_to(&K, &b, &x, dhl);
 
     check(status == 0,
         "oarrss_solve_to on a 0x0 matrix returns OK, not OTI_LINALG_ERR_MEMORY (-2)");
-    check(x.nrows == 0 && x.ncols == 3, "oarrss_solve_to on a 0x0 matrix gives a 0x3 solution");
+    check(oarrss_nrows(&x) == 0 && oarrss_ncols(&x) == 3,
+          "oarrss_solve_to on a 0x0 matrix gives a 0x3 solution");
 
     oarrss_free(&K);
     oarrss_free(&b);
@@ -81,7 +82,8 @@ static void test_inv_empty_matrix(dhelpl_t dhl){
     status = oarrss_inv_to(&K, &res, dhl);
 
     check(status == 0, "oarrss_inv_to on a 0x0 matrix returns OK, not OTI_LINALG_ERR_MEMORY (-2)");
-    check(res.nrows == 0 && res.ncols == 0, "oarrss_inv_to on a 0x0 matrix gives a 0x0 result");
+    check(oarrss_nrows(&res) == 0 && oarrss_ncols(&res) == 0,
+          "oarrss_inv_to on a 0x0 matrix gives a 0x0 result");
 
     oarrss_free(&K);
     oarrss_free(&res);
@@ -148,19 +150,20 @@ static void test_truncate_order_keeps_trc_order(void){
     elem = oarrss_get_item(0, 0, &A);
     expected = ssoti_truncate_order(3, &elem);
 
-    check(expected.trc_order == A.trc_order,
+    check(expected.trc_order == oarrss_trc_order(&A),
         "setup: the scalar reference keeps trc_order (ssoti_truncate_order_to's own contract)");
 
     oarrss_truncate_order_to(3, &A, &res);
 
-    check(res.trc_order == A.trc_order,
+    check(oarrss_trc_order(&res) == oarrss_trc_order(&A),
         "oarrss_truncate_order_to keeps trc_order (matches ssoti_truncate_order_to / its own doc)");
-    check(res.act_order <= 2, "oarrss_truncate_order_to lowers act_order to at most order - 1");
+    check(oarrss_act_order(&res) <= 2,
+          "oarrss_truncate_order_to lowers act_order to at most order - 1");
 
     {
         ssotinum_t e = oarrss_get_item(0, 0, &res);
 
-        check(e.trc_order == A.trc_order,
+        check(e.trc_order == oarrss_trc_order(&A),
             "oarrss_truncate_order_to result element keeps trc_order");
         check(ssoti_get_item(gidx4, 4, &e) == 0.0,
             "oarrss_truncate_order_to zeroes the truncated order-4 direction");

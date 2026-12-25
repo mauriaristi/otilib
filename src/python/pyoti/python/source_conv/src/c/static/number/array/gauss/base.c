@@ -412,10 +412,6 @@ void {fearr_func}_set_slice_o( {num_type}* val,
                           {fearr_type}* res){{
         
     uint64_t k;
-    int64_t ncols, nrows;
-
-    nrows = slice_size(starti, stopi, stepi);
-    ncols = slice_size(startj, stopj, stepj);
 
     for (k = 0; k < res->nip; k++){{
         
@@ -433,10 +429,6 @@ void {fearr_func}_set_slice_f( {fenum_type}* val,
                           {fearr_type}* res){{
         
     uint64_t k;
-    int64_t ncols, nrows;
-
-    nrows = slice_size(starti, stopi, stepi);
-    ncols = slice_size(startj, stopj, stepj);
 
     // Check dimensions:
     if ( (res->nip != val->nip) ){{
@@ -462,10 +454,6 @@ void {fearr_func}_set_slice_O( {arr_type}* val,
                           {fearr_type}* res){{
         
     uint64_t k;
-    int64_t ncols, nrows;
-
-    nrows = slice_size(starti, stopi, stepi);
-    ncols = slice_size(startj, stopj, stepj);
 
     for (k = 0; k < res->nip; k++){{
         
@@ -483,10 +471,6 @@ void {fearr_func}_set_slice_F( {fearr_type}* val,
                           {fearr_type}* res){{
         
     uint64_t k;
-    int64_t ncols, nrows;
-
-    nrows = slice_size(starti, stopi, stepi);
-    ncols = slice_size(startj, stopj, stepj);
 
     // Check dimensions:
     if ( (res->nip != val->nip) ){{

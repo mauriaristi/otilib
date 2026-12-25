@@ -1,6 +1,17 @@
 pyoti package
 =============
 
+Module hierarchy
+----------------
+
+The canonical module layout groups full and diagonal algebras under separate namespaces:
+
+* ``pyoti.full.dense``, ``pyoti.full.semisparse``, and ``pyoti.full.sparse`` hold the full
+  hypercomplex algebras. Top-level ``pyoti.dense``, ``pyoti.semisparse``, and ``pyoti.sparse``
+  are backward-compatible aliases pointing to ``pyoti.full.*``.
+* ``pyoti.diagonal.dense`` and ``pyoti.diagonal.semisparse`` hold the diagonal (truncated-
+  interaction) algebras.
+
 Submodules
 ----------
 
@@ -31,7 +42,25 @@ pyoti.core module
 pyoti.dense module
 ------------------
 
+Alias for ``pyoti.full.dense``.
+
 .. automodule:: pyoti.dense
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+pyoti.diagonal.dense module
+---------------------------
+
+.. automodule:: pyoti.diagonal.dense
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+pyoti.diagonal.semisparse module
+--------------------------------
+
+.. automodule:: pyoti.diagonal.semisparse
    :members:
    :undoc-members:
    :show-inheritance:
@@ -56,6 +85,14 @@ pyoti.real module
 -----------------
 
 .. automodule:: pyoti.real
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+pyoti.semisparse module
+-----------------------
+
+.. automodule:: pyoti.semisparse
    :members:
    :undoc-members:
    :show-inheritance:

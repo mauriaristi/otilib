@@ -31,6 +31,14 @@ cpdef cos(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.cos(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.cos(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -89,9 +97,11 @@ cpdef cos(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_cos_to( &R.arr, &Rres.arr)
 
     else:
@@ -152,6 +162,14 @@ cpdef sin(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.sin(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.sin(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -211,9 +229,11 @@ cpdef sin(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_sin_to( &R.arr, &Rres.arr)
 
     else:
@@ -277,6 +297,14 @@ cpdef tan(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.tan(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.tan(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -336,9 +364,11 @@ cpdef tan(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_tan_to( &R.arr, &Rres.arr)
 
     else:
@@ -402,6 +432,14 @@ cpdef acos(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.acos(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.acos(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -461,9 +499,11 @@ cpdef acos(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_acos_to( &R.arr, &Rres.arr)
 
     else:
@@ -527,6 +567,14 @@ cpdef asin(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.asin(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.asin(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -586,9 +634,11 @@ cpdef asin(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_asin_to( &R.arr, &Rres.arr)
 
     else:
@@ -652,6 +702,14 @@ cpdef atan(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.atan(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.atan(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -711,9 +769,11 @@ cpdef atan(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_atan_to( &R.arr, &Rres.arr)
 
     else:
@@ -777,6 +837,14 @@ cpdef sinh(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.sinh(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.sinh(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -836,9 +904,11 @@ cpdef sinh(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_sinh_to( &R.arr, &Rres.arr)
 
     else:
@@ -902,6 +972,14 @@ cpdef cosh(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.cosh(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.cosh(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -961,9 +1039,11 @@ cpdef cosh(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_cosh_to( &R.arr, &Rres.arr)
 
     else:
@@ -1027,6 +1107,14 @@ cpdef tanh(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.tanh(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.tanh(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -1086,9 +1174,11 @@ cpdef tanh(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_tanh_to( &R.arr, &Rres.arr)
 
     else:
@@ -1152,6 +1242,14 @@ cpdef acosh(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.acosh(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.acosh(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -1211,9 +1309,11 @@ cpdef acosh(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_acosh_to( &R.arr, &Rres.arr)
 
     else:
@@ -1277,6 +1377,14 @@ cpdef asinh(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.asinh(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.asinh(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -1336,9 +1444,11 @@ cpdef asinh(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_asinh_to( &R.arr, &Rres.arr)
 
     else:
@@ -1402,6 +1512,14 @@ cpdef atanh(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.atanh(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.atanh(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -1461,9 +1579,11 @@ cpdef atanh(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_atanh_to( &R.arr, &Rres.arr)
 
     else:
@@ -1527,6 +1647,14 @@ cpdef exp(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.exp(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.exp(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -1586,9 +1714,11 @@ cpdef exp(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_exp_to( &R.arr, &Rres.arr)
 
     else:
@@ -1661,6 +1791,14 @@ cpdef log(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.log(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.log(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -1720,9 +1858,11 @@ cpdef log(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_log_to( &R.arr, &Rres.arr)
 
     else:
@@ -1795,6 +1935,14 @@ cpdef log10(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.log10(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.log10(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -1854,9 +2002,11 @@ cpdef log10(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_log10_to( &R.arr, &Rres.arr)
 
     else:
@@ -1930,6 +2080,14 @@ cpdef logb(object val, coeff_t b, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.logb(val, b, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.logb(val, b))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -1989,9 +2147,11 @@ cpdef logb(object val, coeff_t b, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_logb_to( &R.arr, b, &Rres.arr)
 
     else:
@@ -2064,6 +2224,14 @@ cpdef sqrt(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.sqrt(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.sqrt(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -2123,9 +2291,11 @@ cpdef sqrt(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_sqrt_to( &R.arr, &Rres.arr)
 
     else:
@@ -2197,6 +2367,14 @@ cpdef cbrt(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.cbrt(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.cbrt(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -2256,9 +2434,11 @@ cpdef cbrt(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_cbrt_to( &R.arr, &Rres.arr)
 
     else:
@@ -2332,6 +2512,14 @@ cpdef pow(object val, coeff_t e, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.pow(val, e, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(omat.__pow__(val, float(e), None))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -2391,9 +2579,11 @@ cpdef pow(object val, coeff_t e, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_pow_to( &R.arr, e, &Rres.arr)
 
     else:
@@ -2563,6 +2753,14 @@ cpdef neg(object val, object out = None):
 
   tval = type(val)
 
+  if tval is {arr_pytype}:
+    if out is not None:
+      _dense.neg(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(omat.__neg__(val))
+
   if out is None:
     res_flag = 0
   # end if 
@@ -2621,9 +2819,11 @@ cpdef neg(object val, object out = None):
     # end if    
   elif tval is dmat:
     R = val
+    R._sync()
     if res_flag:
       
       Rres = out
+      Rres._check_out()
       darr_neg_to( &R.arr, &Rres.arr)
 
     else:
@@ -2649,4 +2849,38 @@ cpdef neg(object val, object out = None):
     return res
   # end if 
 
+#-----------------------------------------------------------------------------------------------------
+
+
+#*****************************************************************************************************
+cpdef abs(object val, object out = None):
+  """
+  Elementwise absolute value (delegates to pyoti.dense.abs for static arrays).
+  """
+  if type(val) is {arr_pytype}:
+    if out is not None:
+      res = _pin_and_adopt(omat.__abs__(val))
+      out[...] = res
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(omat.__abs__(val))
+  if type(val) is {num_pytype}:
+    return -val if val.real < 0 else val.copy()
+  return _dense.abs(val, out=out)
+#-----------------------------------------------------------------------------------------------------
+
+#*****************************************************************************************************
+cpdef erf(object val, object out = None):
+  """
+  Error function (delegates to pyoti.dense.erf for static arrays).
+  """
+  if type(val) is {arr_pytype}:
+    if out is not None:
+      _dense.erf(val, out=out)
+      if isinstance(out, {arr_pytype}) and not oarr_is_view(&(<{arr_pytype}>out).arr):
+        oarr_set_act_order(&(<{arr_pytype}>out).arr, {oti_order})
+      return out
+    return _pin_and_adopt(_dense.erf(val))
+  return _dense.erf(val, out=out)
 #-----------------------------------------------------------------------------------------------------

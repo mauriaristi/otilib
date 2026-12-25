@@ -35,7 +35,7 @@ oarrm3n2_t oarrm3n2_matmul_OO(oarrm3n2_t* arr1, oarrm3n2_t* arr2){
 
     oarrm3n2_t res = oarrm3n2_init();
 
-    res = oarrm3n2_zeros(arr1->nrows, arr2->ncols);
+    res = oarrm3n2_zeros(oarr_nrows(arr1), oarr_ncols(arr2));
 
     oarrm3n2_matmul_OO_to( arr1, arr2, &res);
 
@@ -50,7 +50,7 @@ oarrm3n2_t oarrm3n2_matmul_OR(oarrm3n2_t* arr1, darr_t* arr2){
         
     oarrm3n2_t res = oarrm3n2_init();
 
-    res = oarrm3n2_zeros(arr1->nrows, arr2->ncols);
+    res = oarrm3n2_zeros(oarr_nrows(arr1), arr2->ncols);
 
     oarrm3n2_matmul_OR_to( arr1, arr2, &res);
 
@@ -65,7 +65,7 @@ oarrm3n2_t oarrm3n2_matmul_RO(darr_t* arr1, oarrm3n2_t* arr2){
         
     oarrm3n2_t res = oarrm3n2_init();
 
-    res = oarrm3n2_zeros(arr1->nrows, arr2->ncols);
+    res = oarrm3n2_zeros(arr1->nrows, oarr_ncols(arr2));
 
     oarrm3n2_matmul_RO_to( arr1, arr2, &res);
 
@@ -80,7 +80,7 @@ oarrm3n2_t oarrm3n2_transpose(oarrm3n2_t* arr1){
         
     oarrm3n2_t res = oarrm3n2_init();
 
-    res = oarrm3n2_zeros(arr1->ncols, arr1->nrows);
+    res = oarrm3n2_zeros(oarr_ncols(arr1), oarr_nrows(arr1));
 
     oarrm3n2_transpose_to( arr1, &res);
 
@@ -95,7 +95,7 @@ oarrm3n2_t oarrm3n2_invert(oarrm3n2_t* arr1){
     
     oarrm3n2_t res = oarrm3n2_init();
 
-    res = oarrm3n2_zeros(arr1->ncols, arr1->nrows);
+    res = oarrm3n2_zeros(oarr_ncols(arr1), oarr_nrows(arr1));
 
     oarrm3n2_invert_to(arr1, &res);
 

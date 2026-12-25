@@ -35,6 +35,7 @@ cdef object __div__rX__(coeff_t lhs, object rhs, object out = *)
 
 cpdef dot_product(object lhs,  object rhs,    object out = *)
 cpdef dot(        object lhs,  object rhs,    object out = *)
+cpdef matmul(     object lhs,  object rhs,    object out = *)
 cpdef inv(        object arr,                 object out = *)
 cpdef det(        object arr,                 object out = *)
 cpdef transpose(  object arr,                 object out = *)

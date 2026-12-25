@@ -141,7 +141,7 @@ void {fearr_func}_matmul_FF_to({fearr_type}* lhs, {fearr_type}* rhs, {fearr_type
     {fearr_type} res = {fearr_func}_init();
 
     // Check dimensions.
-    res = {fearr_func}_createEmpty( lhs->nrows, rhs->ncols, rhs->nip);
+    res = {fearr_func}_createEmpty( oarr_nrows(lhs), rhs->ncols, rhs->nip);
 
     {fearr_func}_matmul_OF_to( lhs, rhs, &res);
 
@@ -173,7 +173,7 @@ void {fearr_func}_matmul_OF_to({arr_type}* lhs, {fearr_type}* rhs, {fearr_type}*
     {fearr_type} res = {fearr_func}_init();
 
     // Check dimensions.
-    res = {fearr_func}_createEmpty( lhs->nrows, rhs->ncols, lhs->nip);
+    res = {fearr_func}_createEmpty( lhs->nrows, oarr_ncols(rhs), lhs->nip);
 
     {fearr_func}_matmul_FO_to( lhs, rhs, &res);
 

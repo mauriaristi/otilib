@@ -46,7 +46,9 @@ void dhelp_load( char* strLocation, dhelpl_t* dhl){
     
     dhl->order[0] = dhl->ndh         ; // Global truncation order.
 
-    start_python_error_function();
+    // Do not call start_python_error_function() here: with shared liboti, instantiating another
+    // dHelp() later would clear the handler registered by pyoti.core at import time. The globals
+    // already start zero-initialized (NULL / 0) for C-only callers.
 
     if (dhl->p_dh == NULL){
       printf("ERROR: Not enough memory for helper array. Exiting...\n");
@@ -150,6 +152,24 @@ void dhelp_alloc_tmp( dhelp_t* p_dH, ndir_t i){
 
     // p_size last: a non-NULL p_size[i] publishes the complete slot to other threads.
     __atomic_store_n(&p_dH->p_size[i], p_size, __ATOMIC_RELEASE);
+
+}
+// ----------------------------------------------------------------------------------------------------
+
+// ****************************************************************************************************
+static pthread_mutex_t dhelp_tmp_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void dhelp_ensure_tmp( dhelp_t* p_dH, ndir_t i){
+
+    pthread_mutex_lock(&dhelp_tmp_lock);
+
+    if (__atomic_load_n(&p_dH->p_size[i], __ATOMIC_ACQUIRE) == NULL){
+
+        dhelp_alloc_tmp(p_dH, i);
+
+    }
+
+    pthread_mutex_unlock(&dhelp_tmp_lock);
 
 }
 // ----------------------------------------------------------------------------------------------------

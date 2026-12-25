@@ -218,45 +218,45 @@ static oarr_t to_dense(const arrso_t* arr, dhelpl_t dhl){
 static void compare_vs_arrso(const oarr_t* res, arrso_t* oracle, dhelpl_t dhl, double tol,
                              const char* ctx){
 
-    uint64_t i, j, n_checked = 0, n_mismatch = 0, m = res->size;
+    uint64_t i, j, n_checked = 0, n_mismatch = 0, m = oarr_size(res);
     const uint64_t max_reported = 5;
     char name[256];
 
-    if (res->nrows != oracle->nrows || res->ncols != oracle->ncols){
+    if (oarr_nrows(res) != oracle->nrows || oarr_ncols(res) != oracle->ncols){
 
         snprintf(name, sizeof(name), "%s: shape %llux%llu vs oracle %llux%llu", ctx,
-                 (unsigned long long)res->nrows, (unsigned long long)res->ncols,
+                 (unsigned long long)oarr_nrows(res), (unsigned long long)oarr_ncols(res),
                  (unsigned long long)oracle->nrows, (unsigned long long)oracle->ncols);
         check(0, name);
         return;
 
     }
 
-    for (i = 0; i < res->nrows; i++){
+    for (i = 0; i < oarr_nrows(res); i++){
 
-        for (j = 0; j < res->ncols; j++){
+        for (j = 0; j < oarr_ncols(res); j++){
 
             sotinum_t* el = &oracle->p_data[j + i * oracle->ncols];
-            uint64_t e = i + j * res->nrows;
+            uint64_t e = i + j * oarr_nrows(res);
             ord_t p, ordi;
 
             n_checked++;
 
-            if (!approx_equal(res->p_data[e], el->re, tol)){
+            if (!approx_equal(oarr_data(res)[e], el->re, tol)){
 
                 if (n_mismatch < max_reported){
                     fprintf(stderr, "  mismatch %s (%llu,%llu) real: dense=%.17g arrso=%.17g\n", ctx,
-                            (unsigned long long)i, (unsigned long long)j, res->p_data[e], el->re);
+                            (unsigned long long)i, (unsigned long long)j, oarr_data(res)[e], el->re);
                 }
 
                 n_mismatch++;
 
             }
 
-            for (p = 1; p <= res->trc_order; p++){
+            for (p = 1; p <= oarr_trc_order(res); p++){
 
-                ndir_t np = sshelp_ndir_order(res->nact, p), idx;
-                const coeff_t* b0 = res->p_data + oarr_block_index(res->nact, p, 0) * m + e;
+                ndir_t np = sshelp_ndir_order(oarr_nact(res), p), idx;
+                const coeff_t* b0 = oarr_data(res) + oarr_block_index(oarr_nact(res), p, 0) * m + e;
 
                 for (idx = 0; idx < np; idx++){
 
@@ -290,8 +290,8 @@ static void compare_vs_arrso(const oarr_t* res, arrso_t* oracle, dhelpl_t dhl, d
 
                 for (n = 0; n < el->p_nnz[ordi]; n++){
 
-                    int inside = (q <= res->trc_order)
-                                 && (el->p_idx[ordi][n] < sshelp_ndir_order(res->nact, q));
+                    int inside = (q <= oarr_trc_order(res))
+                                 && (el->p_idx[ordi][n] < sshelp_ndir_order(oarr_nact(res), q));
 
                     if (!inside && fabs(el->p_im[ordi][n]) > tol){
 
@@ -330,33 +330,34 @@ static void compare_vs_ss(const oarr_t* res, const oarrss_t* ss, double tol, con
     size_t n, i, n_mismatch = 0;
     bases_t u;
     char name[256];
-    int same = (res->nrows == ss->nrows && res->ncols == ss->ncols && res->nact == ss->nbases
-                && res->trc_order == ss->trc_order);
+    int same = (oarr_nrows(res) == oarrss_nrows(ss) && oarr_ncols(res) == oarrss_ncols(ss)
+                && oarr_nact(res) == oarrss_nbases(ss)
+                && oarr_trc_order(res) == oarrss_trc_order(ss));
 
-    for (u = 0; same && u < ss->nbases; u++){
-        same = (ss->p_bases[u] == u + 1);
+    for (u = 0; same && u < oarrss_nbases(ss); u++){
+        same = (oarrss_bases(ss)[u] == u + 1);
     }
 
     if (!same){
 
         snprintf(name, sizeof(name), "%s: layout (dense nact=%u trc=%u %llux%llu, ss k=%u trc=%u)",
-                 ctx, (unsigned)res->nact, (unsigned)res->trc_order,
-                 (unsigned long long)res->nrows, (unsigned long long)res->ncols,
-                 (unsigned)ss->nbases, (unsigned)ss->trc_order);
+                 ctx, (unsigned)oarr_nact(res), (unsigned)oarr_trc_order(res),
+                 (unsigned long long)oarr_nrows(res), (unsigned long long)oarr_ncols(res),
+                 (unsigned)oarrss_nbases(ss), (unsigned)oarrss_trc_order(ss));
         check(0, name);
         return;
 
     }
 
-    n = (size_t)(1 + sshelp_ndir_total(res->nact, res->trc_order)) * res->size;
+    n = (size_t)(1 + sshelp_ndir_total(oarr_nact(res), oarr_trc_order(res))) * oarr_size(res);
 
     for (i = 0; i < n; i++){
 
-        if (!approx_equal(res->p_data[i], ss->p_data[i], tol)){
+        if (!approx_equal(oarr_data(res)[i], oarrss_data(ss)[i], tol)){
 
             if (n_mismatch < 5){
                 fprintf(stderr, "  mismatch %s at %zu: dense=%.17g ss=%.17g\n", ctx, i,
-                        res->p_data[i], ss->p_data[i]);
+                        oarr_data(res)[i], oarrss_data(ss)[i]);
             }
 
             n_mismatch++;
@@ -378,14 +379,14 @@ static int same_bits(const oarr_t* a, const oarr_t* b){
 
     size_t n;
 
-    if (a->nrows != b->nrows || a->ncols != b->ncols || a->nact != b->nact
-        || a->trc_order != b->trc_order || a->act_order != b->act_order){
+    if (oarr_nrows(a) != oarr_nrows(b) || oarr_ncols(a) != oarr_ncols(b) || oarr_nact(a) != oarr_nact(b)
+        || oarr_trc_order(a) != oarr_trc_order(b) || oarr_act_order(a) != oarr_act_order(b)){
         return 0;
     }
 
-    n = (size_t)(1 + sshelp_ndir_total(a->nact, a->trc_order)) * a->size;
+    n = (size_t)(1 + sshelp_ndir_total(oarr_nact(a), oarr_trc_order(a))) * oarr_size(a);
 
-    return n == 0 || memcmp(a->p_data, b->p_data, n * sizeof(coeff_t)) == 0;
+    return n == 0 || memcmp(oarr_data(a), oarr_data(b), n * sizeof(coeff_t)) == 0;
 
 }
 // -------------------------------------------------------------------------------------------------------
@@ -402,19 +403,20 @@ static void test_memory(void){
     size_t n, i;
     int all_zero = 1;
 
-    check(arr.p_data == NULL && arr.nact == 0 && arr.size == 0, "init: empty array");
+    check(oarr_data(&arr) == NULL && oarr_nact(&arr) == 0 && oarr_size(&arr) == 0, "init: empty array");
     oarr_free(&arr);
-    check(arr.p_data == NULL, "free: on an empty array");
+    check(oarr_data(&arr) == NULL, "free: on an empty array");
 
     check(oarr_zeros_to(3, 2, 3, 3, &arr) == DN_OK, "zeros_to: status");
-    check(arr.nrows == 2 && arr.ncols == 3 && arr.size == 6, "zeros_to: shape");
-    check(arr.nact == 3 && arr.nbases >= 3 && arr.trc_order == 3 && arr.act_order == 0,
+    check(oarr_nrows(&arr) == 2 && oarr_ncols(&arr) == 3 && oarr_size(&arr) == 6, "zeros_to: shape");
+    check(oarr_nact(&arr) == 3 && arr.cap >= 3 && oarr_trc_order(&arr) == 3
+          && oarr_act_order(&arr) == 0,
           "zeros_to: fields");
 
     n = (size_t)(1 + sshelp_ndir_total(3, 3)) * 6;
 
     for (i = 0; i < n; i++){
-        all_zero = all_zero && (arr.p_data[i] == 0.0);
+        all_zero = all_zero && (oarr_data(&arr)[i] == 0.0);
     }
 
     check(all_zero, "zeros_to: every coefficient is zero");
@@ -423,23 +425,25 @@ static void test_memory(void){
 
     // Reuse: a smaller zeros into the same array keeps the buffer.
     {
-        coeff_t* before = arr.p_data;
+        coeff_t* before = oarr_data(&arr);
 
-        check(oarr_zeros_to(2, 2, 3, 2, &arr) == DN_OK && arr.p_data == before,
+        check(oarr_zeros_to(2, 2, 3, 2, &arr) == DN_OK && oarr_data(&arr) == before,
               "zeros_to: smaller layout reuses the buffer");
-        check(arr.nact == 2 && arr.trc_order == 2, "zeros_to: smaller layout fields");
+        check(oarr_nact(&arr) == 2 && oarr_trc_order(&arr) == 2, "zeros_to: smaller layout fields");
     }
 
     // Oversized requests fail with a status and leave the array valid.
     {
-        coeff_t* before = arr.p_data;
+        coeff_t* before = oarr_data(&arr);
 
         check(oarr_zeros_to(60000, 4, 4, 12, &arr) == DN_ERR_MEMORY, "zeros_to: huge -> DN_ERR_MEMORY");
-        check(arr.p_data == before && arr.nact == 2, "zeros_to: failure leaves the array unchanged");
+        check(oarr_data(&arr) == before && oarr_nact(&arr) == 2,
+              "zeros_to: failure leaves the array unchanged");
         check(oarr_zeros_to(2, UINT64_MAX / 2, 4, 2, &arr) == DN_ERR_MEMORY,
               "zeros_to: shape overflow -> DN_ERR_MEMORY");
         check(oarr_reserve(&arr, 60000, 2, 3, 12) == DN_ERR_MEMORY, "reserve: huge -> DN_ERR_MEMORY");
-        check(arr.p_data == before && arr.trc_order == 2, "reserve: failure leaves the array unchanged");
+        check(oarr_data(&arr) == before && oarr_trc_order(&arr) == 2,
+              "reserve: failure leaves the array unchanged");
     }
 
     oarr_free(&arr);
@@ -448,24 +452,25 @@ static void test_memory(void){
         coeff_t data[4] = {1.0, 2.0, 3.0, 4.0};
 
         check(oarr_from_real_to(data, 2, 2, 2, &arr) == DN_OK, "from_real_to: status");
-        check(arr.nact == 0 && arr.trc_order == 2, "from_real_to: fields");
-        check(arr.p_data[0] == 1.0 && arr.p_data[1] == 2.0 && arr.p_data[2] == 3.0,
+        check(oarr_nact(&arr) == 0 && oarr_trc_order(&arr) == 2, "from_real_to: fields");
+        check(oarr_data(&arr)[0] == 1.0 && oarr_data(&arr)[1] == 2.0 && oarr_data(&arr)[2] == 3.0,
               "from_real_to: column-major layout");
-        check(oarr_from_real_to(NULL, 3, 1, 1, &arr) == DN_OK && arr.p_data[2] == 0.0,
+        check(oarr_from_real_to(NULL, 3, 1, 1, &arr) == DN_OK && oarr_data(&arr)[2] == 0.0,
               "from_real_to: NULL data gives zeros");
     }
 
     check(oarr_eye_to(3, 2, &arr) == DN_OK, "eye_to: status");
-    check(arr.p_data[0] == 1.0 && arr.p_data[4] == 1.0 && arr.p_data[8] == 1.0 && arr.p_data[1] == 0.0
-          && arr.p_data[3] == 0.0, "eye_to: identity");
+    check(oarr_data(&arr)[0] == 1.0 && oarr_data(&arr)[4] == 1.0 && oarr_data(&arr)[8] == 1.0
+          && oarr_data(&arr)[1] == 0.0
+          && oarr_data(&arr)[3] == 0.0, "eye_to: identity");
     oarr_free(&arr);
 
     // 0 x 0 and 0 x n arrays.
-    check(oarr_zeros_to(3, 0, 0, 2, &arr) == DN_OK && arr.size == 0, "zeros_to: 0 x 0");
+    check(oarr_zeros_to(3, 0, 0, 2, &arr) == DN_OK && oarr_size(&arr) == 0, "zeros_to: 0 x 0");
     check(oarr_density(&arr) == 0.0, "density: 0 x 0");
-    check(oarr_zeros_to(3, 0, 5, 2, &arr) == DN_OK && arr.size == 0 && arr.ncols == 5,
+    check(oarr_zeros_to(3, 0, 5, 2, &arr) == DN_OK && oarr_size(&arr) == 0 && oarr_ncols(&arr) == 5,
           "zeros_to: 0 x 5");
-    check(oarr_add_bases(5, &arr) == DN_OK && arr.nact == 5, "add_bases: 0 x 5");
+    check(oarr_add_bases(5, &arr) == DN_OK && oarr_nact(&arr) == 5, "add_bases: 0 x 5");
     oarr_free(&arr);
 
 }
@@ -480,17 +485,19 @@ static void test_reserve(dhelpl_t dhl){
 
     // Same size, higher order: values kept, new orders zero.
     check(oarr_reserve(&arr, 2, 3, 2, 4) == DN_OK, "reserve: raise trc status");
-    check(arr.trc_order == 4 && arr.nact == 2, "reserve: raise trc fields");
+    check(oarr_trc_order(&arr) == 4 && oarr_nact(&arr) == 2, "reserve: raise trc fields");
     compare_vs_arrso(&arr, &a, dhl, 0.0, "reserve(raise trc) keeps values");
 
     // Same size, more capacity: values kept.
     check(oarr_reserve(&arr, 6, 3, 2, 2) == DN_OK, "reserve: capacity status");
-    check(arr.nbases >= 6 && arr.nact == 2 && arr.trc_order == 4, "reserve: capacity fields");
+    check(arr.cap >= 6 && oarr_nact(&arr) == 2 && oarr_trc_order(&arr) == 4,
+          "reserve: capacity fields");
     compare_vs_arrso(&arr, &a, dhl, 0.0, "reserve(capacity) keeps values");
 
     // Another shape: fields set.
     check(oarr_reserve(&arr, 2, 4, 5, 1) == DN_OK, "reserve: new shape status");
-    check(arr.nrows == 4 && arr.ncols == 5 && arr.size == 20 && arr.trc_order == 4 && arr.nact == 2,
+    check(oarr_nrows(&arr) == 4 && oarr_ncols(&arr) == 5 && oarr_size(&arr) == 20
+          && oarr_trc_order(&arr) == 4 && oarr_nact(&arr) == 2,
           "reserve: new shape fields");
 
     oarr_free(&arr);
@@ -523,7 +530,7 @@ static void test_conversion(dhelpl_t dhl){
             snprintf(ctx, sizeof(ctx), "from_arrso(%llux%llu,k=%u,trc=%u)",
                      (unsigned long long)SHAPES[sh].nrows, (unsigned long long)SHAPES[sh].ncols,
                      (unsigned)k, (unsigned)trc);
-            check(d.nact == k && d.trc_order == trc, ctx);
+            check(oarr_nact(&d) == k && oarr_trc_order(&d) == trc, ctx);
             compare_vs_arrso(&d, &arr, dhl, 0.0, ctx);
             compare_vs_ss(&d, &ss, 0.0, ctx);
 
@@ -549,7 +556,7 @@ static void test_conversion(dhelpl_t dhl){
         arrso_t arr = build_arrso(2, 2, 0, 2, 2, 0.5, 0.5, 1.5, dhl);
         oarr_t d = to_dense(&arr, dhl);
 
-        check(d.nact == 0 && d.act_order == 0, "from_arrso: real array has nact 0");
+        check(oarr_nact(&d) == 0 && oarr_act_order(&d) == 0, "from_arrso: real array has nact 0");
         compare_vs_arrso(&d, &arr, dhl, 0.0, "from_arrso(real)");
 
         oarr_free(&d);
@@ -575,38 +582,39 @@ static void test_add_bases(dhelpl_t dhl){
 
         // Reallocating: capacity equals nact.
         check(oarr_copy_to(&ref, &realloced) == DN_OK, "copy_to: status");
-        check(oarr_add_bases(5, &realloced) == DN_OK && realloced.nact == 5, "add_bases: realloc");
+        check(oarr_add_bases(5, &realloced) == DN_OK && oarr_nact(&realloced) == 5, "add_bases: realloc");
         snprintf(ctx, sizeof(ctx), "add_bases(realloc, trc=%u) keeps values", (unsigned)trc);
         compare_vs_arrso(&realloced, &a, dhl, 0.0, ctx);
 
         // In place: reserve the capacity first; the buffer must not move.
         check(oarr_copy_to(&ref, &inplace) == DN_OK, "copy_to: status");
-        check(oarr_reserve(&inplace, 5, inplace.nrows, inplace.ncols, inplace.trc_order) == DN_OK,
+        check(oarr_reserve(&inplace, 5, oarr_nrows(&inplace), oarr_ncols(&inplace),
+                           oarr_trc_order(&inplace)) == DN_OK,
               "reserve before add_bases");
-        before = inplace.p_data;
-        check(oarr_add_bases(5, &inplace) == DN_OK && inplace.nact == 5 && inplace.p_data == before,
+        before = oarr_data(&inplace);
+        check(oarr_add_bases(5, &inplace) == DN_OK && oarr_nact(&inplace) == 5
+              && oarr_data(&inplace) == before,
               "add_bases: in place keeps the buffer");
         snprintf(ctx, sizeof(ctx), "add_bases(in place, trc=%u) keeps values", (unsigned)trc);
         compare_vs_arrso(&inplace, &a, dhl, 0.0, ctx);
         check(same_bits(&inplace, &realloced), "add_bases: in place == realloc");
 
         // Smaller or equal nact is a no-op.
-        check(oarr_add_bases(3, &inplace) == DN_OK && inplace.nact == 5, "add_bases: smaller no-op");
+        check(oarr_add_bases(3, &inplace) == DN_OK && oarr_nact(&inplace) == 5,
+              "add_bases: smaller no-op");
 
-        // Expansion kernel into a larger layout.
+        // Expansion kernel into a larger layout (an array of that layout holds the destination).
         {
-            size_t n = (size_t)(1 + sshelp_ndir_total(6, (ord_t)(trc + 1))) * ref.size;
-            coeff_t* dst = (coeff_t*)malloc(n * sizeof(coeff_t));
             oarr_t view = oarr_init();
 
-            oarr_kernel_expand(&ref, 6, (ord_t)(trc + 1), dst);
-            view.p_data = dst; view.nact = 6; view.nbases = 6; view.trc_order = (ord_t)(trc + 1);
-            view.act_order = ref.act_order; view.nrows = ref.nrows; view.ncols = ref.ncols;
-            view.size = ref.size;
+            check(oarr_zeros_to(6, oarr_nrows(&ref), oarr_ncols(&ref), (ord_t)(trc + 1), &view) == DN_OK,
+                  "kernel_expand: destination");
+            oarr_kernel_expand(&ref, 6, (ord_t)(trc + 1), oarr_data(&view));
+            oarr_set_act_order(&view, oarr_act_order(&ref));
             snprintf(ctx, sizeof(ctx), "kernel_expand(k 2->6, trc %u->%u)", (unsigned)trc,
                      (unsigned)(trc + 1));
             compare_vs_arrso(&view, &a, dhl, 0.0, ctx);
-            free(dst);
+            oarr_free(&view);
         }
 
         oarr_free(&inplace);
@@ -628,9 +636,9 @@ static void test_access(dhelpl_t dhl){
     coeff_t* blk;
 
     blk = oarr_get_block(0, 0, &arr);
-    check(blk == arr.p_data, "get_block: order 0 is the real block");
+    check(blk == oarr_data(&arr), "get_block: order 0 is the real block");
     blk = oarr_get_block(2, 1, &arr);
-    check(blk != NULL && blk[1 + 2 * arr.nrows] == soti_get_item(2, 1, &a.p_data[2 + 1 * 3], dhl),
+    check(blk != NULL && blk[1 + 2 * oarr_nrows(&arr)] == soti_get_item(2, 1, &a.p_data[2 + 1 * 3], dhl),
           "get_block: order-1 block of base 3");
     check(oarr_get_block(3, 1, &arr) == NULL, "get_block: base above nact is NULL");
     check(oarr_get_block(0, 4, &arr) == NULL, "get_block: order above trc is NULL");
@@ -639,14 +647,14 @@ static void test_access(dhelpl_t dhl){
 
     check(oarr_set_item_r(7.0, 1, 2, &arr) == DN_OK, "set_item_r: status");
     {
-        ndir_t n, nimag = sshelp_ndir_total(arr.nact, arr.trc_order);
+        ndir_t n, nimag = sshelp_ndir_total(oarr_nact(&arr), oarr_trc_order(&arr));
         int cleared = 1;
 
         for (n = 0; n < nimag; n++){
-            cleared = cleared && (arr.p_data[(1 + n) * arr.size + 1 + 2 * 2] == 0.0);
+            cleared = cleared && (oarr_data(&arr)[(1 + n) * oarr_size(&arr) + 1 + 2 * 2] == 0.0);
         }
 
-        check(arr.p_data[1 + 2 * 2] == 7.0 && cleared, "set_item_r: real set, imaginary cleared");
+        check(oarr_data(&arr)[1 + 2 * 2] == 7.0 && cleared, "set_item_r: real set, imaginary cleared");
     }
 
     check(oarr_set_item_r(1.0, 2, 0, &arr) == DN_ERR_INDEX, "set_item_r: row out of range");
@@ -671,20 +679,22 @@ static void test_items(dhelpl_t dhl){
     uint64_t i, j;
     char ctx[128];
 
-    for (i = 0; i < arr.nrows; i++){
+    for (i = 0; i < oarr_nrows(&arr); i++){
 
-        for (j = 0; j < arr.ncols; j++){
+        for (j = 0; j < oarr_ncols(&arr); j++){
 
             sotinum_t* el = &a.p_data[j + i * a.ncols];
             ndir_t n, nimag;
             int ok;
 
             ok = (oarr_get_item_to(i, j, &arr, &num) == DN_OK);
-            ok = ok && num.nact == arr.nact && num.trc_order == arr.trc_order && num.re == el->re;
+            ok = ok && num.nact == oarr_nact(&arr) && num.trc_order == oarr_trc_order(&arr)
+                 && num.re == el->re;
             nimag = sshelp_ndir_total(num.nact, num.trc_order);
 
             for (n = 0; ok && n < nimag; n++){
-                ok = (num.p_im[n] == arr.p_data[(1 + n) * arr.size + i + j * arr.nrows]);
+                ok = (num.p_im[n]
+                      == oarr_data(&arr)[(1 + n) * oarr_size(&arr) + i + j * oarr_nrows(&arr)]);
             }
 
             snprintf(ctx, sizeof(ctx), "get_item_to(%llu,%llu)", (unsigned long long)i,
@@ -700,8 +710,8 @@ static void test_items(dhelpl_t dhl){
     // Assignment rule: nact 2 -> 4 and trc 2 -> 3, the entries already there zero-extended.
     check(oti_from_soti_to(&s, &num, dhl) == DN_OK, "oti_from_soti_to: status");
     check(oarr_set_item(&num, 1, 2, &arr) == DN_OK, "set_item: status");
-    check(arr.nact == 4 && arr.trc_order == 3, "set_item: raises nact and trc");
-    check(arr.act_order == 3, "set_item: raises act_order");
+    check(oarr_nact(&arr) == 4 && oarr_trc_order(&arr) == 3, "set_item: raises nact and trc");
+    check(oarr_act_order(&arr) == 3, "set_item: raises act_order");
     soti_copy_to(&s, &a.p_data[2 + 1 * a.ncols], dhl);
     compare_vs_arrso(&arr, &a, dhl, 0.0, "set_item(larger nact and trc)");
     check(oarr_set_item(&num, 0, 3, &arr) == DN_ERR_INDEX, "set_item: out of range");
@@ -712,7 +722,7 @@ static void test_items(dhelpl_t dhl){
 
         check(oti_from_soti_to(&s2, &num, dhl) == DN_OK, "oti_from_soti_to: status");
         check(oarr_set_item(&num, 1, 2, &arr) == DN_OK, "set_item(smaller): status");
-        check(arr.nact == 4 && arr.trc_order == 3, "set_item(smaller): keeps nact and trc");
+        check(oarr_nact(&arr) == 4 && oarr_trc_order(&arr) == 3, "set_item(smaller): keeps nact and trc");
         soti_copy_to(&s2, &a.p_data[2 + 1 * a.ncols], dhl);
         compare_vs_arrso(&arr, &a, dhl, 0.0, "set_item(smaller scalar)");
         soti_free(&s2);
@@ -755,9 +765,11 @@ static void test_kernels(dhelpl_t dhl){
 
         // Elementwise, in two element ranges.
         check(oarr_zeros_to(k, 3, 4, trc, &R) == DN_OK, "zeros_to for kernel");
-        oarr_kernel_mul_acc(A.p_data, 0, trc, B.p_data, 0, trc, k, trc, 12, 0, 5, R.p_data, dhl);
-        oarr_kernel_mul_acc(A.p_data, 0, trc, B.p_data, 0, trc, k, trc, 12, 5, 12, R.p_data, dhl);
-        R.act_order = trc;
+        oarr_kernel_mul_acc(oarr_data(&A), 0, trc, oarr_data(&B), 0, trc, k, trc, 12, 0, 5, oarr_data(&R),
+                            dhl);
+        oarr_kernel_mul_acc(oarr_data(&A), 0, trc, oarr_data(&B), 0, trc, k, trc, 12, 5, 12,
+                            oarr_data(&R), dhl);
+        oarr_set_act_order(&R, trc);
         snprintf(ctx, sizeof(ctx), "kernel_mul_acc(k=%u,trc=%u)", (unsigned)k, (unsigned)trc);
         compare_vs_arrso(&R, &o_mul, dhl, TOL_ORACLE, ctx);
 
@@ -776,11 +788,12 @@ static void test_kernels(dhelpl_t dhl){
             check(oarr_zeros_to(k, 3, 2, trc, &R) == DN_OK, "zeros_to for matmul kernel");
 
             for (p = 0; p <= trc; p++){
-                check(oarr_kernel_matmul_acc(A.p_data, p, p, C.p_data, 0, trc, k, trc, 3, 4, 2, 1.0,
-                                             R.p_data, wk, dhl) == DN_OK, "kernel_matmul_acc: status");
+                check(oarr_kernel_matmul_acc(oarr_data(&A), p, p, oarr_data(&C), 0, trc, k, trc, 3, 4, 2,
+                                             1.0, oarr_data(&R), wk, dhl) == DN_OK,
+                      "kernel_matmul_acc: status");
             }
 
-            R.act_order = trc;
+            oarr_set_act_order(&R, trc);
             snprintf(ctx, sizeof(ctx), "kernel_matmul_acc(k=%u,trc=%u)", (unsigned)k, (unsigned)trc);
             compare_vs_arrso(&R, &o_mm, dhl, TOL_ORACLE, ctx);
             free(wk);
@@ -845,7 +858,7 @@ static int pair_cases(ord_t trc, pair_case_t* pc){
 
 typedef void (*arrso_OO_fn)(arrso_t*, arrso_t*, arrso_t*, dhelpl_t);
 typedef int (*oarr_OO_fn)(const oarr_t*, const oarr_t*, oarr_t*, dhelpl_t);
-typedef void (*oarrss_OO_fn)(const oarrss_t*, const oarrss_t*, oarrss_t*, dhelpl_t);
+typedef int (*oarrss_OO_fn)(const oarrss_t*, const oarrss_t*, oarrss_t*, dhelpl_t);
 
 typedef struct { const char* name; arrso_OO_fn so; oarr_OO_fn dn; oarrss_OO_fn ss; } oo_op_t;
 
@@ -897,8 +910,10 @@ static void test_elementwise_OO(dhelpl_t dhl){
                     OO_OPS[o].so(&a, &b, &oracle, dhl);
                     OO_OPS[o].ss(&sa, &sb, &sr, dhl);
                     check(OO_OPS[o].dn(&A, &B, &R, dhl) == DN_OK, ctx);
-                    check(R.nact == ((A.nact > B.nact) ? A.nact : B.nact)
-                          && R.trc_order == ((A.trc_order > B.trc_order) ? A.trc_order : B.trc_order),
+                    check(oarr_nact(&R) == ((oarr_nact(&A) > oarr_nact(&B)) ? oarr_nact(&A)
+                                                                            : oarr_nact(&B))
+                          && oarr_trc_order(&R) == ((oarr_trc_order(&A) > oarr_trc_order(&B))
+                                                    ? oarr_trc_order(&A) : oarr_trc_order(&B)),
                           ctx);
                     compare_vs_arrso(&R, &oracle, dhl, TOL_ORACLE, ctx);
                     compare_vs_ss(&R, &sr, TOL_SS, ctx);
@@ -1057,17 +1072,23 @@ static void test_act_order(dhelpl_t dhl){
     arrso_t b = build_arrso(2, 2, 3, 5, 2, 0.5, 0.6, 1.4, dhl);
     oarr_t A = to_dense(&a, dhl), B = to_dense(&b, dhl), R = oarr_init();
 
-    check(A.act_order == 1 && B.act_order == 2, "act_order: from_arrso");
-    check(oarr_mul_OO_to(&A, &B, &R, dhl) == DN_OK && R.act_order == 3, "act_order: mul 1 + 2 = 3");
-    check(oarr_mul_OO_to(&B, &B, &R, dhl) == DN_OK && R.act_order == 4, "act_order: mul 2 + 2 = 4");
-    check(oarr_mul_OO_to(&R, &B, &R, dhl) == DN_OK && R.act_order == 5, "act_order: mul capped at trc");
-    check(oarr_sum_OO_to(&A, &B, &R, dhl) == DN_OK && R.act_order == 2, "act_order: sum max");
-    check(oarr_exp_to(&A, &R, dhl) == DN_OK && R.act_order == 5, "act_order: function gives trc");
-    check(oarr_div_OO_to(&A, &B, &R, dhl) == DN_OK && R.act_order == 5, "act_order: div gives trc");
-    check(oarr_neg_to(&B, &R, dhl) == DN_OK && R.act_order == 2, "act_order: neg unchanged");
-    check(oarr_transpose_to(&B, &R, dhl) == DN_OK && R.act_order == 2, "act_order: transpose unchanged");
-    check(oarr_get_order_im_to(3, &B, &R) == DN_OK && R.act_order == 3, "act_order: get_order_im(o) = o");
-    check(oarr_truncate_order_to(2, &B, &R) == DN_OK && R.act_order == 1,
+    check(oarr_act_order(&A) == 1 && oarr_act_order(&B) == 2, "act_order: from_arrso");
+    check(oarr_mul_OO_to(&A, &B, &R, dhl) == DN_OK && oarr_act_order(&R) == 3,
+          "act_order: mul 1 + 2 = 3");
+    check(oarr_mul_OO_to(&B, &B, &R, dhl) == DN_OK && oarr_act_order(&R) == 4,
+          "act_order: mul 2 + 2 = 4");
+    check(oarr_mul_OO_to(&R, &B, &R, dhl) == DN_OK && oarr_act_order(&R) == 5,
+          "act_order: mul capped at trc");
+    check(oarr_sum_OO_to(&A, &B, &R, dhl) == DN_OK && oarr_act_order(&R) == 2, "act_order: sum max");
+    check(oarr_exp_to(&A, &R, dhl) == DN_OK && oarr_act_order(&R) == 5, "act_order: function gives trc");
+    check(oarr_div_OO_to(&A, &B, &R, dhl) == DN_OK && oarr_act_order(&R) == 5,
+          "act_order: div gives trc");
+    check(oarr_neg_to(&B, &R, dhl) == DN_OK && oarr_act_order(&R) == 2, "act_order: neg unchanged");
+    check(oarr_transpose_to(&B, &R, dhl) == DN_OK && oarr_act_order(&R) == 2,
+          "act_order: transpose unchanged");
+    check(oarr_get_order_im_to(3, &B, &R) == DN_OK && oarr_act_order(&R) == 3,
+          "act_order: get_order_im(o) = o");
+    check(oarr_truncate_order_to(2, &B, &R) == DN_OK && oarr_act_order(&R) == 1,
           "act_order: truncate_order(o) = min(act, o - 1)");
 
     {
@@ -1076,7 +1097,8 @@ static void test_act_order(dhelpl_t dhl){
 
         // A product whose act bound is below trc leaves the higher orders exactly zero.
         arrso_mul_OO_to(&a, &a, &o, dhl);
-        check(oarr_mul_OO_to(&A, &A, &P, dhl) == DN_OK && P.act_order == 2, "act_order: mul 1 + 1");
+        check(oarr_mul_OO_to(&A, &A, &P, dhl) == DN_OK && oarr_act_order(&P) == 2,
+              "act_order: mul 1 + 1");
         compare_vs_arrso(&P, &o, dhl, TOL_ORACLE, "mul(act 1 x act 1)");
 
         oarr_free(&P);
@@ -1096,7 +1118,7 @@ static void test_act_order(dhelpl_t dhl){
 
 typedef void (*arrso_un_fn)(arrso_t*, arrso_t*, dhelpl_t);
 typedef int (*oarr_un_fn)(const oarr_t*, oarr_t*, dhelpl_t);
-typedef void (*oarrss_un_fn)(const oarrss_t*, oarrss_t*, dhelpl_t);
+typedef int (*oarrss_un_fn)(const oarrss_t*, oarrss_t*, dhelpl_t);
 
 typedef struct {
     const char* name; coeff_t re_lo, re_hi; arrso_un_fn so; oarr_un_fn dn; oarrss_un_fn ss;
@@ -1197,7 +1219,7 @@ static void test_functions(dhelpl_t dhl){
 
         for (e = 0; e < 6; e++){
 
-            der_r_exp(A.p_data[e], 4, tmp);
+            der_r_exp(oarr_data(&A)[e], 4, tmp);
 
             for (i = 0; i <= 4; i++){
                 derivs[i * 6 + e] = tmp[i];
@@ -1224,11 +1246,11 @@ static void test_functions(dhelpl_t dhl){
 /* True when every real of an array's layout is zero. */
 static int all_zero_layout(const oarr_t* a){
 
-    size_t n = (size_t)(1 + sshelp_ndir_total(a->nact, a->trc_order)) * a->size, i;
+    size_t n = (size_t)(1 + sshelp_ndir_total(oarr_nact(a), oarr_trc_order(a))) * oarr_size(a), i;
 
     for (i = 0; i < n; i++){
 
-        if (a->p_data[i] != 0.0){
+        if (oarr_data(a)[i] != 0.0){
             return 0;
         }
 
@@ -1294,15 +1316,15 @@ static void test_matmul(dhelpl_t dhl){
 
         check(oarr_zeros_to(2, 0, 0, 3, &A) == DN_OK && oarr_zeros_to(3, 0, 0, 2, &B) == DN_OK,
               "matmul 0x0: setup");
-        check(oarr_matmul_OO_to(&A, &B, &R, dhl) == DN_OK && R.nrows == 0 && R.ncols == 0
-              && R.nact == 3 && R.trc_order == 3, "matmul 0x0 x 0x0");
+        check(oarr_matmul_OO_to(&A, &B, &R, dhl) == DN_OK && oarr_nrows(&R) == 0 && oarr_ncols(&R) == 0
+              && oarr_nact(&R) == 3 && oarr_trc_order(&R) == 3, "matmul 0x0 x 0x0");
         check(oarr_zeros_to(2, 0, 3, 3, &A) == DN_OK && oarr_zeros_to(2, 3, 2, 3, &B) == DN_OK,
               "matmul 0x3: setup");
-        check(oarr_matmul_OO_to(&A, &B, &R, dhl) == DN_OK && R.nrows == 0 && R.ncols == 2,
+        check(oarr_matmul_OO_to(&A, &B, &R, dhl) == DN_OK && oarr_nrows(&R) == 0 && oarr_ncols(&R) == 2,
               "matmul 0x3 x 3x2");
         check(oarr_zeros_to(2, 3, 0, 3, &A) == DN_OK && oarr_zeros_to(2, 0, 2, 3, &B) == DN_OK,
               "matmul 3x0: setup");
-        check(oarr_matmul_OO_to(&A, &B, &R, dhl) == DN_OK && R.nrows == 3 && R.ncols == 2
+        check(oarr_matmul_OO_to(&A, &B, &R, dhl) == DN_OK && oarr_nrows(&R) == 3 && oarr_ncols(&R) == 2
               && all_zero_layout(&R), "matmul 3x0 x 0x2 is zero");
 
         oarr_free(&A); oarr_free(&B); oarr_free(&R);
@@ -1353,7 +1375,7 @@ static void test_transpose(dhelpl_t dhl){
         oarr_t A = oarr_init(), R = oarr_init();
 
         check(oarr_zeros_to(2, 0, 3, 2, &A) == DN_OK && oarr_transpose_to(&A, &R, dhl) == DN_OK
-              && R.nrows == 3 && R.ncols == 0, "transpose 0x3");
+              && oarr_nrows(&R) == 3 && oarr_ncols(&R) == 0, "transpose 0x3");
         oarr_free(&A); oarr_free(&R);
     }
 
@@ -1417,12 +1439,12 @@ static void test_truncation(dhelpl_t dhl){
             arrso_get_order_im_to(o, &a, &o2, dhl);
 
             snprintf(ctx, sizeof(ctx), "truncate_order(%u,trc=%u)", (unsigned)o, (unsigned)trc);
-            check(oarr_truncate_order_to(o, &A, &R1) == DN_OK && R1.trc_order == trc, ctx);
-            check(R1.act_order <= ((o == 0) ? 0 : o - 1), ctx);
+            check(oarr_truncate_order_to(o, &A, &R1) == DN_OK && oarr_trc_order(&R1) == trc, ctx);
+            check(oarr_act_order(&R1) <= ((o == 0) ? 0 : o - 1), ctx);
             compare_vs_arrso(&R1, &o1, dhl, 0.0, ctx);
 
             snprintf(ctx, sizeof(ctx), "get_order_im(%u,trc=%u)", (unsigned)o, (unsigned)trc);
-            check(oarr_get_order_im_to(o, &A, &R2) == DN_OK && R2.trc_order == trc, ctx);
+            check(oarr_get_order_im_to(o, &A, &R2) == DN_OK && oarr_trc_order(&R2) == trc, ctx);
             compare_vs_arrso(&R2, &o2, dhl, 0.0, ctx);
 
             // In place.
@@ -1459,7 +1481,8 @@ static void test_compact(dhelpl_t dhl){
         // Trailing zero bases are trimmed (not and in place).
         check(oarr_add_bases(5, &A) == DN_OK, "compact: setup");
         snprintf(ctx, sizeof(ctx), "compact(trailing, trc=%u)", (unsigned)trc);
-        check(oarr_compact_to(&A, &R) == DN_OK && R.nact == 2 && R.act_order == A.act_order, ctx);
+        check(oarr_compact_to(&A, &R) == DN_OK && oarr_nact(&R) == 2
+              && oarr_act_order(&R) == oarr_act_order(&A), ctx);
         compare_vs_arrso(&R, &a, dhl, 0.0, ctx);
         check(oarr_compact_to(&A, &A) == DN_OK && same_bits(&A, &R), "compact in place");
 
@@ -1469,14 +1492,14 @@ static void test_compact(dhelpl_t dhl){
             oarr_t T = oarr_init();
 
             check(oarr_truncate_im_to(0, 1, &A, &T) == DN_OK && oarr_compact_to(&T, &R) == DN_OK
-                  && R.nact == 2, "compact: zero base 1 below base 2 stays");
+                  && oarr_nact(&R) == 2, "compact: zero base 1 below base 2 stays");
             compare_vs_arrso(&R, &o, dhl, 0.0, "compact(zero leading base)");
 
             // Truncating base 2 leaves only base 1.
             arrso_free(&o);
             o = arrso_truncate_im(1, 1, &a, dhl);
             check(oarr_truncate_im_to(1, 1, &A, &T) == DN_OK && oarr_compact_to(&T, &T) == DN_OK
-                  && T.nact == 1, "compact: base 2 removed -> nact 1");
+                  && oarr_nact(&T) == 1, "compact: base 2 removed -> nact 1");
             compare_vs_arrso(&T, &o, dhl, 0.0, "compact(trailing base removed)");
 
             oarr_free(&T);
@@ -1485,13 +1508,13 @@ static void test_compact(dhelpl_t dhl){
 
         // Only a real part left: nact 0, act_order 0.
         check(oarr_truncate_order_to(1, &A, &R) == DN_OK && oarr_compact_to(&R, &R) == DN_OK
-              && R.nact == 0 && R.act_order == 0, "compact: real part only");
+              && oarr_nact(&R) == 0 && oarr_act_order(&R) == 0, "compact: real part only");
 
         // act_order is lowered to the highest nonzero order.
         if (trc >= 2){
 
             check(oarr_truncate_order_to(2, &A, &R) == DN_OK && oarr_compact_to(&R, &R) == DN_OK
-                  && R.act_order == 1 && R.nact == 2, "compact: act_order lowered");
+                  && oarr_act_order(&R) == 1 && oarr_nact(&R) == 2, "compact: act_order lowered");
 
         }
 
@@ -1525,13 +1548,13 @@ static oarr_t dirty_dest(int kind){
         oarr_zeros_to(6, 5, 5, 5, &d);
     }
 
-    n = (size_t)(1 + sshelp_ndir_total(d.nact, d.trc_order)) * d.size;
+    n = (size_t)(1 + sshelp_ndir_total(oarr_nact(&d), oarr_trc_order(&d))) * oarr_size(&d);
 
     for (i = 0; i < n; i++){
-        d.p_data[i] = 1234.5;
+        oarr_data(&d)[i] = 1234.5;
     }
 
-    d.act_order = d.trc_order;
+    oarr_set_act_order(&d, oarr_trc_order(&d));
 
     return d;
 
@@ -1707,8 +1730,9 @@ static void test_statuses(dhelpl_t dhl){
     check(oarr_mul_OO_to(&A, &B, &R, dhl) == DN_ERR_SIZE, "mul_OO: shape mismatch -> DN_ERR_SIZE");
     check(oarr_div_OO_to(&A, &B, &R, dhl) == DN_ERR_SIZE, "div_OO: shape mismatch -> DN_ERR_SIZE");
     check(oarr_matmul_OO_to(&A, &A, &R, dhl) == DN_ERR_SIZE, "matmul: inner mismatch -> DN_ERR_SIZE");
-    check(R.nrows == 1 && R.ncols == 1 && R.nact == 1, "failed calls leave res unchanged");
-    check(oarr_matmul_OO_to(&A, &B, &R, dhl) == DN_OK && R.nrows == 2 && R.ncols == 2,
+    check(oarr_nrows(&R) == 1 && oarr_ncols(&R) == 1 && oarr_nact(&R) == 1,
+          "failed calls leave res unchanged");
+    check(oarr_matmul_OO_to(&A, &B, &R, dhl) == DN_OK && oarr_nrows(&R) == 2 && oarr_ncols(&R) == 2,
           "matmul 2x3 x 3x2 after the failures");
 
     // A scalar whose layout does not fit: DN_ERR_MEMORY, no crash.
@@ -1820,7 +1844,7 @@ static void test_beyond_table(dhelpl_t dhl, const char* tag){
     otinum_t num = oti_init();
     char ctx[128];
 
-    check(A.nact == 11 && C.nact == 6 && oti_from_soti_to(&s, &num, dhl) == DN_OK,
+    check(oarr_nact(&A) == 11 && oarr_nact(&C) == 6 && oti_from_soti_to(&s, &num, dhl) == DN_OK,
           "beyond table: setup");
 
     snprintf(ctx, sizeof(ctx), "mul_OO(k=11,trc=5,%s)", tag);
@@ -1888,11 +1912,12 @@ static void test_budget(dhelpl_t dhl){
     oarr_t A = oarr_init(), R = oarr_init();
 
     // 1000 x 1000 over nact 1000 at order 2: 5e11 coefficients, 3.6 TiB.
-    check(oarr_zeros_to(1000, 1000, 1000, 2, &A) == DN_ERR_MEMORY && A.p_data == NULL,
+    check(oarr_zeros_to(1000, 1000, 1000, 2, &A) == DN_ERR_MEMORY && oarr_data(&A) == NULL,
           "budget: zeros_to far above the memory gives DN_ERR_MEMORY");
 
     check(oarr_zeros_to(2, 3, 3, 1, &A) == DN_OK, "budget: small zeros_to");
-    check(oarr_reserve(&A, 1000, 1000, 1000, 2) == DN_ERR_MEMORY && A.nact == 2 && A.nrows == 3,
+    check(oarr_reserve(&A, 1000, 1000, 1000, 2) == DN_ERR_MEMORY && oarr_nact(&A) == 2
+          && oarr_nrows(&A) == 3,
           "budget: reserve above the budget leaves the array unchanged");
     check(oarr_sum_OO_to(&A, &A, &R, dhl) == DN_OK, "budget: arrays within it still work");
 
@@ -1913,7 +1938,7 @@ static void test_budget_child(dhelpl_t dhl){
     // (1 + 2) * 200 * 200 = 120000 reals fit; 3 * 300 * 300 = 270000 do not.
     check(oarr_zeros_to(2, 200, 200, 1, &A) == DN_OK, "budget 1 MB: 200 x 200, nact 2, trc 1 fits");
     check(oarr_zeros_to(2, 300, 300, 1, &B) == DN_ERR_MEMORY, "budget 1 MB: 300 x 300 refused");
-    check(oarr_reserve(&A, 4, 200, 200, 1) == DN_ERR_MEMORY && A.nact == 2,
+    check(oarr_reserve(&A, 4, 200, 200, 1) == DN_ERR_MEMORY && oarr_nact(&A) == 2,
           "budget 1 MB: reserve refused, array unchanged");
 
     // A sum raising the result to nact 4 (5 * 40000 reals) is refused.
@@ -1965,12 +1990,12 @@ static void test_max_order(dhelpl_t dhl){
     check(oarr_eye_to(2, _MAXORDER_OTI + 1, &R) == DN_ERR_INDEX, "eye_to: above max -> DN_ERR_INDEX");
     check(oarr_reserve(&R, 1, 2, 2, _MAXORDER_OTI + 1) == DN_ERR_INDEX,
           "reserve: above max -> DN_ERR_INDEX");
-    check(R.trc_order == _MAXORDER_OTI, "reserve failure leaves the array unchanged");
+    check(oarr_trc_order(&R) == _MAXORDER_OTI, "reserve failure leaves the array unchanged");
 
     // A univariate order-150 function against semi-sparse.
     A  = to_dense(&a, dhl);
     sa = oarrss_from_arrso(&a, dhl);
-    check(A.trc_order == _MAXORDER_OTI && A.nact == 1, "from_arrso: order 150");
+    check(oarr_trc_order(&A) == _MAXORDER_OTI && oarr_nact(&A) == 1, "from_arrso: order 150");
     check(oarr_exp_to(&A, &R, dhl) == DN_OK, "exp at order 150: status");
     oarrss_exp_to(&sa, &sr, dhl);
     compare_vs_ss(&R, &sr, 1e-12, "exp at order 150");
@@ -1986,6 +2011,306 @@ static void test_max_order(dhelpl_t dhl){
 // -------------------------------------------------------------------------------------------------------
 // -------------------------------------     MAIN     ----------------------------------------------------
 // -------------------------------------------------------------------------------------------------------
+
+// *******************************************************************************************************
+/* W3 fix round 1 (checker findings 1, 2): unrepresentable shapes are rejected before the array is
+ * touched, also when the shape is empty; the zero-block skip of a product is decided over the whole
+ * block, so a 0 * inf of 1.x at one thread is kept whatever the chunking. */
+static void test_fix1_regressions(dhelpl_t dhl){
+
+    oarr_t a = oarr_init(), v = oarr_init(), A = oarr_init(), B = oarr_init(), R = oarr_init();
+    uint64_t n = 4097, b2;
+
+    // Shapes whose extents do not fit int64_t: an error, a stays the init array.
+    check(oarr_zeros_to(0, 0, UINT64_MAX, 0, &a) == DN_ERR_MEMORY && oarr_data(&a) == NULL
+          && oarr_nrows(&a) == 0 && oarr_ncols(&a) == 0 && a.meta == NULL, "fix1: zeros (0, 2^64-1)");
+    check(oarr_zeros_to(0, (uint64_t)INT64_MAX + 1, 0, 0, &a) == DN_ERR_MEMORY && oarr_nrows(&a) == 0,
+          "fix1: zeros (2^63, 0)");
+
+    // An empty shape is accepted while its nonzero extents fit in bytes (nd_validate()'s rule).
+    check(oarr_zeros_to(0, 0, (uint64_t)INT64_MAX, 1, &a) == DN_ERR_MEMORY && oarr_nrows(&a) == 0,
+          "fix1: zeros (0, 2^63-1): too big in bytes");
+    check(oarr_zeros_to(0, 0, (uint64_t)INT64_MAX / 8, 1, &a) == DN_OK && oarr_size(&a) == 0
+          && oarr_ncols(&a) == (uint64_t)INT64_MAX / 8, "fix1: zeros (0, 2^60-1)");
+
+    // A valid array is left intact by every rejected shape.
+    check(oarr_zeros_to(2, 3, 3, 2, &a) == DN_OK, "fix1: zeros 3 x 3");
+    check(oarr_zeros_to(0, 0, UINT64_MAX, 0, &a) == DN_ERR_MEMORY && oarr_nrows(&a) == 3
+          && oarr_ncols(&a) == 3 && oarr_nact(&a) == 2 && oarr_trc_order(&a) == 2,
+          "fix1: rejected zeros leaves the array");
+    check(oarr_reserve(&a, 2, 0, UINT64_MAX, 2) == DN_ERR_MEMORY && oarr_nrows(&a) == 3
+          && oarr_ncols(&a) == 3, "fix1: rejected reserve leaves the array");
+    oarr_free(&a);
+    check(oarr_zeros_to(1, 0, 4, 1, &a) == DN_OK, "fix1: zeros 0 x 4");
+    check(oarr_view_matrix(&a, 0, UINT64_MAX, &v) == DN_ERR_SIZE, "fix1: view (0, 2^64-1)");
+    oarr_free(&a);
+
+    // Checker 2: A is nonzero only at element 4096 of its e1 block, B's e1 block holds inf at element 0.
+    // 1.x at one thread multiplied the whole block (0 * inf = nan at element 0 of the e1 e1 block).
+    check(oarr_zeros_to(1, n, 1, 2, &A) == DN_OK && oarr_zeros_to(1, n, 1, 2, &B) == DN_OK,
+          "fix1: zero skip operands");
+    oarr_data(&A)[n + 4096] = 1.0;
+    oarr_data(&B)[n] = INFINITY;
+    oarr_set_act_order(&A, 1);
+    oarr_set_act_order(&B, 1);
+    check(oarr_mul_OO_to(&A, &B, &R, dhl) == DN_OK, "fix1: zero skip product");
+    b2 = oarr_block_index(1, 2, 0);
+    check(isnan(oarr_data(&R)[b2 * n]) && oarr_data(&R)[b2 * n + 1] == 0.0,
+          "fix1: zero skip decided over the whole block (0 * inf = nan, as 1.x at one thread)");
+    oarr_free(&A);
+    oarr_free(&B);
+    oarr_free(&R);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+/* W4 allocation integration (the 7a allocation fix): every root keeps its meta in the extra zone of its
+ * block buffer (one allocation for a small array), the meta outlives nothing it must not (views and
+ * exports), and inv / solve / det run their call-local arrays on the scratch arena. */
+static void test_alloc_integration(dhelpl_t dhl){
+
+    oarr_t a = oarr_init(), v = oarr_init(), x = oarr_init(), inv = oarr_init(), b = oarr_init();
+    otinum_t d = oti_init();
+    nd_index_t key[1];
+    ndarr_t ex;
+    uint64_t i;
+    int st;
+
+    check(oarr_zeros_nd_to(2, 2, (int64_t[]){3, 3}, ND_LAYOUT_F, 2, &a) == DN_OK, "alloc: zeros");
+    check(a.meta != NULL && (a.meta->reserved & OTI_META_EMBEDDED)
+          && (void*)a.meta == nd_buffer_extra(a.blocks.buf)
+          && nd_buffer_extra_bytes(a.blocks.buf) >= (int64_t)sizeof(oti_meta_t),
+          "alloc: the meta is embedded in the buffer's extra zone");
+
+    for (i = 0; i < 3; i++){
+        oarr_data(&a)[i + 3 * i] = 2.0 + (double)i;
+    }
+
+    oarr_data(&a)[1] = 0.5;
+    oarr_data(&a)[(1 + 0) * 9 + 4] = 1.0;
+    oarr_set_act_order(&a, 1);
+
+    // A view keeps the embedded meta alive after the root is freed (it holds the buffer too).
+    key[0].kind  = ND_IDX_INT;
+    key[0].has   = 0;
+    key[0].start = 1;
+    key[0].stop  = 0;
+    key[0].step  = 0;
+    key[0].arr   = NULL;
+    check(oarr_view_index(&a, 1, key, &v) == DN_OK && v.meta == a.meta, "alloc: view shares the meta");
+    check(oarr_copy_to(&a, &b) == DN_OK, "alloc: copy");
+    oarr_free(&a);
+    check(oarr_nact(&v) == 2 && oarr_trc_order(&v) == 2 && v.meta->refs == 1
+          && oarr_data(&v)[0] == 0.5, "alloc: the view reads its layout after the root is gone");
+
+    // An export alone keeps the buffer (and the zone) alive; the meta is released before it.
+    check(nd_export(&v.blocks, 0, &ex) == OTI_OK, "alloc: export");
+    oarr_free(&v);
+    check(((double*)ex.data)[0] == 0.5, "alloc: the export outlives the root and the view");
+    nd_release(&ex);
+
+    // inv / solve / det through the scratch path give the heap path's results.
+    st = oarr_inv_to(&b, &inv, dhl);
+    check(st == DN_OK, "alloc: inv");
+    check(oarr_matmul_OO_to(&b, &inv, &x, dhl) == DN_OK && fabs(oarr_data(&x)[0] - 1.0) < 1e-14
+          && fabs(oarr_data(&x)[4] - 1.0) < 1e-14 && fabs(oarr_data(&x)[3]) < 1e-14,
+          "alloc: A inv(A) = I (real part)");
+    check(oarr_det_to(&b, &d, dhl) == DN_OK && fabs(d.re - 2.0 * 3.0 * 4.0) < 1e-12,
+          "alloc: det of the real part");
+    check(oarr_solve_to(&b, &inv, &x, dhl) == DN_OK, "alloc: solve with matrix right-hand sides");
+    check(nd_scratch_release() == OTI_OK, "alloc: the scratch arena is empty after the calls");
+
+    oti_free(&d);
+    oarr_free(&x);
+    oarr_free(&inv);
+    oarr_free(&b);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// The OARR_CANON invariant (include/oti/dense/soa/structures.h) from the descriptor alone: the bit set
+// means a root (owns its blocks) whose element axes are compact in F order (extent-1 axes ignored) and
+// whose block stride is the element count.
+static int canon_by_hand(const oarr_t* a){
+
+    int64_t m = 1, st = 1;
+    int32_t d;
+    int empty = 0;
+
+    if (!oarr_owns(a)){
+        return 0;
+    }
+
+    for (d = 1; d < a->blocks.ndim; d++){
+
+        if (a->blocks.shape[d] == 0){
+            empty = 1;
+        } else if (a->blocks.shape[d] != 1 && a->blocks.strides[d] != st){
+            return 0;
+        }
+
+        st *= a->blocks.shape[d];
+        m  *= a->blocks.shape[d];
+
+    }
+
+    return empty || m == 0 || a->blocks.shape[0] <= 1 || a->blocks.strides[0] == m;
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// The bit never claims more than the descriptor (always checked); want 1: it must be set (the fast path
+// is taken), want 0: it must be clear, want -1: only the invariant.
+static void check_canon(const oarr_t* a, int want, const char* name){
+
+    char msg[160];
+    int bit = (a->flags & OARR_CANON) != 0;
+
+    snprintf(msg, sizeof(msg), "canon flag: %s (bit implies a canonical root)", name);
+    check(!bit || canon_by_hand(a), msg);
+
+    if (want >= 0){
+
+        snprintf(msg, sizeof(msg), "canon flag: %s (bit %s)", name, want ? "set" : "clear");
+        check(bit == want, msg);
+
+    }
+
+}
+// -------------------------------------------------------------------------------------------------------
+
+
+// *******************************************************************************************************
+// Fix round 1 (W4): every path that creates, lays out or shares a dense array keeps OARR_CANON true to
+// the descriptor, and the sharing of a canonical root is still read from its buffer (views and exports
+// hold the buffer, not the struct), so a result into a shared canonical root is written in place.
+static void test_canon_flag(dhelpl_t dhl){
+
+    oarr_t a = oarr_init(), c = oarr_init(), v = oarr_init(), r = oarr_init(), t = oarr_init();
+    arro_t aos = arro_init();
+    feoarr_t fe = fearr_init();
+    nd_index_t key[2];
+    ndarr_t ex;
+    int64_t sh3[3] = {2, 3, 4}, sh2[2] = {1, 5}, sh1[1] = {12}, sh23[3] = {2, 2, 3};
+    int32_t perm[2] = {1, 0};
+    uint64_t i;
+
+    check_canon(&a, 0, "oarr_init");
+
+    // Creators: F roots set it; a C root with two axes of extent > 1 clears it; a C root that is also
+    // F compact (one axis of extent > 1, or rank <= 1) sets it.
+    check(oarr_zeros_to(2, 3, 4, 2, &a) == DN_OK, "canon flag: zeros_to");
+    check_canon(&a, 1, "zeros_to 3x4");
+    check(oarr_zeros_nd_to(1, 3, sh3, ND_LAYOUT_F, 1, &t) == DN_OK, "canon flag: zeros_nd F");
+    check_canon(&t, 1, "zeros_nd F (2, 3, 4)");
+    check(oarr_zeros_nd_to(1, 3, sh3, ND_LAYOUT_C, 1, &c) == DN_OK, "canon flag: zeros_nd C");
+    check_canon(&c, 0, "zeros_nd C (2, 3, 4)");
+    check(oarr_zeros_nd_to(1, 2, sh2, ND_LAYOUT_C, 1, &t) == DN_OK, "canon flag: zeros_nd C (1, 5)");
+    check_canon(&t, 1, "zeros_nd C (1, 5) (also F compact)");
+    check(oarr_zeros_nd_to(1, 0, sh1, ND_LAYOUT_C, 1, &t) == DN_OK, "canon flag: zeros_nd C rank 0");
+    check_canon(&t, 1, "zeros_nd C rank 0");
+
+    for (i = 0; i < oarr_size(&a) * 6; i++){
+        oarr_data(&a)[i] = 1.0 + (double)i;
+    }
+
+    oarr_set_act_order(&a, 2);
+
+    // Results: a fresh `_to` result, an aliased one (moved into res), a C input (packed), a C res.
+    check(oarr_copy_to(&a, &r) == DN_OK, "canon flag: copy_to");
+    check_canon(&r, 1, "copy_to result");
+    check(oarr_mul_rO_to(2.0, &r, &r, dhl) == DN_OK && oarr_data(&r)[5] == 12.0, "canon flag: aliased");
+    check_canon(&r, 1, "aliased mul_rO_to result");
+    check(oarr_sum_OO_to(&c, &c, &t, dhl) == DN_OK, "canon flag: sum of a C root");
+    check_canon(&t, -1, "sum of a C root");
+    check(oarr_copy_to(&a, &c) == DN_OK, "canon flag: copy into a C root");
+    check_canon(&c, -1, "copy into a C root");
+    check(oarr_index_get_to(&a, 0, NULL, &t) == DN_OK, "canon flag: index_get_to");
+    check_canon(&t, 1, "index_get_to result");
+    check(oarr_reshape_copy_to(&a, 1, sh1, ND_LAYOUT_F, &t) == DN_OK, "canon flag: reshape_copy_to");
+    check_canon(&t, 1, "reshape_copy_to F result");
+
+    // Retained views never carry it; the root keeps it (its descriptor did not change) but reads as
+    // shared, and a result into it is written in place, so the view sees it.
+    key[0].kind  = ND_IDX_INT;
+    key[0].has   = 0;
+    key[0].start = 1;
+    key[0].stop  = 0;
+    key[0].step  = 0;
+    key[0].arr   = NULL;
+    check(oarr_view_index(&a, 1, key, &v) == DN_OK, "canon flag: view_index");
+    check_canon(&v, 0, "view_index view");
+    check_canon(&a, 1, "root of a live view");
+    check(oarr_is_shared(&a) == 1, "canon flag: the root of a live view is shared");
+    check(oarr_mul_rO_to(2.0, &a, &a, dhl) == DN_OK && oarr_data(&v)[0] == 4.0,
+          "canon flag: a result into a shared canonical root is written in place (the view sees it)");
+    check(oarr_add_bases(3, &a) == OTI_ERR_BUSY, "canon flag: no growth under a view");
+    check_canon(&a, 1, "root after a refused growth");
+    oarr_free(&v);
+    check(oarr_is_shared(&a) == 0, "canon flag: not shared once the view is gone");
+    check(oarr_view_transpose(&a, 2, perm, &v) == DN_OK, "canon flag: view_transpose");
+    check_canon(&v, 0, "view_transpose view");
+    check(oarr_view_reshape(&a, 1, sh1, ND_LAYOUT_F, &v) == DN_OK, "canon flag: view_reshape");
+    check_canon(&v, 0, "view_reshape view");
+    oarr_free(&v);
+    check_canon(&v, 0, "freed view");
+
+    // Exports hold the buffer: the root keeps the bit, reads as shared, takes results in place.
+    check(nd_export(&a.blocks, 1, &ex) == OTI_OK, "canon flag: export");
+    check_canon(&a, 1, "root of a live export");
+    check(oarr_is_shared(&a) == 1, "canon flag: the root of a live export is shared");
+    check(oarr_mul_rO_to(0.5, &a, &a, dhl) == DN_OK && ((double*)ex.data)[1] == 2.0,
+          "canon flag: a result into an exported canonical root is written in place");
+    check(oarr_grow_layout(&a, 3, 2) == OTI_ERR_BUSY, "canon flag: no growth under an export");
+    nd_release(&ex);
+    check(oarr_is_shared(&a) == 0, "canon flag: not shared once the export is gone");
+
+    // A temporary view never carries it.
+    oarr_free(&t);
+    check(oarr_view_matrix(&a, 4, 3, &t) == DN_OK, "canon flag: view_matrix");
+    check_canon(&t, 0, "view_matrix temporary");
+    t = oarr_init();
+
+    // Growth and relayout keep it true.
+    check(oarr_add_bases(3, &a) == DN_OK && oarr_nact(&a) == 3, "canon flag: add_bases");
+    check_canon(&a, 1, "after add_bases");
+    check(oarr_grow_layout(&a, 4, 3) == DN_OK, "canon flag: grow_layout");
+    check_canon(&a, 1, "after grow_layout");
+    check(oarr_reserve(&a, 6, 3, 4, 3) == DN_OK, "canon flag: reserve");
+    check_canon(&a, 1, "after reserve");
+    check(oarr_reshape_root(&a, 1, sh1) == DN_OK, "canon flag: reshape_root (12,)");
+    check_canon(&a, 1, "after reshape_root (12,)");
+    check(oarr_reshape_root(&a, 3, sh23) == DN_OK, "canon flag: reshape_root (2, 2, 3)");
+    check_canon(&a, 1, "after reshape_root (2, 2, 3)");
+
+    // Gauss arrays, AoS conversions (a matrix is column-major; rank 3 a C-order root).
+    check(fearr_zeros_to(2, 3, 2, 4, 2, &fe) == DN_OK, "canon flag: fearr_zeros_to");
+    check_canon(&fe.arr, 1, "Gauss array");
+    check(arro_zeros_to(2, 3, 1, &aos) == DN_OK && arro_to_oarr(&aos, &t) == DN_OK,
+          "canon flag: AoS matrix to SoA");
+    check_canon(&t, 1, "AoS matrix to SoA");
+    check(arro_zeros_nd_to(3, sh3, 1, &aos) == DN_OK && arro_to_oarr(&aos, &t) == DN_OK,
+          "canon flag: AoS rank 3 to SoA");
+    check_canon(&t, 0, "AoS rank 3 to SoA (C order)");
+
+    oarr_free(&a);
+    check_canon(&a, 0, "freed root");
+
+    fearr_free(&fe);
+    arro_free(&aos);
+    oarr_free(&c);
+    oarr_free(&r);
+    oarr_free(&t);
+
+}
+// -------------------------------------------------------------------------------------------------------
+
 
 // *******************************************************************************************************
 int main(int argc, char** argv){
@@ -2030,6 +2355,9 @@ int main(int argc, char** argv){
         test_statuses(dhl);
         test_max_order(dhl);
         test_openmp_threads(dhl);
+        test_fix1_regressions(dhl);
+        test_alloc_integration(dhl);
+        test_canon_flag(dhl);
         // The cache can be disabled from the environment (debugging the fallback): skip the check then.
         if (getenv("OTI_SS_TABLE_CACHE_MB") == NULL){
             check(sshelp_get_pair(11, 2, 3, dhl).p_tab != NULL, "k=11, 2x3 uses a cached local table");

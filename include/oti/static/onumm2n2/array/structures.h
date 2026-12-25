@@ -1,18 +1,21 @@
 #ifndef OTI_ONUMM2N2_ARRAY_STRUCTURES_H
 #define OTI_ONUMM2N2_ARRAY_STRUCTURES_H
 
+#include "oti/dense.h"
+
 // ----------------------------------------------------------------------------------------------------
 // --------------------------------------      STRUCTURES        --------------------------------------
 // ----------------------------------------------------------------------------------------------------
 
-// Structure for array of sparse OTI numbers (2D)
-
-typedef struct {
-    onumm2n2_t*    p_data; ///< Pointer to array of Sparse otinums.
-    uint64_t       nrows; ///< Number of rows.
-    uint64_t       ncols; ///< Number of cols.
-    uint64_t        size; ///< Size of array.
-} oarrm2n2_t;                ///< Array of OTIs type.
+// Static array, k = 2, p = 2: a fixed-(k, p) dense SoA array (PLAN-ndarray.md Phase 10
+// item 3). It is an oarr_t (include/oti/dense/soa/structures.h) with nact = 2 and trc_order =
+// 2 fixed, 6 blocks of nrows x ncols elements (F order inside a block), block 0 the
+// real part and the directions in dense colex order (the field order of onumm2n2_t). Read its layout
+// with the oarr_* accessors (oarr_nrows(), oarr_ncols(), oarr_size(), oarr_data(), oarr_bstride());
+// element access gathers a onumm2n2_t (oarrm2n2_get_item_ij()). The functions of this module keep
+// act_order = trc_order on every array they create or write. Ownership is that of oarr_t: every
+// creator and every value-returning function returns an owning array, released by oarrm2n2_free().
+typedef oarr_t oarrm2n2_t;                ///< Fixed-(k, p) dense SoA static array type.
 
 // ----------------------------------------------------------------------------------------------------
 // -------------------------------------    END STRUCTURES      ---------------------------------------

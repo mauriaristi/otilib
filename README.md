@@ -54,22 +54,22 @@ Key conventions:
 
 ## Capabilities & Languages
 
-OTIlib implements the OTI algebra in a **C core** and exposes it to **Python** via Cython as `pyoti` (with NumPy and SciPy integration). **Fortran** support provides generated fixed-size OTI types, a limited first-order sparse type, and the BLAS/LAPACK wrappers used by the C core; it does not yet expose the full dynamic C API to Fortran applications.
+OTIlib implements the OTI algebra in a **C core** and exposes it to **Python** via Cython as `pyoti` (with NumPy and SciPy integration). **Fortran** support provides generated fixed-size OTI types, a limited first-order sparse type, layout-mirrored static `cwrap` arrays, and the `oti_real_ndarray` module; it does not yet expose the full dynamic C API to Fortran applications. The C core calls BLAS/LAPACK directly through C wrappers (`src/c/core/lapack.c`, supporting OpenBLAS, Accelerate `$NEWLAPACK`, MKL, and BLIS).
 
-Across the dynamic implementations (`dense`, `semisparse`, and `sparse`), `pyoti` provides:
+Across the dynamic implementations (`full.{dense,semisparse,sparse}` and `diagonal.{dense,semisparse}`), `pyoti` provides:
 
 * **Scalars**: arithmetic (`+`, `-`, `*`, `/`, powers) between OTI numbers and real numbers.
 * **Elementary functions**: `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `exp`, `log`, `log10`, `logb`, `sqrt`, `cbrt`, `pow`, `erf`, `abs`.
-* **Arrays and matrices**: elementwise operations and functions, matrix product, dot product, transpose, norm, indexing, and slicing.
-* **Dense linear algebra**: `solve`, `inv`, `det`, `lu_factor`, `lu_solve`. These routines factor the real part once with LAPACK and reuse that factorization for every derivative direction.
+* **Arrays and matrices**: n-D arrays (up to 31 element dimensions in `dense`, `semisparse`, `diagonal`, and `static`), NumPy indexing and broadcasting, elementwise operations and functions, matrix product, dot product, transpose, norm, and slicing.
+* **Dense linear algebra**: Tier-1 (`solve`, `inv`, `det`, `lu_factor`, `lu_solve`), which factor the real part once with LAPACK and reuse that factorization for every derivative direction, plus Tier-2 residual-lifting decompositions (`eigh`, `geigh`, `qr`, `svd`, `lstsq`, `eigsh`) in the dynamic SoA algebras.
 * **Derivative access**: read and write individual imaginary coefficients and derivatives (`get_im`, `get_deriv`, `set_im`, `extract_im`, `extract_deriv`, `get_all_derivs`, ...), and truncate or raise order.
-* **Utilities**: Taylor series evaluation (`rom_eval`), `interp1d`, `moving_average`, and truncated products/subtractions.
-* **Binary I/O**: `save` and `read` for OTI arrays (and scalars in `dense` and `semisparse`).
-* **Finite elements**: Gauss-point OTI types, OTI sparse matrices (`lil_matrix`, `csr_matrix`) with a sparse linear solver (SciPy SuperLU by default; `spilu`, UMFPACK, and CHOLMOD optionally), and `pyoti.fem` (meshes via GMSH, 1D/2D/3D Lagrange elements, numerical integration, and assembly) for computing derivatives of FEM solutions with respect to material, load, or geometry parameters.
+* **Utilities**: unified Taylor series evaluation (`rom_eval` for scalars and arrays at real or OTI points), `interp1d`, `moving_average`, and truncated products/subtractions.
+* **Binary I/O**: `save` and `read` for OTI arrays (and scalars in `dense`, `semisparse`, and `diagonal`). Version 2.0 writes v2 files for full types (still reading v1 files) and uses the `'OTG'` v1 format for diagonal types.
+* **Finite elements**: Gauss-point OTI types, OTI sparse matrices (`lil_matrix`, `csr_matrix`) with a sparse linear solver (SciPy SuperLU by default; `spilu`, UMFPACK, and CHOLMOD optionally), and `pyoti.fem` (meshes via GMSH, 1D/2D/3D Lagrange elements, numerical integration, and assembly) for computing derivatives of FEM solutions with respect to material, load, or geometry parameters (see `examples/python/fem_twc.py --algebra diagonal-semisparse|diagonal-dense`).
 
-The `static` modules provide a fixed-size subset of these features (scalars, arrays, Gauss-point types, sparse matrices, basic `det`/`inv`/`solve`, and core elementary functions) optimized for compile-time-known `(m, n)`.
+The `static` array classes (`omatmXnY`) subclass `pyoti.dense.omat`, sharing its n-D shapes, NumPy indexing, views, read-only exports, broadcasting, linear algebra, and `'OTD'` v2 `save`/`read` over compile-time-known `(m, n)`.
 
-Selected CPU operations use **OpenMP**, while matrix multiplication and dense linear algebra use **BLAS/LAPACK** (whose threading depends on the linked library). Avoid assigning all CPU cores to both OpenMP and BLAS at the same time (see [Configuration & Performance Tuning](#configuration--performance-tuning)).
+Selected CPU operations support **OpenMP** (default) or a **pthreads** worker-pool backend (`-DOTI_PARALLEL=openmp|pthreads|serial`; `pthreads` and `serial` builds require no OpenMP runtime), while matrix multiplication and dense linear algebra use **BLAS/LAPACK** (whose threading depends on the linked library). Avoid assigning all CPU cores to both the parallel backend and BLAS at the same time (see [Configuration & Performance Tuning](#configuration--performance-tuning)).
 
 The current release does not provide Julia, MATLAB, or Rust bindings, MPI execution, or CUDA, HIP, or Metal backends.
 
@@ -77,21 +77,39 @@ The current release does not provide Julia, MATLAB, or Rust bindings, MPI execut
 
 ## Available Implementations
 
-OTIlib provides four implementations that differ in how they store imaginary coefficients:
+OTIlib organizes its implementations under `pyoti.full` (full hypercomplex algebras keeping all mixed partial derivatives) and `pyoti.diagonal` (truncated-interaction algebras enforcing $\epsilon_i \epsilon_j = 0$ for $i \neq j$, storing strictly $1 + k m$ coefficients in order-major layout with zero precomputed multiplication tables):
 
 | Implementation | Python module | Storage | Best suited for |
 |---|---|---|---|
-| **Dense** (default) | `pyoti.dense` (also `import pyoti`) | Stores every coefficient over bases $1 \ldots n$; each number carries its own truncation order (up to 150). | General use with a moderate number of consecutively labeled variables. |
-| **Semi-sparse** | `pyoti.semisparse` | Dense only over the bases the number actually uses (base labels up to 65535). | Problems with a handful to ~100 parameters at moderate order (e.g., FEM and CFD models), or sparse/high base labels. |
-| **Sparse** | `pyoti.sparse` | Stores only nonzero imaginary directions. | Many variables where each result depends on only a few of them. |
+| **Full Dense** (default) | `pyoti.full.dense` (aliases: `pyoti.dense`, `import pyoti`) | Stores every coefficient over bases $1 \ldots n$; each number carries its own truncation order (up to 150). | General use with a moderate number of consecutively labeled variables. |
+| **Full Semi-sparse** | `pyoti.full.semisparse` (alias: `pyoti.semisparse`) | Dense only over the bases the number actually uses (base labels up to 65535). | Problems with a handful to ~100 parameters at moderate order (e.g., FEM and CFD models), or sparse/high base labels. |
+| **Full Sparse** | `pyoti.full.sparse` (alias: `pyoti.sparse`) | Stores only nonzero imaginary directions. | Many variables where each result depends on only a few of them. |
+| **Diagonal Dense** | `pyoti.diagonal.dense` | Pure powers over implicit bases $1 \ldots n$ (`1 + n * m` slots; no `p_bases` array). | High-order sensitivity sweeps without mixed partials over contiguous variables `1..n`. |
+| **Diagonal Semi-sparse** | `pyoti.diagonal.semisparse` | Pure powers over active sorted bases (`1 + k * m` slots; labels up to 65535). | High-order sensitivities without mixed partials over sparse, disjoint, or high-label variables. |
 | **Static** | `pyoti.static.onumm<M>n<N>` | Fixed number of bases `M` and fixed order `N`, generated at compile time. | Small, fixed problems where speed matters most. |
+
+### Diagonal OTI Example
+
+```python
+import numpy as np
+import pyoti.diagonal.semisparse as ds  # or pyoti.diagonal.dense
+
+x = 0.5 + ds.e(1, order=4)
+y = 2.0 + ds.e(2, order=4)
+f = ds.sin(x * y)
+
+print(f.get_deriv([1, 1, 1, 1]))  # 13.463535756926 (exact: 16 * sin(1.0))
+print(f.get_deriv([1, 2]))        # 0.0 (cross-term e_1 * e_2 truncated to 0)
+
+f_full = f.to_dense()             # lossless embedding into pyoti.full.dense
+```
 
 Notes on choosing and mixing implementations:
 
-* **Shared Python API**: `pyoti.dense`, `pyoti.semisparse`, and `pyoti.sparse` share the same Python API, so a script written for one generally runs unchanged with the others.
-* **Array memory layouts**: `dense` (`omat` / `arro`) and `semisparse` (`oarrss` / `arrss`) provide both structure-of-arrays (SoA) and array-of-structures (AoS) matrices and convert cleanly to and from `sparse`; `sparse` provides AoS matrices (`matso`).
-* **High base labels in `dense`**: because `dense` covers `1..nact`, `dense.e(100, order=4)` allocates $\binom{104}{4} \approx 4.6\text{M}$ coefficients, whereas `semisparse.e(100, order=4)` stores only the single active basis `100`.
-* **Binary file formats**: `save`/`read` files are implementation-specific (`dense`, `semisparse`, and `sparse` formats are not interchangeable).
+* **Shared Python API & aliases**: `pyoti.{dense,semisparse,sparse}` are backward-compatible aliases to `pyoti.full.{dense,semisparse,sparse}` (same compiled extension modules, no duplication). `pyoti.diagonal` exposes submodules only (`dense`, `semisparse`). Scripts written for one dynamic algebra generally run unchanged with the others.
+* **Array memory layouts**: `full.dense` (`omat` / `arro`), `full.semisparse` (`oarrss` / `arrss`), `diagonal.dense` (`domat` / `arrdo`), and `diagonal.semisparse` (`oarrdss` / `arrdss`) provide both structure-of-arrays (SoA) and array-of-structures (AoS) matrices with closed-form conversions to and from `full.sparse` (`matso`); `sparse` provides AoS matrices (`matso`).
+* **High base labels**: because dense modules cover `1..nact`, `full.dense.e(100, order=4)` allocates $\binom{104}{4} \approx 4.6\text{M}$ coefficients and `diagonal.dense.e(100, order=4)` allocates $401$, whereas `diagonal.semisparse.e(100, order=4)` stores only the single active basis `100` ($5$ coefficients).
+* **Binary file formats**: `save`/`read` files are implementation-specific (`full.dense`, `full.semisparse`, `full.sparse`, and diagonal `'OTG'` v1 formats are not interchangeable; diagonal semi-sparse and diagonal dense share `'OTG'` v1 with distinct subtype bytes).
 
 The **static** implementation ships with the following pre-generated `(m, n)` combinations:
 
@@ -108,7 +126,7 @@ Additional static combinations can be generated with the `pyoti.cmod_writer` (`p
 
 ### Quick Install (Conda)
 
-Pre-built conda packages are published for **Linux (`linux-64`)**, **macOS (`osx-64`, `osx-arm64`)**, and **Windows (`win-64`)**.
+Pre-built conda packages are published for **Linux (`linux-64`)**, **macOS Apple Silicon (`osx-arm64`)**, and **Windows (`win-64`)**.
 
 Make sure Conda is installed (e.g., [Miniforge](https://github.com/conda-forge/miniforge) or [Anaconda](https://www.anaconda.com/download)), then create an environment:
 
@@ -201,7 +219,7 @@ pytest tests/python -q
 
 #### C and Fortran Core
 
-* C99 compiler (`stdlib.h`, `math.h`) and Fortran compiler (the C core calls LAPACK through Fortran wrappers)
+* C99 compiler (`stdlib.h`, `math.h`) and Fortran compiler (`gfortran` for the Fortran modules `otistatic`, `otifsparse`, and `oti_real_ndarray`; C BLAS/LAPACK calls go through C wrappers directly)
 * CMake >= 3.22
 * LP64 (32-bit integer) BLAS / LAPACK library:
   * **Conda**: `libblas` and `liblapack` (included in `environment.yml` and `environment-win.yml`; on Windows, CMake generates MinGW import libraries automatically).
@@ -213,7 +231,7 @@ pytest tests/python -q
 * Python 3.13
 * `numpy >= 2.1, < 3`
 * `scipy`
-* `cython >= 3.0`, `setuptools`, `cmake >= 3.22`, and BLAS/LAPACK (compilation only)
+* `cython >= 3.0`, `cmake >= 3.22`, and BLAS/LAPACK (compilation only)
 
 Optional packages for full Finite Element (`pyoti.fem`) and sparse-solver support:
 
@@ -231,16 +249,19 @@ Optional packages for full Finite Element (`pyoti.fem`) and sparse-solver suppor
 | Option | Default | Description |
 |---|---|---|
 | `-DOTI_BLA_VENDOR=<vendor>` | `""` (auto) | Passed to `FindLAPACK` as `BLA_VENDOR` (e.g., `Apple`, `OpenBLAS`, `Generic`, `Intel10_64lp`). |
-| `-DUSE_OPENMP=ON\|OFF` | `ON` | Enable or disable OpenMP compilation. |
-| `-DGENERATE_CYTHON_OTI=ON\|OFF` | `ON` | Build the `pyoti` Cython extensions. |
+| `-DOTI_PARALLEL=openmp\|pthreads\|serial` | `""` (auto from `USE_OPENMP`) | Parallel execution backend. `pthreads` and `serial` require no OpenMP runtime. |
+| `-DUSE_OPENMP=ON\|OFF` | `ON` | Enable or disable OpenMP when `OTI_PARALLEL` is unset. |
+| `-DOTI_SHARED_LIB=ON\|OFF` | `ON` | Build `liboti` as a shared library (required for shared Python extension state). |
+| `-DOTI_BUILD_PYTHON=ON\|OFF` | `ON` | Build the `pyoti` Cython extensions (`GENERATE_CYTHON_OTI` still honored as a fallback default). |
+| `-DOTI_BUILD_EXAMPLES=ON\|OFF` | `ON` | Build C and Fortran example binaries. |
 | `-DBUILD_TESTING=ON\|OFF` | `ON` | Build the native C/Fortran/C++ test suite. |
-| `-DOTI_BUILD_BENCH=ON\|OFF` | `OFF` | Build C semi-sparse benchmarks in `tools/bench`. |
+| `-DOTI_BUILD_BENCH=ON\|OFF` | `OFF` | Build C benchmarks in `tools/bench`. |
 
 ### Runtime Environment Variables
 
 | Variable | Description |
 |---|---|
-| `OMP_NUM_THREADS` | Number of OpenMP threads for elementwise array operations. |
+| `OMP_NUM_THREADS` | Number of OpenMP threads for elementwise array operations, stacked linear algebra, and a single large `matmul` (its bases in `diagonal`, its result columns in `full.{dense,semisparse}`). |
 | `OPENBLAS_NUM_THREADS` / `MKL_NUM_THREADS` / `VECLIB_MAXIMUM_THREADS` | BLAS/LAPACK threads (depending on the linked vendor) for matrix products and linear algebra. Avoid setting both OpenMP and BLAS thread counts to all CPU cores at once. |
 | `OTI_DENSE_MAX_MB` | Maximum single-buffer allocation (MiB) allowed by `dense` before raising `MemoryError` (default: system physical memory). |
 | `OTI_SS_TABLE_CACHE_MB` | Process-wide memory budget (MiB) for the lazy local product-table cache shared by `semisparse` and `dense` (default: `256`; `0` forces rank fallback). |
@@ -251,9 +272,9 @@ Optional packages for full Finite Element (`pyoti.fem`) and sparse-solver suppor
 
 The repository includes runnable scripts and tutorials under [examples/](examples):
 
-* **Python scripts** ([examples/python/](examples/python)): `quick_example.py`, `basic_scalar.py`, `basic_array.py`, `basic_highorder.py`, `basic_linalg.py`, and the thick-walled-cylinder FEM benchmark `fem_twc.py` (which runs identically across `dense`, `semisparse`, and `sparse`).
-* **Jupyter notebooks** ([examples/notebooks/](examples/notebooks)): `core_tutorial_01.ipynb`, `semisparse_tutorial_01.ipynb`, `sparse_tutorial_01.ipynb`–`03.ipynb`, and `static_tutorial_01.ipynb`–`02.ipynb`.
-* **C examples** ([examples/c/](examples/c)): `basic_scalar.c`, `basic_array.c`.
+* **Python scripts** ([examples/python/](examples/python)): `quick_example.py`, `basic_scalar.py`, `basic_array.py`, `basic_diagonal.py`, `basic_highorder.py`, `basic_linalg.py`, and the thick-walled-cylinder FEM benchmark `fem_twc.py` (which runs identically across `dense`, `semisparse`, `sparse`, `diagonal-semisparse`, and `diagonal-dense`).
+* **Jupyter notebooks** ([examples/notebooks/](examples/notebooks)): `core_tutorial_01.ipynb`, `semisparse_tutorial_01.ipynb`, `diagonal_tutorial_01.ipynb`, `sparse_tutorial_01.ipynb`–`03.ipynb`, and `static_tutorial_01.ipynb`–`02.ipynb`.
+* **C examples** ([examples/c/](examples/c)): `basic_scalar.c`, `basic_array.c`, `basic_diagonal.c`.
 * **Fortran examples** ([examples/fortran/](examples/fortran)): `basic_scalar.f90`, `ex1_oti_core.f90`, `ex2_sparse_n1.f90`, `ex3_static_m1n2.f90`.
 
 ---
@@ -270,23 +291,23 @@ Querying the version from each language:
 printf("%s\n", oti_version());        /* version of the linked library */
 printf("%s\n", OTI_VERSION_STRING);   /* version of the headers compiled against */
 
-#if OTI_VERSION_NUMBER >= OTI_VERSION_ENCODE(1, 4, 0)
-    /* feature available since 1.4.0 */
+#if OTI_VERSION_NUMBER >= OTI_VERSION_ENCODE(2, 0, 0)
+    /* feature available since 2.0.0 */
 #endif
 ```
 
 ```fortran
 USE oti_version
 
-WRITE(*,*) OTI_VERSION_STRING     ! e.g., "1.4.0"
-WRITE(*,*) OTI_VERSION_NUMBER     ! e.g., 10400
+WRITE(*,*) OTI_VERSION_STRING     ! "2.0.0"
+WRITE(*,*) OTI_VERSION_NUMBER     ! 20000
 ```
 
 ```python
 import pyoti
 
-pyoti.__version__          # e.g., '1.4.0'
-pyoti.__version_info__     # e.g., (1, 4, 0)
+pyoti.__version__          # '2.0.0'
+pyoti.__version_info__     # (2, 0, 0)
 pyoti.core.c_version()     # version of the linked C library
 ```
 

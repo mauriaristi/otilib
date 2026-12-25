@@ -4,7 +4,7 @@
 *.pdf
 
 # Root data folder
-data/
+/data/
 build/
 build*/
 
@@ -40,3 +40,6 @@ src/python/pyoti/python/_version.py
 
 # Local planning documents
 plans/
+
+# Local reports (dated folders, never committed)
+reports/

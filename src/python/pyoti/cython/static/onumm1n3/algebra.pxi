@@ -1,4 +1,3 @@
-
 include "algebra_utils/add.pxi"
 include "algebra_utils/sub.pxi"
 include "algebra_utils/mul.pxi"
@@ -7,21 +6,21 @@ include "algebra_utils/div.pxi"
 #*****************************************************************************************************
 cpdef sum(object lhs, object rhs, object out = None):
   """
-  PURPOSE:  Addition between two objects.
+  Addition between two objects.
   """
-  #***************************************************************************************************
-  
-  
-  cdef uint8_t res_flag = 1
   cdef object res = None
-
   tlhs = type(lhs)
+  trhs = type(rhs)
 
-  if out is None:
-    res_flag = 0
-  # end if 
+  if (tlhs is omatm1n3 or trhs is omatm1n3) and (
+      tlhs is not feomatm1n3 and trhs is not feomatm1n3
+      and tlhs is not feonumm1n3 and trhs is not feonumm1n3):
+    res = _static_binary("sum", lhs, rhs, out=out)
+    if res is NotImplemented:
+      raise TypeError("Unsupported add operation between {0} and {1}.".format(tlhs, trhs))
+    return res
 
-  if   tlhs is onumm1n3:
+  if tlhs is onumm1n3:
     res = __add__oX__(lhs, rhs, out = out)
   elif tlhs is feonumm1n3:
     res = __add__fX__(lhs, rhs, out = out)
@@ -34,32 +33,30 @@ cpdef sum(object lhs, object rhs, object out = None):
   elif tlhs in number_types:
     res = __add__rX__(lhs, rhs, out = out)
   else:
-    raise TypeError("Unsupported add operation between {0} and {1}.".format(tlhs,type(rhs)))
-  # end if 
+    raise TypeError("Unsupported add operation between {0} and {1}.".format(tlhs, trhs))
 
-  if res_flag == 0:
+  if out is None:
     return res
-  # end if 
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
 cpdef sub(object lhs, object rhs, object out = None):
   """
-  PURPOSE:  Subtraction between two objects.
+  Subtraction between two objects.
   """
-  #***************************************************************************************************
-  
-  
-  cdef uint8_t res_flag = 1
   cdef object res = None
-
   tlhs = type(lhs)
+  trhs = type(rhs)
 
-  if out is None:
-    res_flag = 0
-  # end if 
+  if (tlhs is omatm1n3 or trhs is omatm1n3) and (
+      tlhs is not feomatm1n3 and trhs is not feomatm1n3
+      and tlhs is not feonumm1n3 and trhs is not feonumm1n3):
+    res = _static_binary("sub", lhs, rhs, out=out)
+    if res is NotImplemented:
+      raise TypeError("Unsupported sub operation between {0} and {1}.".format(tlhs, trhs))
+    return res
 
-  if   tlhs is onumm1n3:
+  if tlhs is onumm1n3:
     res = __sub__oX__(lhs, rhs, out = out)
   elif tlhs is feonumm1n3:
     res = __sub__fX__(lhs, rhs, out = out)
@@ -72,32 +69,30 @@ cpdef sub(object lhs, object rhs, object out = None):
   elif tlhs in number_types:
     res = __sub__rX__(lhs, rhs, out = out)
   else:
-    raise TypeError("Unsupported sub operation between {0} and {1}.".format(tlhs,type(rhs)))
-  # end if 
+    raise TypeError("Unsupported sub operation between {0} and {1}.".format(tlhs, trhs))
 
-  if res_flag == 0:
+  if out is None:
     return res
-  # end if 
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
 cpdef mul(object lhs, object rhs, object out = None):
   """
-  PURPOSE:  Multiplication between two objects.
+  Multiplication between two objects.
   """
-  #***************************************************************************************************
-  
-  
-  cdef uint8_t res_flag = 1
   cdef object res = None
-
   tlhs = type(lhs)
+  trhs = type(rhs)
 
-  if out is None:
-    res_flag = 0
-  # end if 
+  if (tlhs is omatm1n3 or trhs is omatm1n3) and (
+      tlhs is not feomatm1n3 and trhs is not feomatm1n3
+      and tlhs is not feonumm1n3 and trhs is not feonumm1n3):
+    res = _static_binary("mul", lhs, rhs, out=out)
+    if res is NotImplemented:
+      raise TypeError("Unsupported mul operation between {0} and {1}.".format(tlhs, trhs))
+    return res
 
-  if   tlhs is onumm1n3:
+  if tlhs is onumm1n3:
     res = __mul__oX__(lhs, rhs, out = out)
   elif tlhs is feonumm1n3:
     res = __mul__fX__(lhs, rhs, out = out)
@@ -110,32 +105,30 @@ cpdef mul(object lhs, object rhs, object out = None):
   elif tlhs in number_types:
     res = __mul__rX__(lhs, rhs, out = out)
   else:
-    raise TypeError("Unsupported mul operation between {0} and {1}.".format(tlhs,type(rhs)))
-  # end if 
+    raise TypeError("Unsupported mul operation between {0} and {1}.".format(tlhs, trhs))
 
-  if res_flag == 0:
+  if out is None:
     return res
-  # end if 
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
 cpdef div(object lhs, object rhs, object out = None):
   """
-  PURPOSE:  Divition between two objects.
+  Division between two objects.
   """
-  #***************************************************************************************************
-  
-  
-  cdef uint8_t res_flag = 1
   cdef object res = None
-
   tlhs = type(lhs)
+  trhs = type(rhs)
 
-  if out is None:
-    res_flag = 0
-  # end if 
+  if (tlhs is omatm1n3 or trhs is omatm1n3) and (
+      tlhs is not feomatm1n3 and trhs is not feomatm1n3
+      and tlhs is not feonumm1n3 and trhs is not feonumm1n3):
+    res = _static_binary("div", lhs, rhs, out=out)
+    if res is NotImplemented:
+      raise TypeError("Unsupported div operation between {0} and {1}.".format(tlhs, trhs))
+    return res
 
-  if   tlhs is onumm1n3:
+  if tlhs is onumm1n3:
     res = __div__oX__(lhs, rhs, out = out)
   elif tlhs is feonumm1n3:
     res = __div__fX__(lhs, rhs, out = out)
@@ -148,55 +141,23 @@ cpdef div(object lhs, object rhs, object out = None):
   elif tlhs in number_types:
     res = __div__rX__(lhs, rhs, out = out)
   else:
-    raise TypeError("Unsupported div operation between {0} and {1}.".format(tlhs,type(rhs)))
-  # end if 
+    raise TypeError("Unsupported div operation between {0} and {1}.".format(tlhs, trhs))
 
-  if res_flag == 0:
+  if out is None:
     return res
-  # end if 
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
 cpdef trunc_sub(ord_t order, omatm1n3 Olhs, omatm1n3 Orhs, omatm1n3 out = None):
   """
-  PURPOSE:  Subtraction between two objects.
+  Truncated subtraction between two omatm1n3 arrays.
   """
-  #***************************************************************************************************
-  
-  
-  cdef uint8_t res_flag = 1
-  cdef object res = None
-  cdef oarrm1n3_t   cOres
-  # tlhs = type(lhs)
+  cdef omatm1n3 Ores
 
   if out is None:
-    res_flag = 0
-  # end if 
+    return _adopt_omat(_dense.trunc_sub(order, Olhs, Orhs))
 
-  if res_flag:    
-    oarrm1n3_trunc_sub_OO_to( order, &Olhs.arr, &Orhs.arr, &out.arr )
-  # else:
-  #   cOres = oarrm1n3_trunc_sub_OO( order, &Olhs.arr, &Orhs.arr )
-  #   res = omatm1n3.create( &cOres )
-  # end if
-
-  # if   tlhs is onumm1n3:
-  #   res = __sub__oX__(lhs, rhs, out = out)
-  # elif tlhs is feonumm1n3:
-  #   res = __sub__fX__(lhs, rhs, out = out)
-  # elif tlhs is omatm1n3:
-  #   res = __sub__OX__(lhs, rhs, out = out)
-  # elif tlhs is feomatm1n3:
-  #   res = __sub__FX__(lhs, rhs, out = out)
-  # elif tlhs is dmat:
-  #   res = __sub__RX__(lhs, rhs, out = out)
-  # elif tlhs in number_types:
-  #   res = __sub__rX__(lhs, rhs, out = out)
-  # else:
-  #   raise TypeError("Unsupported sub operation between {0} and {1}.".format(tlhs,type(rhs)))
-  # # end if 
-
-  if res_flag == 0:
-    return res
-  # end if 
+  Ores = out
+  oarrm1n3_trunc_sub_OO_to(order, &Olhs.arr, &Orhs.arr, &Ores.arr)
+  return out
 #-----------------------------------------------------------------------------------------------------

@@ -922,7 +922,7 @@ def _with_out(func, shape):
         """
         out = _stale_holder(shape)
         ret = func(*args, out=out)
-        assert ret is None, "functions called with out= must return None"
+        assert ret is out, "functions called with out= must return the out"
 
         return out
 
@@ -1405,7 +1405,7 @@ def test_math_function_on_array_out(name, func, x0):
     out = _stale_holder(arr.shape)
     ret = func(arr, out=out)
 
-    assert ret is None
+    assert ret is out
     _assert_oti_equal(out, func(arr), name)
 
 # end function
@@ -1425,9 +1425,9 @@ def test_array_constructors():
 
     np.testing.assert_array_equal(oti.array(data).real, np.array(data))
     np.testing.assert_array_equal(oti.array(np.array(data)).real, np.array(data))
-    assert oti.array([1.0, 2.0, 3.0]).shape == (3, 1)
+    assert oti.array([1.0, 2.0, 3.0]).shape == (3,)
     np.testing.assert_array_equal(oti.zeros((2, 3)).real, np.zeros((2, 3)))
-    assert oti.zeros(3).shape == (3, 1)
+    assert oti.zeros(3).shape == (3,)
     np.testing.assert_array_equal(oti.ones((2, 3)).real, np.ones((2, 3)))
     np.testing.assert_array_equal(oti.eye(3).real, np.eye(3))
 
@@ -1481,10 +1481,10 @@ def test_array_getitem():
     row = arr[1, :]
     col = arr[:, 2]
 
-    assert row.shape == (1, 3)
-    assert col.shape == (2, 1)
-    _assert_oti_equal(row, _entries(arr)[1:2, :], "row slice")
-    _assert_oti_equal(col, _entries(arr)[:, 2:3], "column slice")
+    assert row.shape == (3,)
+    assert col.shape == (2,)
+    _assert_oti_equal(row, _entries(arr)[1, :], "row slice")
+    _assert_oti_equal(col, _entries(arr)[:, 2], "column slice")
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -1679,7 +1679,7 @@ def test_array_utility_functions_out(name, func):
     out = _stale_holder(arr.shape)
     ret = func(arr, out=out)
 
-    assert ret is None
+    assert ret is out
     _assert_oti_equal(out, _entries(func(arr)), name)
 
 # end function
@@ -1874,11 +1874,11 @@ def test_array_rom_eval():
     inv_arr = oti.inv(arr)
 
     np.testing.assert_allclose(
-        arr.rom_eval([1, 2], [dx, dy]).real, a0 + dx * a1 + dy * a2 + q * a3, rtol=REL_TOL,
+        arr.rom_eval([1, 2], [dx, dy]), a0 + dx * a1 + dy * a2 + q * a3, rtol=REL_TOL,
     )
 
-    rom_ref = np.vectorize(lambda num: num.rom_eval([1, 2], [dx, dy]).real)(_entries(inv_arr))
-    np.testing.assert_allclose(inv_arr.rom_eval([1, 2], [dx, dy]).real, rom_ref, rtol=REL_TOL)
+    rom_ref = np.vectorize(lambda num: num.rom_eval([1, 2], [dx, dy]))(_entries(inv_arr))
+    np.testing.assert_allclose(inv_arr.rom_eval([1, 2], [dx, dy]), rom_ref, rtol=REL_TOL)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -1900,7 +1900,7 @@ def _interp_ref(x, xvals, yvals):
     xvals : list of float
         Ascending interpolation abscissae.
     yvals : matso
-        Column array of ordinates.
+        One-dimensional array of ordinates.
 
     Returns
     -------
@@ -1913,9 +1913,9 @@ def _interp_ref(x, xvals, yvals):
     1.0
     """
     k = int(np.searchsorted(xvals, x.real)) - 1
-    slope = (yvals[k + 1, 0] - yvals[k, 0]) / (xvals[k + 1] - xvals[k])
+    slope = (yvals[k + 1] - yvals[k]) / (xvals[k + 1] - xvals[k])
 
-    return yvals[k, 0] + (x - xvals[k]) * slope
+    return yvals[k] + (x - xvals[k]) * slope
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -1936,11 +1936,11 @@ def test_interp1d():
     _assert_oti_equal(oti.interp1d(xq, oti.array(xvals), yvals), _interp_ref(xq, xvals, yvals),
                       "interp1d scalar")
 
-    expected = np.array([[_interp_ref(xarr[i, 0], xvals, yvals)] for i in range(3)], dtype=object)
+    expected = np.array([_interp_ref(xarr[i], xvals, yvals) for i in range(3)], dtype=object)
     _assert_oti_equal(oti.interp1d(xarr, oti.array(xvals), yvals), expected, "interp1d array")
 
     scalar_out = _stale_holder(None)
-    array_out = _stale_holder((3, 1))
+    array_out = _stale_holder((3,))
     oti.interp1d(xq, oti.array(xvals), yvals, out=scalar_out)
     oti.interp1d(xarr, oti.array(xvals), yvals, out=array_out)
 
@@ -1973,11 +1973,11 @@ def test_moving_average(size):
 
     for a, b in [(0, 0), (1, 0)]:
 
-        vals = _oti_value(data, a, b)[:, 0]
+        vals = _oti_value(data, a, b)
         padded = np.concatenate([np.repeat(vals[0], lefti), vals, np.repeat(vals[-1], righti - 1)])
         ref = np.array([padded[k:k + size].mean() for k in range(npts)])
 
-        np.testing.assert_allclose(_oti_value(res, a, b)[:, 0], ref, rtol=REL_TOL)
+        np.testing.assert_allclose(_oti_value(res, a, b), ref, rtol=REL_TOL)
 
     # end for
 
@@ -2056,7 +2056,7 @@ def test_inv_block_out():
     out = _stale_holder(arr.shape)
     ret = oti.inv_block(arr, out=out)
 
-    assert ret is None
+    assert ret is out
     _assert_oti_equal(out, oti.inv_block(arr), "inv_block out")
 
 # end function
@@ -2328,7 +2328,7 @@ def test_solve_rhs_is_out():
     ref = oti.solve(kmat, rhs)
     ret = oti.solve(kmat, rhs, out=rhs)
 
-    assert ret is None
+    assert ret is rhs
     _assert_oti_equal(rhs, ref, "solve out=b")
 
 # end function
@@ -2518,8 +2518,8 @@ def test_fe_inv_det(n):
     # Stale out= holders: every integration point starts with coefficients in every direction.
     inv_out = oti.zeros((n, n), nip=nip) + _stale_holder((n, n))
     det_out = oti.zero(nip=nip) + stale
-    assert oti.inv(fe_arr, out=inv_out) is None
-    assert oti.det(fe_arr, out=det_out) is None
+    assert oti.inv(fe_arr, out=inv_out) is inv_out
+    assert oti.det(fe_arr, out=det_out) is det_out
 
     for fe_inv, fe_det, kind in [(oti.inv(fe_arr), oti.det(fe_arr), "alloc"),
                                  (inv_out, det_out, "out")]:
@@ -2610,14 +2610,20 @@ def test_singular_real_part_raises(call):
 @pytest.mark.parametrize("n", [1, 2, 3])
 def test_det_singular_real_part_closed_form(n):
     """
-    Test det of ``diag(x, 1, ..., 1)`` up to 3x3, where the closed forms need no division.
+    Test that det of ``diag(x, 1, ..., 1)`` up to 3x3 raises ``LinAlgError``: the real part is exactly
+    singular and the default mode raises at every n (decision 2026-11-14; the closed forms used to return
+    ``x``).
 
     Parameters
     ----------
     n : int
         Array size.
     """
-    _assert_oti_equal(oti.det(_singular_diag(n)), oti.e(1, order=ORDER), f"det, n={n}")
+    with pytest.raises(np.linalg.LinAlgError):
+
+        oti.det(_singular_diag(n))
+
+    # end with
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -2690,30 +2696,32 @@ def _shape_error_cases():
     w3 = oti.zero(nip=3)
 
     cases = [
-        ("add", lambda: a22 + a33, "different shapes"),
-        ("sub", lambda: a22 - a33, "different shapes"),
-        ("mul", lambda: a22 * a33, "different shapes"),
-        ("div", lambda: a22 / a33, "different shapes"),
-        ("pow", lambda: a22**a33, "different shapes"),
-        ("add_dmat", lambda: a22 + r33, "different shapes"),
-        ("sum_func", lambda: oti.sum(a22, a33), "different shapes"),
-        ("sub_func", lambda: oti.sub(a22, a33), "different shapes"),
-        ("mul_func", lambda: oti.mul(a22, a33), "different shapes"),
-        ("div_func", lambda: oti.div(a22, a33), "different shapes"),
-        ("matso_add", lambda: oti.matso.add(a22, a33), "different shapes"),
-        ("trunc_sub", lambda: oti.trunc_sub(1, a22, a33, out=oti.zeros((2, 2))), "different shapes"),
+        ("add", lambda: a22 + a33, "could not be broadcast together"),
+        ("sub", lambda: a22 - a33, "could not be broadcast together"),
+        ("mul", lambda: a22 * a33, "could not be broadcast together"),
+        ("div", lambda: a22 / a33, "could not be broadcast together"),
+        ("pow", lambda: a22**a33, "could not be broadcast together"),
+        ("add_dmat", lambda: a22 + r33, "could not be broadcast together"),
+        ("sum_func", lambda: oti.sum(a22, a33), "could not be broadcast together"),
+        ("sub_func", lambda: oti.sub(a22, a33), "could not be broadcast together"),
+        ("mul_func", lambda: oti.mul(a22, a33), "could not be broadcast together"),
+        ("div_func", lambda: oti.div(a22, a33), "could not be broadcast together"),
+        ("matso_add", lambda: oti.matso.add(a22, a33), "could not be broadcast together"),
+        ("trunc_sub", lambda: oti.trunc_sub(1, a22, a33, out=oti.zeros((2, 2))),
+         "could not be broadcast together"),
         ("dot", lambda: oti.dot(a22, a33), "not aligned"),
         ("dot_dmat", lambda: oti.dot(a22, r33), "not aligned"),
         ("matmul", lambda: a22 @ a33, "not aligned"),
         ("matso_dot", lambda: oti.matso.dot(a22, a33), "not aligned"),
         ("dot_product", lambda: oti.dot_product(a22, a33), "different sizes"),
-        ("pow_func", lambda: oti.pow(a22, a33), "different shapes"),
+        ("pow_func", lambda: oti.pow(a22, a33), "could not be broadcast together"),
         ("pow_func_row_col", lambda: oti.pow(oti.ones((1, 3)), oti.ones((3, 1))),
-         "different shapes"),
-        ("set", lambda: a22.copy().set(a33), "different shapes"),
+         "could not be broadcast together"),
+        ("set", lambda: a22.copy().set(a33), "could not broadcast input array"),
         ("slice_assign", lambda: a33.copy().__setitem__((slice(0, 2), slice(0, 2)), a33),
-         "slice assignment"),
-        ("row_assign", lambda: a33.copy().__setitem__(0, oti.ones((1, 2))), "slice assignment"),
+         "could not broadcast input array"),
+        ("row_assign", lambda: a33.copy().__setitem__(0, oti.ones((1, 2))),
+         "could not broadcast input array"),
         ("fe_sum_nip", lambda: oti.sum(fe3, fe4), "integration points"),
         ("fe_add_nip", lambda: fe3 + fe4, "integration points"),
         ("fe_sin_out_nip", lambda: oti.sin(fe3, out=fe4), "integration points"),
@@ -2751,7 +2759,7 @@ def _shape_error_cases():
         ("lu_solve_piv_wrap", lambda: oti.lu_solve((a22, np.array([2**32, 1])), oti.ones((2, 1))),
          "out of range"),
         ("interp1d_data", lambda: oti.interp1d(x, oti.ones((3, 1)), oti.ones((4, 1))),
-         "different shapes"),
+         "could not be broadcast together"),
         # out= holders of the wrong shape or kind.
         ("sum_out", lambda: oti.sum(a22, a22, out=a33), "out has shape"),
         ("dot_out", lambda: oti.dot(a23, a33, out=a22), "out has shape"),
@@ -2880,6 +2888,26 @@ def test_array_fe_broadcasting():
 
     assert res.nip == 3
     assert oti.gauss_integrate(res, oti.zero(nip=3) + 0.5).shape == (2, 2)
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def test_abs_real_array():
+    """
+    Test that abs() accepts a real array and a real number, with and without ``out``.
+    """
+    values = np.array([[1.0, -2.0], [-3.0, 4.0]])
+    arr = real.array(values)
+    out = real.zeros((2, 2))
+
+    np.testing.assert_array_equal(oti.abs(arr).to_numpy(), np.abs(values))
+
+    oti.abs(arr, out=out)
+    np.testing.assert_array_equal(out.to_numpy(), np.abs(values))
+
+    assert oti.abs(-2.5) == 2.5
 
 # end function
 # --------------------------------------------------------------------------------------------------------

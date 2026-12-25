@@ -26,6 +26,12 @@ Array example
 .. literalinclude:: ../../examples/python/basic_array.py
    :language: python
 
+Diagonal OTI example
+````````````````````
+
+.. literalinclude:: ../../examples/python/basic_diagonal.py
+   :language: python
+
 Jupyter Notebooks
 -----------------
 

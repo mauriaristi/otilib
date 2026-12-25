@@ -35,7 +35,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr1->nrows, arr2->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr1), oarr_ncols(arr2));
 
     {arr_func}_matmul_OO_to( arr1, arr2, &res);
 
@@ -50,7 +50,7 @@
         
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr1->nrows, arr2->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr1), arr2->ncols);
 
     {arr_func}_matmul_OR_to( arr1, arr2, &res);
 
@@ -65,7 +65,7 @@
         
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr1->nrows, arr2->ncols);
+    res = {arr_func}_zeros(arr1->nrows, oarr_ncols(arr2));
 
     {arr_func}_matmul_RO_to( arr1, arr2, &res);
 
@@ -80,7 +80,7 @@
         
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr1->ncols, arr1->nrows);
+    res = {arr_func}_zeros(oarr_ncols(arr1), oarr_nrows(arr1));
 
     {arr_type}ranspose_to( arr1, &res);
 
@@ -95,7 +95,7 @@
     
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr1->ncols, arr1->nrows);
+    res = {arr_func}_zeros(oarr_ncols(arr1), oarr_nrows(arr1));
 
     {arr_func}_invert_to(arr1, &res);
 

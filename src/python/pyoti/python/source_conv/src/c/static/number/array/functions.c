@@ -5,7 +5,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
 
     {arr_func}_atanh_to(arr, &res);
     
@@ -19,7 +19,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
 
     {arr_func}_asinh_to(arr, &res);
     
@@ -33,7 +33,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
 
     {arr_func}_acosh_to(arr, &res);
     
@@ -47,7 +47,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
 
     {arr_func}_tanh_to(arr, &res);
     
@@ -61,7 +61,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
 
     {arr_func}_cbrt_to(arr, &res);
     
@@ -75,7 +75,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_sqrt_to(arr, &res);
     
@@ -89,7 +89,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_cosh_to(arr, &res);
     
@@ -103,7 +103,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_sinh_to(arr, &res);
     
@@ -117,7 +117,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_asin_to(arr, &res);
     
@@ -131,7 +131,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_acos_to(arr, &res);
     
@@ -145,7 +145,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_atan_to(arr, &res);
     
@@ -159,7 +159,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_tan_to(arr, &res);
     
@@ -173,7 +173,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_cos_to(arr, &res);
     
@@ -187,7 +187,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_sin_to(arr, &res);
     
@@ -201,7 +201,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_logb_to(arr, base, &res);
 
@@ -215,7 +215,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_log10_to(arr, &res);
 
@@ -229,7 +229,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_log_to(arr, &res);
 
@@ -243,7 +243,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
     
     {arr_func}_exp_to(arr, &res);
 
@@ -257,7 +257,7 @@
 
     {arr_type} res = {arr_func}_init();
 
-    res = {arr_func}_zeros(arr->nrows, arr->ncols);
+    res = {arr_func}_zeros(oarr_nrows(arr), oarr_ncols(arr));
 
     {arr_func}_pow_to(arr, e, &res);
     

@@ -212,7 +212,7 @@ def test_truncate_module_function():
     out = oti.zero(order=MAX_ORDER)
     result = oti.truncate([1], f, out=out)
 
-    assert result is None
+    assert result is out
     _assert_truncated(out, removed)
 
 # end function
@@ -296,7 +296,8 @@ def test_rom_eval_univariate_taylor_polynomial(h):
         Step from the expansion point.
     """
     f = oti.exp(X0 + oti.e(1, order=MAX_ORDER))
-    value = float(f.rom_eval([1], [h]).real)
+    value = f.rom_eval([1], [h])
+    assert isinstance(value, float)
 
     expected = sum(math.exp(X0) * h**k / math.factorial(k) for k in range(MAX_ORDER + 1))
     assert value == pytest.approx(expected, rel=1e-13)
@@ -347,7 +348,8 @@ def test_rom_eval_polynomial_is_exact():
     y = Y0 + oti.e(2, order=MAX_ORDER)
     f = poly(x, y)
 
-    value = float(f.rom_eval([1, 2], [dx, dy]).real)
+    value = f.rom_eval([1, 2], [dx, dy])
+    assert isinstance(value, float)
     assert value == pytest.approx(poly(X0 + dx, Y0 + dy), rel=1e-12)
 
 # end function
@@ -381,7 +383,9 @@ def test_rom_eval_bivariate_matches_sympy():
     y = Y0 + oti.e(2, order=MAX_ORDER)
     f = oti.sin(x * y)
 
-    assert float(f.rom_eval([1, 2], [dx, dy]).real) == pytest.approx(expected, rel=1e-12)
+    value = f.rom_eval([1, 2], [dx, dy])
+    assert isinstance(value, float)
+    assert value == pytest.approx(expected, rel=1e-12)
 
 # end function
 # --------------------------------------------------------------------------------------------------------
@@ -395,15 +399,16 @@ def test_rom_eval_basis_order_and_omitted_basis():
     dx, dy = 0.15, -0.1
     f = _bivariate_number()
 
-    ordered = float(f.rom_eval([1, 2], [dx, dy]).real)
-    swapped = float(f.rom_eval([2, 1], [dy, dx]).real)
+    ordered = f.rom_eval([1, 2], [dx, dy])
+    swapped = f.rom_eval([2, 1], [dy, dx])
+    assert isinstance(ordered, float)
     assert swapped == pytest.approx(ordered, rel=1e-14)
 
-    only_x = float(f.rom_eval([1], [dx]).real)
-    only_x_explicit = float(f.rom_eval([1, 2], [dx, 0.0]).real)
+    only_x = f.rom_eval([1], [dx])
+    only_x_explicit = f.rom_eval([1, 2], [dx, 0.0])
     assert only_x == pytest.approx(only_x_explicit, rel=1e-14)
 
-    array_deltas = float(f.rom_eval([1, 2], np.array([dx, dy])).real)
+    array_deltas = f.rom_eval([1, 2], np.array([dx, dy]))
     assert array_deltas == pytest.approx(ordered, rel=1e-14)
 
 # end function

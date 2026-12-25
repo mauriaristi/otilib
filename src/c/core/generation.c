@@ -133,6 +133,29 @@ imdir_t* dhelp_fill_multtabl(ord_t order, ord_t table, dhelpl_t dhl){
 // ----------------------------------------------------------------------------------------------------
 
 // ****************************************************************************************************
+static pthread_mutex_t dhelp_multtabl_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void dhelp_ensure_multtabl(ord_t ord_res, ord_t ord_small, dhelpl_t dhl){
+
+    imdir2d_t* p_tabl = &dhl.p_dh[ord_res-1].p_multtabls[ord_small-1];
+    imdir_t*   p_arr;
+
+    pthread_mutex_lock(&dhelp_multtabl_lock);
+
+    if (__atomic_load_n(&p_tabl->p_arr, __ATOMIC_ACQUIRE) == NULL){
+
+        // Fill into a local array; other threads only see the complete table.
+        p_arr = dhelp_fill_multtabl(ord_res, ord_small-1, dhl);
+        __atomic_store_n(&p_tabl->p_arr, p_arr, __ATOMIC_RELEASE);
+
+    }
+
+    pthread_mutex_unlock(&dhelp_multtabl_lock);
+
+}
+// ----------------------------------------------------------------------------------------------------
+
+// ****************************************************************************************************
 void dhelp_precompute_fulldir(ord_t order, bases_t nbases, dhelpl_t* dhl){
 
     ndir_t ndirs = dhelp_comb(order+nbases-1,order);

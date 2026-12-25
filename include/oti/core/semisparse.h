@@ -521,21 +521,20 @@ int sshelp_global_to_local(imdir_t idx, ord_t p, const bases_t* bases, bases_t k
 /**
  * @brief Chooses the product-index source for an (order p, order q) pair over k local bases.
  *
- * Uses the global multiplication table of order p+q (built on first use by dhelp_get_multtabl())
- * when p+q <= dhl.ndh and k <= Nbasis(p+q); every row and column index of the local sub-block is
- * then inside the table, which avoids the out-of-range read of PLAN-lazy-nbasis.md.
+ * Reuses an already-materialized global multiplication table of order p+q (without triggering
+ * dhelp_get_multtabl()) only when p+q <= dhl.ndh, k <= Nbasis(p+q), and the table stride is
+ * compact relative to k (shape[1] <= 4 * N_max(p,q)(k)).
  *
- * Otherwise (k beyond the global table's reach, the common case at high k and mid orders) looks up
- * or lazily builds a local table for (k, min(p,q), max(p,q)), cached for the process: entries are
- * `T[i*Nq + j]` = local index of the product of the order-min(p,q) direction i and the
- * order-max(p,q) direction j, `stride` = N_max(p,q)(k), `transpose` set when p > q -- the same
- * indexing contract as the global sub-block. The table is built once per distinct (k, p, q) with
- * the rank method (sshelp_prod_rank()) and reused by every later call; building is skipped, and
- * p_tab stays NULL (the caller falls back to sshelp_prod_rank() per pair, as before), once the
- * cache's total size would exceed its memory budget (SSHELP_CACHE_DEFAULT_MB, overridden by the
- * OTI_SS_TABLE_CACHE_MB environment variable, in MiB). Thread-safe: double-checked, atomic
- * acquire/release per cache entry, building under a named omp critical section, like
- * dhelp_get_multtabl() (include/oti/core/dhelp_inline.h).
+ * Otherwise looks up or lazily builds a compact local table for (k, min(p,q), max(p,q)), cached
+ * for the process: entries are `T[i*Nq + j]` = local index of the product of the order-min(p,q)
+ * direction i and the order-max(p,q) direction j, `stride` = N_max(p,q)(k), `transpose` set when
+ * p > q -- the same indexing contract as the global sub-block. The table is built once per
+ * distinct (k, p, q) with the rank method (sshelp_prod_rank()) and reused by every later call;
+ * building is skipped, and p_tab stays NULL (the caller falls back to sshelp_prod_rank() per pair,
+ * as before), once the cache's total size would exceed its memory budget
+ * (SSHELP_CACHE_DEFAULT_MB, overridden by the OTI_SS_TABLE_CACHE_MB environment variable, in MiB).
+ * Thread-safe: double-checked, atomic acquire/release per cache entry, building under a pthread
+ * mutex, like dhelp_get_multtabl() (include/oti/core/dhelp_inline.h).
  *
  * @param[in] k   Number of local bases.
  * @param[in] p   Order of the first operand, p >= 1.

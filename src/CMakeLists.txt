@@ -3,158 +3,75 @@
 # Created by:
 # Mauricio Aristizabal Cano
 # Date: June 12 2018
-# Last Modified: June 18 2024
-#
 
-
-
-
-
-
-# -------------------------------------------------------------------
-# --------------------------- BUILD OTI -----------------------------
-# -------------------------------------------------------------------
-
-# add_subdirectory (fortran "${PROJECT_BINARY_DIR}/lib/fortran/")
-
-# set (CMAKE_C_COMPILER "/usr/bin/clang")
-# set(CMAKE_MACOSX_RPATH 1)
-
-
-if(APPLE)
-    # This is for the case of apple macOS
-    # SET(GCC_COVERAGE_COMPILE_FLAGS "-arch i386 -arch x86_64 -g -fwrapv -O3 -Wall -Wstrict-prototypes")
-    # SET(GCC_COVERAGE_COMPILE_FLAGS "-fPIC -g -fwrapv -O3 -Wall -Wstrict-prototypes -arch x86_64 ${OpenMP_EXTRA_INLCUDE_FLAGS}")
-    SET(GCC_COVERAGE_COMPILE_FLAGS "-fPIC -fwrapv -O3 -Wall ${OpenMP_EXTRA_INCLUDE_FLAGS}")
-    SET(GCC_COVERAGE_LINK_FLAGS "${OpenMP_EXTRA_LINK_FLAGS} ")
-  
-elseif(WIN32)
-    # This is for the case of Windows (MinGW-w64 GCC); -fPIC does not apply to DLLs.
-    SET(GCC_COVERAGE_COMPILE_FLAGS "-fwrapv -O3 -Wall")
-    SET(GCC_COVERAGE_LINK_FLAGS "")
-
-elseif(UNIX)
-    # This is for the case of Unix (Linux systems.)
-    SET(GCC_COVERAGE_COMPILE_FLAGS "-fPIC -fwrapv -O3 -Wall")
-    SET(GCC_COVERAGE_LINK_FLAGS "")
-    # SET(GCC_COVERAGE_COMPILE_FLAGS "-fPIC -fwrapv -Ofast -Wall -Wstrict-prototypes")
-endif(APPLE)
-
-
-
-
-
-
-add_definitions(${GCC_COVERAGE_COMPILE_FLAGS})
 # C-only diagnostics: gfortran warns on every file if this reaches the Fortran compiler.
-add_compile_options($<$<COMPILE_LANGUAGE:C>:-Wstrict-prototypes>)
-SET(CMAKE_EXE_LINKER_FLAGS  "${CMAKE_EXE_LINKER_FLAGS} ${GCC_COVERAGE_LINK_FLAGS}")
+add_compile_options(
+  $<$<COMPILE_LANGUAGE:C>:-Wall>
+  $<$<COMPILE_LANGUAGE:C>:-Wstrict-prototypes>
+)
 
+include_directories(
+  "${PROJECT_SOURCE_DIR}/include"
+  "${OTI_GENERATED_INCLUDE_DIR}"
+  "${PROJECT_SOURCE_DIR}/src/c"
+)
 
-
-include_directories (   "${PROJECT_SOURCE_DIR}/include"
-                        "${OTI_GENERATED_INCLUDE_DIR}"
-                        "${PROJECT_SOURCE_DIR}/src/c"
-                        )
-
-# Add directories to link.
-link_directories (    
-    "${PROJECT_BINARY_DIR}/lib"
-    )
+link_directories("${PROJECT_BINARY_DIR}/lib")
 
 # =========================================================================
 #                Setup Fortran compilation
 # =========================================================================
 
-add_library (master_parameters STATIC 
-    fortran/static/master_parameters.f90
-)
-
-add_library (real_utils STATIC 
-    fortran/static/real_utils.f90
-)
-
-target_link_libraries(master_parameters 
-    ${LINK_TARGET_OMP_Fortran}
-)
-
-target_link_libraries(real_utils master_parameters 
-    ${LINK_TARGET_OMP_Fortran}
-)
-
-
-file(GLOB static_f90 
-    fortran/static/oti*.f90
-    fortran/static/real_utils.f90
-    fortran/static/master_parameters.f90 
+# Each Fortran module is compiled by exactly one target per module directory: two targets writing the
+# same .mod file race in a parallel build. otistatic owns master_parameters and real_utils of the
+# static family; the other static targets link otistatic to use them.
+file(GLOB static_f90
+  fortran/static/oti*.f90
+  fortran/static/real_utils.f90
+  fortran/static/master_parameters.f90
 )
 
 file(GLOB sparse_f
-    fortran/sparse/soti_n1.f90
-    fortran/core/oti_core.f90
-    fortran/core/real_utils.f90
-    fortran/core/master_parameters.f90 
+  fortran/sparse/soti_n1.f90
+  fortran/core/oti_core.f90
+  fortran/core/real_utils.f90
+  fortran/core/master_parameters.f90
 )
 
-file(GLOB cwrap_f90 
-    fortran/static/cwrap*.f90
-    )
+file(GLOB cwrap_f90
+  fortran/static/cwrap*.f90
+)
 
 # The generated oti_version module is compiled into both Fortran families. It declares PARAMETERs
 # only, so the duplication costs no symbols; each family emits its own .mod into its own module
 # directory (see the module output note below).
-SET(OTI_Fortran_VERSION_SRC "${OTI_GENERATED_SOURCE_DIR}/oti_version.f90")
+set(OTI_Fortran_VERSION_SRC "${OTI_GENERATED_SOURCE_DIR}/oti_version.f90")
 
-add_library (otistatic STATIC
-    ${static_f90}
-    ${OTI_Fortran_VERSION_SRC}
+add_library(otistatic STATIC
+  ${static_f90}
+  ${OTI_Fortran_VERSION_SRC}
 )
 
-add_library (otifsparse STATIC
-    ${sparse_f}
-    ${OTI_Fortran_VERSION_SRC}
+add_library(otifsparse STATIC
+  ${sparse_f}
+  ${OTI_Fortran_VERSION_SRC}
 )
 
-
-add_library (oticwrap STATIC 
-    ${cwrap_f90}
+add_library(oticwrap STATIC
+  ${cwrap_f90}
 )
 
-target_link_libraries(otistatic
-    ${LINK_TARGET_OMP_Fortran})
+target_link_libraries(oticwrap otistatic)
 
-target_link_libraries(otifsparse
-    ${LINK_TARGET_OMP_Fortran})
-
-target_link_libraries(oticwrap
-    otistatic
-    ${LINK_TARGET_OMP_Fortran})
-
-
-# C-callable LAPACK / BLAS wrappers (BIND(C) external subroutines, no module). Every C consumer of
-# LAPACK goes through them; LAPACK::LAPACK comes from find_package(LAPACK) in the root CMakeLists.
-add_library (otilapack STATIC
-    fortran/core/oti_lapack.f90
+file(GLOB array_interface_f90
+  fortran/experimental/array_interface*.f90
 )
 
-target_link_libraries(otilapack PUBLIC
-    LAPACK::LAPACK)
-
-
-file(GLOB array_interface_f90 
-    fortran/experimental/array_interface*.f90
-    fortran/static/real_utils.f90
-    fortran/static/master_parameters.f90 
+add_library(otiarrinter STATIC
+  ${array_interface_f90}
 )
 
-add_library (otiarrinter STATIC 
-    ${array_interface_f90}
-)
-target_link_libraries(otiarrinter
-    oticwrap
-    otistatic
-    ${LINK_TARGET_OMP_Fortran})
-
+target_link_libraries(otiarrinter oticwrap otistatic)
 
 # -------------------------------------------------------------------
 # Fortran module output directories.
@@ -167,222 +84,153 @@ target_link_libraries(otiarrinter
 # its own directory and propagate it to consumers via PUBLIC includes.
 # -------------------------------------------------------------------
 
-SET(OTI_Fortran_MODDIR_STATIC "${PROJECT_BINARY_DIR}/lib/mod_static")
-SET(OTI_Fortran_MODDIR_SPARSE "${PROJECT_BINARY_DIR}/lib/mod_sparse")
+set(OTI_Fortran_MODDIR_STATIC "${PROJECT_BINARY_DIR}/lib/mod_static")
+set(OTI_Fortran_MODDIR_SPARSE "${PROJECT_BINARY_DIR}/lib/mod_sparse")
 
-foreach(oti_f_target master_parameters real_utils otistatic oticwrap otiarrinter)
-
-    set_target_properties(${oti_f_target} PROPERTIES
-        Fortran_MODULE_DIRECTORY "${OTI_Fortran_MODDIR_STATIC}")
-    target_include_directories(${oti_f_target} PUBLIC
-        "${OTI_Fortran_MODDIR_STATIC}")
-
+foreach(oti_f_target otistatic oticwrap otiarrinter)
+  set_target_properties(${oti_f_target} PROPERTIES
+    Fortran_MODULE_DIRECTORY "${OTI_Fortran_MODDIR_STATIC}")
+  target_include_directories(${oti_f_target} PUBLIC
+    "${OTI_Fortran_MODDIR_STATIC}")
 endforeach()
 
 set_target_properties(otifsparse PROPERTIES
-    Fortran_MODULE_DIRECTORY "${OTI_Fortran_MODDIR_SPARSE}")
+  Fortran_MODULE_DIRECTORY "${OTI_Fortran_MODDIR_SPARSE}")
 target_include_directories(otifsparse PUBLIC
-    "${OTI_Fortran_MODDIR_SPARSE}")
+  "${OTI_Fortran_MODDIR_SPARSE}")
 
+set(ISOCBIND_Fortran_LFLAG "")
+if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+  # Allow unrestricted line lengths when compiling generated Fortran with gfortran.
+  target_compile_options(otistatic PRIVATE -ffree-line-length-0)
+  target_compile_options(otiarrinter PRIVATE -ffree-line-length-0)
 
-if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
-    # Add free length of lines to compile fortran with gfortran.
-    target_compile_options(otistatic 
-        PRIVATE
-        -ffree-line-length-0
-        )
-    target_compile_options(otiarrinter 
-        PRIVATE
-        -ffree-line-length-0
-        )
-    # Declare additional link libraries for C-Fortran interface
-    SET(ISOCBIND_Fortran_LFLAG gfortran) 
-
-elseif (CMAKE_C_COMPILER_ID STREQUAL "Intel")
-    # Declare additional link libraries for C-Fortran interface
-    SET(ISOCBIND_Fortran_LFLAG ifcore)
-
-elseif (CMAKE_C_COMPILER_ID STREQUAL "IntelLLVM")
-    # Declare additional link libraries for C-Fortran interface
-    SET(ISOCBIND_Fortran_LFLAG ifcore)
-
-else()
-
-    
+  # otim3n4.f90 alone takes minutes at -O3 on CI and most targets wait for it. In Release, build it
+  # with -O2, the vectorizer and -O3's inlining limits (added after -O3, so -O2 wins): about half the
+  # compile time, and equal or better run time on every operation measured. Only this file: some
+  # operations of the smaller types (division, sin) get up to 1.5x slower with these flags.
+  set_source_files_properties(fortran/static/otim3n4.f90 PROPERTIES COMPILE_OPTIONS
+    "$<$<CONFIG:Release>:-O2;-ftree-vectorize;--param=max-inline-insns-auto=30;--param=early-inlining-insns=14;--param=inline-min-speedup=15>")
+  set(ISOCBIND_Fortran_LFLAG gfortran)
+elseif(CMAKE_Fortran_COMPILER_ID STREQUAL "Intel"
+       OR CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM")
+  set(ISOCBIND_Fortran_LFLAG ifcore)
 endif()
-
-
-
-
-
-
-
-
 
 # =========================================================================
 #                Setup C library compilation
 # =========================================================================
 
-add_library (oti    c/version.c
-                    c/core.c
-                    c/real.c
-                    c/dense.c
-                    c/sparse.c
-                    c/semisparse.c
-                    c/static.c
-                    c/fem.c
-                    )
+if(OTI_SHARED_LIB)
+  set(_oti_lib_type SHARED)
+else()
+  set(_oti_lib_type STATIC)
+endif()
 
+add_library(oti ${_oti_lib_type}
+  c/version.c
+  c/core.c
+  c/core/exec.c
+  c/core/meta.c
+  c/core/lapack.c
+  c/core/lapack_provider.c
+  c/core/tangent.c
+  c/real_ndarray.c
+  c/real.c
+  c/full/dense.c
+  c/full/sparse.c
+  c/full/semisparse.c
+  c/diagonal/semisparse.c
+  c/diagonal/dense.c
+  c/static.c
+  c/fem.c
+)
 
-                    
+set_target_properties(oti PROPERTIES
+  C_STANDARD 99
+  C_STANDARD_REQUIRED ON
+  C_EXTENSIONS OFF
+)
 
+# Legacy C translation units keep -fwrapv; the ndarray/exec/meta/lapack TUs below override it with
+# -ffp-contract=off;-fno-wrapv so signed overflow remains visible to UBSan and rounding is fixed
+# across platforms (PLAN-ndarray-contracts.md S12, 2.3, 8.3, 8.6).
+target_compile_options(oti PRIVATE $<$<COMPILE_LANGUAGE:C>:-fwrapv>)
+set_source_files_properties(
+  c/real_ndarray.c
+  c/core/exec.c
+  c/core/meta.c
+  c/core/lapack.c
+  c/core/lapack_provider.c
+  c/core/tangent.c
+  c/diagonal/semisparse.c
+  c/diagonal/dense.c
+  PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-wrapv"
+)
 
-if(APPLE)
-    # SET_TARGET_PROPERTIES(oti PROPERTIES LINK_FLAGS "-arch i386 -arch x86_64")
-    # SET_TARGET_PROPERTIES(oti PROPERTIES LINK_FLAGS "-arch x86_64")
-    SET_TARGET_PROPERTIES(oti PROPERTIES LINK_FLAGS "-arch arm64")
-elseif(UNIX)
-    SET_TARGET_PROPERTIES(oti PROPERTIES LINK_FLAGS "")
-endif(APPLE)    
+target_include_directories(oti
+  PUBLIC
+    "${PROJECT_SOURCE_DIR}/include"
+    "${OTI_GENERATED_INCLUDE_DIR}"
+  PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/c"
+)
 
-# Link to math libraries
-# Keyword (PUBLIC) form: CMake rejects mixing it with the plain form for one target, and PUBLIC
-# propagates otilapack / LAPACK::LAPACK to every executable that links oti.
-target_link_libraries(oti PUBLIC
-    m  oticwrap otistatic otilapack ${ISOCBIND_Fortran_LFLAG}
-    ${LINK_TARGET_OMP_C})
+if(OTI_SHARED_LIB)
+  # One shared liboti holds process globals (__PY_ERROR_OTI_EXIT, ndb_tls_arena, sshelp/dhelp
+  # caches, oti_ctx, LAPACK provider probe) for every Cython extension module.
+  target_link_libraries(oti
+    PUBLIC
+      m ${CMAKE_DL_LIBS} Threads::Threads ${LINK_TARGET_OMP_C}
+    PRIVATE
+      oticwrap otistatic LAPACK::LAPACK ${ISOCBIND_Fortran_LFLAG}
+  )
 
-# -------------------------------------------------------------------
-# --------------------------- BUILD OTI -----------------------------
-# -------------------------------------------------------------------
+  # On Linux ELF, bind internal function calls within liboti.so directly instead of routing
+  # cross-TU calls through the PLT (macOS Mach-O two-level namespace already does this).
+  if(UNIX AND NOT APPLE)
+    target_link_options(oti PRIVATE -Wl,-Bsymbolic-functions)
+  endif()
 
+  if(APPLE)
+    set(_oti_rpath_origin "@loader_path")
+  else()
+    set(_oti_rpath_origin "$ORIGIN")
+  endif()
 
+  if(OTI_BUILD_PYTHON)
+    set(_oti_out_dir "${PROJECT_BINARY_DIR}/pyoti")
+    set(_oti_install_dir "pyoti")
+  else()
+    set(_oti_out_dir "${PROJECT_BINARY_DIR}/lib")
+    set(_oti_install_dir "lib")
+  endif()
 
-# COMPILER / LINKER FLAGS.
+  set_target_properties(oti PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${_oti_out_dir}"
+    RUNTIME_OUTPUT_DIRECTORY "${_oti_out_dir}"
+    BUILD_RPATH "${_oti_rpath_origin}"
+    INSTALL_RPATH "${_oti_rpath_origin}"
+  )
 
-# To compile with linux uncomment the following line
-# SET(GCC_COVERAGE_COMPILE_FLAGS "-g -fwrapv -O3 -Wall -Wstrict-prototypes ")
-# SET(GCC_COVERAGE_LINK_FLAGS "")
-
-add_definitions(${GCC_COVERAGE_COMPILE_FLAGS})
-
-SET(CMAKE_EXE_LINKER_FLAGS  "${CMAKE_EXE_LINKER_FLAGS} ${GCC_COVERAGE_LINK_FLAGS}")
-
-# SET(CMAKE_OSX_DEPLOYMENT_TARGET 12.1)
-
-include_directories ("${PROJECT_SOURCE_DIR}/include")
-
-
-
-
-# BUILD EXAMPLES:
-
-
-
-# # -------------------------------------------------------------------
-# # ------------------------- BUILD OTIFEM ----------------------------
-# # -------------------------------------------------------------------
-
-# # set (CMAKE_C_COMPILER "/usr/bin/clang")
-# # set(CMAKE_MACOSX_RPATH 1)
-
-# # # The version number.
-# # set (OTIFEM_LIBRARY_VERSION_MAJOR 1)
-# # set (OTIFEM_LIBRARY_VERSION_MINOR 0)
-
-# # set(CMAKE_BUILD_TYPE RELEASE)
-# # set(CMAKE_C_FLAGS_DEBUG "-O2 -g")
-# # set(CMAKE_C_FLAGS_RELEASE "-O3 -Wall")
-
-
-# # SET(GCC_COVERAGE_COMPILE_FLAGS "-arch i386 -arch x86_64 -g -fwrapv -O3 -Wall -Wstrict-prototypes")
-# # add_definitions(${GCC_COVERAGE_COMPILE_FLAGS})
-
-# # SET(CMAKE_OSX_DEPLOYMENT_TARGET 10.6)
-
-# include_directories ("${PROJECT_SOURCE_DIR}/include")
-# add_library (otifem        c/otifem.c 
-#                          c/otifem_array.c)
-
-# # To compile with macOs uncomment the following line  
-# #SET_TARGET_PROPERTIES(otifem PROPERTIES LINK_FLAGS "-arch i386 -arch x86_64")
-
-# # To compile with linux uncomment the following line
-# SET_TARGET_PROPERTIES(otifem PROPERTIES LINK_FLAGS "")
-
-
-# target_link_libraries (otifem oti)
-
-
-
-
-# # -------------------------------------------------------------------
-# # ------------------------- BUILD OTIFEM ----------------------------
-# # -------------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-# # -------------------------------------------------------------------
-# # --------------------- BUILD OTILIB - PYTHON -----------------------
-# # -------------------------------------------------------------------
-
-# # 1. Copy python files to the lib directory.
-
-
-# # Change to generate the proper file in compile time.
-
-# FILE(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/tmp_src)
-
-# # Copy the pure python files of the library to the library folder.
-# FILE(COPY  python/whereotilib.py  python/auxFunctions.py
-#   DESTINATION "${PROJECT_BINARY_DIR}/lib/" )
-
-# FILE(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/lib/oti)
-
-# FILE(COPY  python/__init__.py
-#   DESTINATION "${PROJECT_BINARY_DIR}/lib/oti" )
-
-# configure_file (
-#   "${PROJECT_SOURCE_DIR}/src/cython/setup.py.in"
-#   "${PROJECT_BINARY_DIR}/tmp_src/setup.py"
-#   )
-# # include_directories( ${PROJECT_SOURCE_DIR}/include )
-
-# # cython_add_module( otilib cython/otilib.pyx)
-
-# ADD_CUSTOM_TARGET(otipython-core ALL
-#   DEPENDS oti)
-
-# # # 2. Execute Cython setup call 
-# ADD_CUSTOM_COMMAND (
-#   TARGET     otipython-core
-#   # POST_BUILD
-#   # COMMAND    CFLAGS="-I${PROJECT_SOURCE_DIR}/include" 
-#   #            LDFLAGS="-L${PROJECT_BINARY_DIR}/lib"   
-#   COMMAND python3 ${PROJECT_BINARY_DIR}/tmp_src/setup.py build_ext -b${PROJECT_BINARY_DIR}/lib 
-# )
-# # # CFLAGS="-I../../include" LDFLAGS="-L../../build/lib" python3 setup.py build_ext -b../../build/lib
-# SET(filesToRemove 
-#   ${PROJECT_BINARY_DIR}/lib/oti/*.so 
-#   ${PROJECT_BINARY_DIR}/lib/whereotilib.py
-#   ${PROJECT_BINARY_DIR}/lib/auxFunctions.py
-#   ${PROJECT_BINARY_DIR}/tmp_src/setup.py)
-# set_directory_properties( PROPERTIES ADDITIONAL_MAKE_CLEAN_FILES "whereotilib.py;auxFunctions.py"  )
-
-# # set_property(DIRECTORY "${PROJECT_BINARY_DIR}/tmp_src"
-# #     APPEND PROPERTY ADDITIONAL_MAKE_CLEAN_FILES "setup.py")
-# # set_property(DIRECTORY "${PROJECT_BINARY_DIR}/lib/oti"
-# #     APPEND PROPERTY ADDITIONAL_MAKE_CLEAN_FILES "*.so")
-
-# # -------------------------------------------------------------------
-# # --------------------- BUILD OTILIB - PYTHON -----------------------
-# # -------------------------------------------------------------------
-
-# add_library (static_oti   c/mdnum3.c)
-# target_link_libraries(static_oti oti)
+  if(WIN32)
+    set_target_properties(oti PROPERTIES
+      WINDOWS_EXPORT_ALL_SYMBOLS ON
+      ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib"
+    )
+    if(MINGW)
+      target_link_options(oti PRIVATE -Wl,--export-all-symbols)
+    endif()
+    install(TARGETS oti
+      RUNTIME DESTINATION "${_oti_install_dir}"
+      LIBRARY DESTINATION "${_oti_install_dir}"
+    )
+  else()
+    install(TARGETS oti LIBRARY DESTINATION "${_oti_install_dir}")
+  endif()
+else()
+  target_link_libraries(oti PUBLIC
+    m oticwrap otistatic LAPACK::LAPACK ${CMAKE_DL_LIBS} ${ISOCBIND_Fortran_LFLAG}
+    Threads::Threads ${LINK_TARGET_OMP_C}
+  )
+endif()

@@ -123,12 +123,20 @@ def test_soa_real_and_block_view():
     assert np.array_equal(zero.get_block(semi.rawdir(0, 0)), zero.get_block(0))
     assert view.shape == (2, 3)
     assert view.flags.f_contiguous
-    view[1, 2] = 0.75
+
+    with pytest.raises(ValueError):
+
+        view[1, 2] = 0.75
+
+    # end with
+
+    writable = zero.get_block(1, writeable=True)
+    assert np.shares_memory(writable, view)
+    writable[1, 2] = 0.75
     assert zero[1, 2].get_im(1) == pytest.approx(0.75)
-    reference = weakref.ref(zero)
+    # nd_buffer_t tracks the export natively in C: deleting the parent keeps the view valid.
     del zero
     gc.collect()
-    assert reference() is not None
     assert view[1, 2] == pytest.approx(0.75)
 
 # end function
@@ -240,6 +248,138 @@ def test_soa_input_validation_and_singular_matrix():
         semi.solve(semi.oarrss.from_real(np.zeros((2, 2))), matrix)
 
     # end with
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _full(labels, order, real=2.0):
+    """
+    Build a scalar with every direction over some bases nonzero.
+
+    Parameters
+    ----------
+    labels : sequence of int
+        Base labels.
+    order : int
+        Truncation order.
+    real : float
+        Real part.
+
+    Returns
+    -------
+    ssotinum
+        ``real`` plus the powers 1 to ``order`` of a sum of the bases.
+    """
+
+    step = sum((index + 1.0) * semi.e(label, order=order) for index, label in enumerate(labels))
+    result = semi.number(real, order=order)
+    power = semi.number(1.0, order=order)
+
+    for _ in range(order):
+
+        power = power * step
+        result = result + power
+
+    # end for
+
+    return result
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+def _check_element(element, value):
+    """
+    Compare an element with ``zeros(...) + value``, evaluating both at several points.
+
+    ``rom_eval`` sees every coefficient without a global direction index, which overflows for large
+    labels.
+
+    Parameters
+    ----------
+    element : ssotinum
+        Element read back from an array.
+    value : ssotinum
+        Scalar that was written.
+    """
+
+    expected = (semi.zeros((1,)) + value)[0]
+    labels = sorted(set(element.active_bases) | set(value.active_bases))
+    assert element.real == value.real
+
+    for seed in range(4):
+
+        deltas = np.random.default_rng(seed).uniform(0.3, 1.0, len(labels)).tolist()
+        reference = expected.rom_eval(labels, deltas)
+        assert reference != value.real
+        assert element.rom_eval(labels, deltas) == pytest.approx(reference, rel=1e-12)
+
+    # end for
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+@pytest.mark.parametrize("labels, order", [((1, 2, 3, 5), 4), ((1, 2), 4), ((2, 5), 4), ((2, 5), 2),
+                                           ((4, 9), 3), ((999, 1000), 4), ((999, 1000), 8),
+                                           ((64999, 65000), 5), ((7, 65000), 8)])
+def test_soa_element_assignment_keeps_every_coefficient(labels, order):
+    """
+    Compare array(z), array([z]) and A[i] = z with zeros(...) + z, also over a dense element.
+    """
+
+    value = _full(labels, order)
+    dense = _full((1, 2, 3, 5), 4, real=7.0)
+    _check_element(semi.array(value)[()], value)
+    _check_element(semi.array([value])[0], value)
+
+    array = semi.zeros((3,))
+    array[1] = value
+    _check_element(array[1], value)
+
+    for layout in ("F", "C"):
+
+        array = semi.zeros((2, 3), layout=layout)
+        array[:, :] = dense
+        array[1, 1] = value
+        _check_element(array[1, 1], value)
+        _check_element(array[0, 1], dense)
+        _check_element(array[1, 2], dense)
+
+    # end for
+
+# end function
+# --------------------------------------------------------------------------------------------------------
+
+
+# ********************************************************************************************************
+@pytest.mark.parametrize("layout", ["F", "C"])
+@pytest.mark.parametrize("labels, order", [((1, 2), 4), ((2, 5), 4), ((2, 5), 1)])
+def test_soa_element_assignment_through_view(layout, labels, order):
+    """
+    Write one element of a transposed, stepped view and leave its neighbours unchanged.
+    """
+
+    value = _full(labels, order)
+    dense = _full((1, 2, 3, 5), 4, real=7.0)
+    array = semi.zeros((3, 4), layout=layout)
+    array[:, :] = dense
+    view = array.T[::2, 1:]
+    view[1, 1] = value
+
+    for row in range(3):
+
+        for col in range(4):
+
+            _check_element(array[row, col], value if (row, col) == (2, 2) else dense)
+
+        # end for
+
+    # end for
 
 # end function
 # --------------------------------------------------------------------------------------------------------

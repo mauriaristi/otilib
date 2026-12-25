@@ -1,1584 +1,730 @@
+# Static array class omatm1n10: a thin fixed-(k=1, p=10) subclass of
+# pyoti.dense.omat (PLAN-ndarray.md Phase 10 item 3).
+
+# ****************************************************************************************************
+cdef inline bint _is_real_np(object obj):
+  cdef object dt
+  if not isinstance(obj, np.ndarray):
+    return False
+  dt = (<np.ndarray>obj).dtype
+  return (np.issubdtype(dt, np.floating)
+          or np.issubdtype(dt, np.integer)
+          or np.issubdtype(dt, np.bool_))
+# ----------------------------------------------------------------------------------------------------
 
 
-# ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-# ::::::::::::::::::::::::::::::::::     CLASS  omatm1n10    ::::::::::::::::::::::::::::::::::::::::::::::
-# ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-cdef class omatm1n10:
-  #---------------------------------------------------------------------------------------------------
-  #------------------------------------   DEFINITION OF ATTRIBUTES   ---------------------------------
-  #---------------------------------------------------------------------------------------------------
-  
-  #                                --->      Look in dense.pxd    <---
+# ****************************************************************************************************
+cdef onumm1n10 _otinum_to_static(otinum val):
+  cdef onumm1n10_t out
+  cdef coeff_t* dst = <coeff_t*>&out
+  cdef bases_t k_src = val.num.nact
+  cdef bases_t k_lim = k_src if k_src < 1 else 1
+  cdef ord_t p_src = val.num.act_order
+  cdef ord_t p_lim = p_src if p_src < 10 else 10
+  cdef ord_t p
+  cdef ndir_t cnt, off_s, off_d
 
-  #---------------------------------------------------------------------------------------------------  
+  memset(dst, 0, 11 * sizeof(coeff_t))
+  dst[0] = val.num.re
 
-  #***************************************************************************************************
-  
-  def __init__(self, realArray): 
-    """
-    PURPOSE:      Python level constructor of the omatm1n10 class.
+  if val.num.p_im != NULL and k_lim > 0:
+    for p in range(1, p_lim + 1):
+      cnt = sshelp_ndir_order(k_lim, p)
+      off_s = sshelp_order_offset(k_src, p)
+      off_d = sshelp_order_offset(1, p)
+      memcpy(dst + 1 + off_d, val.num.p_im + off_s, cnt * sizeof(coeff_t))
 
-    DESCRIPTION:  Creates a new matrix, reserving memory Assumes coefficient values to be all zeroes.
-                 
-    """
-    #*************************************************************************************************
-    
-    
-    cdef uint64_t nrows, ncols, i,j
-    cdef ord_t ordi
-    cdef coeff_t val 
+  return onumm1n10.create(&out)
+# ----------------------------------------------------------------------------------------------------
 
-    if isinstance( realArray, np.ndarray):
-      
-      ndim = realArray.ndim
-      
-      if ( ndim >= 3 ):
-      
-        raise ValueError("Only 1D and 2D arrays are supported.")
-      
-      elif ( ndim == 1 ):
-      
-        ncols = 1      
-        nrows = realArray.shape[0]
 
-        self.arr = oarrm1n10_zeros( nrows, ncols)
+# ****************************************************************************************************
+cdef otinum _static_to_otinum(onumm1n10 val):
+  cdef otinum out = otinum.__new__(otinum)
+  cdef coeff_t* src = <coeff_t*>&val.num
+  cdef uint64_t nim = 11 - 1
+  cdef int status
 
-        for i in range(self.arr.nrows):
-      
-          val = realArray[i]
-          oarrm1n10_set_item_i_r( val, i, &self.arr)
-        
-        # end for
-      
-      else: # ndim =2
+  status = oti_create_empty_to(1, 10, &out.num)
+  if status != 0:
+    raise MemoryError("Failed to allocate dense scalar.")
 
-        nrows = realArray.shape[0]
-        ncols = realArray.shape[1]
-        self.arr = oarrm1n10_zeros( nrows, ncols)
+  out.num.re = src[0]
+  if nim > 0 and out.num.p_im != NULL:
+    memcpy(out.num.p_im, src + 1, nim * sizeof(coeff_t))
+    out.num.act_order = 10
 
-        for i in range(self.arr.nrows):      
-          for j in range(self.arr.ncols):
-            
-            val = realArray[i,j]
-            oarrm1n10_set_item_ij_r( val, i, j, &self.arr)
-          
-          # end for        
-        # end for
+  return out
+# ----------------------------------------------------------------------------------------------------
 
-      # end if
-    # end if 
-    
-    self.FLAGS = 1
 
-  #---------------------------------------------------------------------------------------------------
+# ****************************************************************************************************
+cdef omatm1n10 _project_oarr(const oarr_t* src):
+  cdef omatm1n10 out = omatm1n10.__new__(omatm1n10)
+  cdef int32_t ndim = oarr_ndim(src)
+  cdef int64_t shape[32]
+  cdef int32_t d, layout
+  cdef ndarr_t* blk = oarr_blocks(<oarr_t*>src)
+  cdef oarr_t tmp
+  cdef const oarr_t* use_src = src
+  cdef bint have_tmp = False
+  cdef int status
+  cdef uint64_t nelem
+  cdef bases_t k_src, k_lim
+  cdef ord_t p_src, p_lim, p
+  cdef ndir_t cnt, off_s, off_d, bi
+  cdef int64_t sb, db
+  cdef const coeff_t* sdata
+  cdef coeff_t* ddata
 
-  #***************************************************************************************************
-  def __dealloc__(self): 
-    """
-    PURPOSE:      Destructor of the class.                   
-    """
-    #*************************************************************************************************
-    
-    if self.FLAGS != 0:
-      
-      oarrm1n10_free(&self.arr)
+  for d in range(ndim):
+    shape[d] = oarr_shape(src, d)
 
-    # end if 
-    
-  #---------------------------------------------------------------------------------------------------
+  if (blk.flags & ND_C_CONTIG) and not (blk.flags & ND_F_CONTIG):
+    layout = ND_LAYOUT_C
+  else:
+    layout = ND_LAYOUT_F
 
-  #***************************************************************************************************
-  @property
-  def T(self): 
-    """
-    PURPOSE:      Return the transpose of the stored matrix. 
-    """
-    #*************************************************************************************************
-    
-    
-    cdef oarrm1n10_t res 
-      
-    res = oarrm1n10_transpose( &self.arr)
+  if not (blk.flags & (ND_F_CONTIG | ND_C_CONTIG)):
+    oarr_init_empty(&tmp)
+    status = oarr_reshape_copy_to(src, ndim, shape, layout, &tmp)
+    if status != 0:
+      raise MemoryError("Failed to copy strided dense array.")
+    use_src = &tmp
+    have_tmp = True
+  elif (use_src.flags & OARR_CANON):
+    layout = ND_LAYOUT_F
+  elif oarr_bstride(use_src) != <int64_t>oarr_size(use_src):
+    oarr_init_empty(&tmp)
+    status = oarr_reshape_copy_to(src, ndim, shape, layout, &tmp)
+    if status != 0:
+      raise MemoryError("Failed to compact dense array.")
+    use_src = &tmp
+    have_tmp = True
 
-    return omatm1n10.create(&res)
+  status = oarr_zeros_nd_to(1, ndim, shape, layout, 10, &out.arr)
+  if status != 0:
+    if have_tmp:
+      oarr_free(&tmp)
+    raise MemoryError("Failed to allocate omatm1n10.")
 
-  #---------------------------------------------------------------------------------------------------
+  nelem = oarr_size(&out.arr)
+  if nelem > 0:
+    sdata = oarr_data(use_src)
+    ddata = oarr_data(&out.arr)
+    sb = oarr_bstride(use_src)
+    db = oarr_bstride(&out.arr)
+    # Block 0 (real part).
+    memcpy(ddata, sdata, nelem * sizeof(coeff_t))
+    # Overlapping colex prefixes of orders 1..min(p_src, p).
+    k_src = oarr_nact(use_src)
+    k_lim = k_src if k_src < 1 else 1
+    p_src = oarr_act_order(use_src)
+    p_lim = p_src if p_src < 10 else 10
+    if k_lim > 0:
+      for p in range(1, p_lim + 1):
+        cnt = sshelp_ndir_order(k_lim, p)
+        off_s = sshelp_order_offset(k_src, p)
+        off_d = sshelp_order_offset(1, p)
+        for bi in range(cnt):
+          memcpy(ddata + (1 + off_d + bi) * db,
+                 sdata + (1 + off_s + bi) * sb,
+                 nelem * sizeof(coeff_t))
 
-  #***************************************************************************************************
-  @property
-  def shape(self): 
-    """
-    PURPOSE:      Return the shape of the stored matrix. 
-    """
-    #*************************************************************************************************
+  if have_tmp:
+    oarr_free(&tmp)
 
-    return (self.arr.nrows,self.arr.ncols)
+  oarr_set_act_order(&out.arr, 10)
+  return out
+# ----------------------------------------------------------------------------------------------------
 
-  #---------------------------------------------------------------------------------------------------
 
-  #***************************************************************************************************
-  @property
-  def nrows(self): 
-    """
-    PURPOSE:      Return the number of rows of the stored matrix. 
-    """
-    #*************************************************************************************************
-
-    return self.arr.nrows
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  @property
-  def ncols(self): 
-    """
-    PURPOSE:      Return the number of columns of the stored matrix. 
-    """
-    #*************************************************************************************************
-
-    return self.arr.ncols
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  @property
-  def order(self): 
-    """
-    PURPOSE:      Return the shape of the stored matrix. 
-    """
-    #*************************************************************************************************
-
-    return oarrm1n10_get_order(&self.arr)
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  @property
-  def  size(self): 
-    """
-    PURPOSE:      Return the size of array.                
-    """
-    #*************************************************************************************************
-
-    return self.arr.size
-
-  #---------------------------------------------------------------------------------------------------
-  
-  #***************************************************************************************************
-  @property
-  def real(self):
-    """
-    PURPOSE:      Get a numpy array with all coefficients in the real direction.
-
-    """
-    #*************************************************************************************************
-
-    cdef np.ndarray[coeff_t, ndim=2] tmp
-    cdef uint64_t i,j,k
-
-    tmp = np.empty( self.shape , dtype = np.float64)
-
-    for i in range(self.arr.nrows):
-      for j in range(self.arr.ncols):
-        k = j+i*self.arr.ncols
-        tmp[i,j] = self.arr.p_data[k].r
-      # end for 
-    # end for 
-
-    return tmp
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  @staticmethod
-  cdef omatm1n10 create(oarrm1n10_t* arr, uint8_t FLAGS = 1):
-    """
-    PURPOSE:      C-level constructor of the class. Use this when creating objects within 
-                  Cython
-                  
-    """
-    #*************************************************************************************************
-
-    # create new empty object:
-    cdef omatm1n10 mat = <omatm1n10> omatm1n10.__new__(omatm1n10)
-
-    mat.arr = arr[0]
-    mat.FLAGS = FLAGS
-    
-    return mat
-
-  #--------------------------------------------------------------------------------------------------- 
-
-  #*************************************************************************************************** 
-  def short_repr(self):
-    """
-    PURPOSE:      A short representation of the object.
-  
-    """
-    #*************************************************************************************************
-
-    
-
-    out =  "omatm1n10< "
-    out += "shape: "+str(self.shape)+ ", "
-    out += "re:\n"
-    # first print the real part:
-    out += repr( self.real )
-
-    out += ">"
-
+# ****************************************************************************************************
+cdef omatm1n10 _adopt_omat(omat src):
+  cdef omatm1n10 out
+  if (oarr_nact(&src.arr) == 1
+      and oarr_trc_order(&src.arr) == 10
+      and (src.FLAGS & 1)):
+    out = omatm1n10.__new__(omatm1n10)
+    out.arr = src.arr
+    out.FLAGS = 1
+    oarr_init_empty(&src.arr)
+    src.FLAGS = 0
     return out
+  return _project_oarr(&src.arr)
+# ----------------------------------------------------------------------------------------------------
 
-  #--------------------------------------------------------------------------------------------------- 
 
-  #*************************************************************************************************** 
-  def long_repr(self):
-    """
-    PURPOSE:      A short representation of the object.
-  
-    """
-    #*************************************************************************************************
+# ****************************************************************************************************
+cdef inline object _wrap_dense_result(object res):
+  if isinstance(res, omatm1n10):
+    return res
+  if isinstance(res, omat):
+    return _pin_and_adopt(<omat>res)
+  if isinstance(res, otinum):
+    return _otinum_to_static(<otinum>res)
+  return res
+# ----------------------------------------------------------------------------------------------------
 
-    
 
-    cdef np.ndarray[uint64_t, ndim=1] tmp 
+# ****************************************************************************************************
+cdef inline bint _is_static_rhs_supported(object obj):
+  if isinstance(obj, (omatm1n10, onumm1n10, omat, otinum, dmat)):
+    return True
+  if isinstance(obj, number_types) or isinstance(obj, bool):
+    return True
+  if _is_real_np(obj):
+    return True
+  return False
+# ----------------------------------------------------------------------------------------------------
 
-    out =  "omatm1n10< "
-    out += "shape: "+str(self.shape)+ ", "
-    out += "re:\n"
-    # first print the real part:
-    out += repr( self.real )
 
-    out += ">"
+# ****************************************************************************************************
+cdef object _as_dense_operand(object obj):
+  if isinstance(obj, omatm1n10):
+    return obj
+  if isinstance(obj, onumm1n10):
+    return _static_to_otinum(<onumm1n10>obj)
+  if isinstance(obj, dmat):
+    return np.asarray(obj)
+  if isinstance(obj, omat):
+    return _project_oarr(&(<omat>obj).arr)
+  return obj
+# ----------------------------------------------------------------------------------------------------
 
-    return out
 
-  #---------------------------------------------------------------------------------------------------
+# ****************************************************************************************************
+cdef object _static_binary(object op_name, object lhs, object rhs, object out=None):
+  cdef omatm1n10 larr, rarr, oarr
+  cdef onumm1n10 lnum, rnum
+  cdef int status
+  cdef object dl, dr, res, fn
 
-  #*************************************************************************************************** 
-  def list_repr(self):
-    """
-    PURPOSE:      A short representation of the object.
-  
-    """
-    #*************************************************************************************************
+  # Fast paths for canonical 2-D static operations without zero-fill overhead.
+  if out is None:
+    if op_name == "mul":
+      if type(lhs) is omatm1n10 and type(rhs) is omatm1n10:
+        larr = <omatm1n10>lhs
+        rarr = <omatm1n10>rhs
+        if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
+            and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
+            and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_mul_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is onumm1n10 and type(rhs) is omatm1n10:
+        lnum = <onumm1n10>lhs
+        rarr = <omatm1n10>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_mul_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n10 and type(rhs) is onumm1n10:
+        larr = <omatm1n10>lhs
+        rnum = <onumm1n10>rhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_mul_oO_to(&rnum.num, &larr.arr, &oarr.arr)
+          return oarr
+      elif (type(lhs) is float or type(lhs) is int) and type(rhs) is omatm1n10:
+        rarr = <omatm1n10>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_mul_rO_to(<coeff_t>lhs, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n10 and (type(rhs) is float or type(rhs) is int):
+        larr = <omatm1n10>lhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_mul_rO_to(<coeff_t>rhs, &larr.arr, &oarr.arr)
+          return oarr
+    elif op_name == "sum":
+      if type(lhs) is omatm1n10 and type(rhs) is omatm1n10:
+        larr = <omatm1n10>lhs
+        rarr = <omatm1n10>rhs
+        if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
+            and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
+            and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_sum_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is onumm1n10 and type(rhs) is omatm1n10:
+        lnum = <onumm1n10>lhs
+        rarr = <omatm1n10>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_sum_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n10 and type(rhs) is onumm1n10:
+        larr = <omatm1n10>lhs
+        rnum = <onumm1n10>rhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_sum_oO_to(&rnum.num, &larr.arr, &oarr.arr)
+          return oarr
+      elif (type(lhs) is float or type(lhs) is int) and type(rhs) is omatm1n10:
+        rarr = <omatm1n10>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_sum_rO_to(<coeff_t>lhs, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n10 and (type(rhs) is float or type(rhs) is int):
+        larr = <omatm1n10>lhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_sum_rO_to(<coeff_t>rhs, &larr.arr, &oarr.arr)
+          return oarr
+    elif op_name == "sub":
+      if type(lhs) is omatm1n10 and type(rhs) is omatm1n10:
+        larr = <omatm1n10>lhs
+        rarr = <omatm1n10>rhs
+        if ((larr.arr.flags & OARR_CANON) and (rarr.arr.flags & OARR_CANON)
+            and oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_nrows(&larr.arr) == oarr_nrows(&rarr.arr)
+            and oarr_ncols(&larr.arr) == oarr_ncols(&rarr.arr)):
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_sub_OO_to(&larr.arr, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is onumm1n10 and type(rhs) is omatm1n10:
+        lnum = <onumm1n10>lhs
+        rarr = <omatm1n10>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_sub_oO_to(&lnum.num, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n10 and type(rhs) is onumm1n10:
+        larr = <omatm1n10>lhs
+        rnum = <onumm1n10>rhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_sub_Oo_to(&larr.arr, &rnum.num, &oarr.arr)
+          return oarr
+      elif (type(lhs) is float or type(lhs) is int) and type(rhs) is omatm1n10:
+        rarr = <omatm1n10>rhs
+        if (rarr.arr.flags & OARR_CANON) and oarr_ndim(&rarr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&rarr.arr), oarr_ncols(&rarr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_sub_rO_to(<coeff_t>lhs, &rarr.arr, &oarr.arr)
+          return oarr
+      elif type(lhs) is omatm1n10 and (type(rhs) is float or type(rhs) is int):
+        larr = <omatm1n10>lhs
+        if (larr.arr.flags & OARR_CANON) and oarr_ndim(&larr.arr) == 2:
+          oarr = omatm1n10.__new__(omatm1n10)
+          if oarr_empty_to(1, oarr_nrows(&larr.arr), oarr_ncols(&larr.arr),
+                           10, &oarr.arr) != 0:
+            raise MemoryError("Failed to allocate omatm1n10.")
+          oarrm1n10_sub_Or_to(&larr.arr, <coeff_t>rhs, &oarr.arr)
+          return oarr
+    elif op_name == "dot" or op_name == "matmul":
+      if type(lhs) is omatm1n10 and type(rhs) is omatm1n10:
+        larr = <omatm1n10>lhs
+        rarr = <omatm1n10>rhs
+        if (oarr_ndim(&larr.arr) == 2 and oarr_ndim(&rarr.arr) == 2
+            and oarr_ncols(&larr.arr) == oarr_nrows(&rarr.arr)):
+          oarr = omatm1n10.__new__(omatm1n10)
+          with nogil:
+            status = oarr_matmul_OO_to(&larr.arr, &rarr.arr, &oarr.arr, dhl)
+          if status == 0:
+            oarr_set_act_order(&oarr.arr, 10)
+            return oarr
 
-    
+  dl = _as_dense_operand(lhs)
+  dr = _as_dense_operand(rhs)
 
-    cdef uint64_t i,j 
-    cdef onumm1n10 tmp
+  # dot delegates to _dense.dot directly (convert real numpy arrays first so _dense.dot never
+  # falls back to Python lhs @ rhs on an omatmXnY subclass).
+  if op_name == "dot":
+    if isinstance(dl, np.ndarray) and _is_real_np(dl):
+      dl = _dense.array(dl, nbases=0, order=0)
+    if isinstance(dr, np.ndarray) and _is_real_np(dr):
+      dr = _dense.array(dr, nbases=0, order=0)
+    if out is not None:
+      _dense.dot(dl, dr, out=out)
+      if isinstance(out, omatm1n10) and not oarr_is_view(&(<omatm1n10>out).arr):
+        oarr_set_act_order(&(<omatm1n10>out).arr, 10)
+      return out
+    return _wrap_dense_result(_dense.dot(dl, dr))
 
-    out =  "omatm1n10< "
-    out += "shape: "+str(self.shape)+ ", \n"
-
-    for j in range(self.arr.ncols):
-      out += " - Column " + str(j) +"\n"
-      for i in range(self.arr.nrows):
-
-        out += "({0:d},{1:d}) ".format(i,j)
-         
-        out += self[i,j].__str__()
-        out += "\n"
-
-      # end for 
-    # end for 
-
-    out += ">"
-
-    return out
-
-  #---------------------------------------------------------------------------------------------------
-
-  #*************************************************************************************************** 
-  def __repr__(self):
-    """
-    PURPOSE:      Representation of the object.
-  
-    """
-    #*************************************************************************************************
-
-    
-  
-    cdef onumm1n10_t d_onumm1n10
-    cdef onumm1n10   onumm1n10
-    
-    out  = self.list_repr()
-    # out=""
-
-    # out += "["
-    # for i in range(self.arr.nrows):
-    #   out += "["
-    #   for j in range(self.arr.ncols):
-    #     d_onumm1n10 = oarrm1n10_get_item_ij(&self.arr, i, j)
-    #     out+= (onumm1n10.create(&d_onumm1n10,FLAGS=0)).__str__()+", "
-    #   # end for 
-    #   out = out[:-2] + "],\n"
-    # # end for 
-    # out =out[:-2] + "]"
-    return out
-
-  #--------------------------------------------------------------------------------------------------- 
-  
-
-  #***************************************************************************************************
-  def __str__(self):
-    """
-    PURPOSE:      Create a string representation of the object.    
-    """
-    #*************************************************************************************************
-    
-  
-    cdef onumm1n10_t d_onumm1n10
-    cdef onumm1n10   onumm1n10
-
-    out  = self.list_repr()
-
-    # out += "["
-    # for i in range(self.arr.nrows):
-    #   out += "["
-    #   for j in range(self.arr.ncols):
-    #     d_onumm1n10 = oarrm1n10_get_item_ij(&self.arr, i, j)
-    #     out+= (onumm1n10.create(&d_onumm1n10,FLAGS=0)).__str__()+", "
-    #   # end for 
-    #   out = out[:-2] + "],\n"
-    # # end for 
-    # out =out[:-2] + "]"
-    return out
-
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
-  def  __getitem__(self, val):
-    """
-    PURPOSE: Get the value of an element of the item.
-    """
-    #*************************************************************************************************
-    
-    
-
-    cdef onumm1n10_t ores
-    cdef oarrm1n10_t   Ores
-    cdef object res = None
-    cdef int64_t starti, stopi, stepi
-    cdef int64_t startj, stopj, stepj
-
-    tval = type(val)
-    
-    if tval == int:
-      
-      # This is a slice
-      if val < self.arr.nrows:
-        
-        starti, stopi, stepi = slice( val, val+1, None).indices( self.arr.nrows )
-        startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
-
-        Ores = oarrm1n10_get_slice( &self.arr, starti, stopi, stepi, startj, stopj, stepj)
-        res  = omatm1n10.create(&Ores)
-
+  # out is None: call omat's base-class dunders directly so _dense.sum/sub/mul/div/matmul
+  # never recurse back into omatmXnY's Python operator methods.
+  if out is None:
+    if isinstance(dl, omat):
+      if op_name == "sum":
+        res = omat.__add__(dl, dr)
+      elif op_name == "sub":
+        res = omat.__sub__(dl, dr)
+      elif op_name == "mul":
+        res = omat.__mul__(dl, dr)
+      elif op_name == "div":
+        res = omat.__truediv__(dl, dr)
+      elif op_name == "matmul":
+        res = omat.__matmul__(dl, dr)
       else:
-
-        raise IndexError("Index out of bounds.")
-
-      # end if 
-
-    #   ores = oarrm1n10_get_item_ij( &self.arr, val[0], val[1])
-    #   res  = onumm1n10.create( &ores, FLAGS = 0 )
-
-    elif tval == slice: #slice of multiple items
-      
-      # print(val)
-      # This is a slice
-      starti, stopi, stepi = val.indices( self.arr.nrows )
-      startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
-
-      # print("i: ( {0}, {1}, {2})".format(starti, stopi, stepi) )
-      # print("j: ( {0}, {1}, {2})".format(startj, stopj, stepj) )
-
-      Ores = oarrm1n10_get_slice( &self.arr, starti, stopi, stepi, startj, stopj, stepj)
-      res  = omatm1n10.create(&Ores)
-    
-    elif tval == tuple:
-      
-      if len(val) == 2:
-
-        tval0 = type(val[0])
-        tval1 = type(val[1])
-
-        if   tval0 == int and tval1 == int:
-          
-          # print("Case 1")
-          if val[0] < self.arr.nrows and val[1] < self.arr.ncols:
-          
-            ores = oarrm1n10_get_item_ij( &self.arr, val[0], val[1])
-            res = onumm1n10.create(&ores, FLAGS = 0)        
-          
-          else:
-
-            raise IndexError("Index out of bounds.")
-
-          # end if 
-
-        elif tval0 == int and tval1 == slice:
-
-          # print("Case 2")
-          if val[0] < self.arr.nrows:
-
-            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( self.arr.nrows )
-            startj, stopj, stepj = val[1].indices( self.arr.ncols )
-
-            Ores = oarrm1n10_get_slice( &self.arr, starti, stopi, stepi, startj, stopj, stepj)
-            res  = omatm1n10.create(&Ores)  
-
-          else:
-
-            raise IndexError("Index out of bounds.")
-
-          # end if 
-
-        elif tval0 == slice and tval1 == int:
-
-          # print("Case 3")
-          if val[1] < self.arr.ncols:
-
-            starti, stopi, stepi = val[0].indices( self.arr.nrows )
-            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( self.arr.ncols )
-
-            Ores = oarrm1n10_get_slice( &self.arr, starti, stopi, stepi, startj, stopj, stepj)
-            res  = omatm1n10.create(&Ores)  
-
-          else:
-
-            raise IndexError("Index out of bounds.")
-
-          # end if 
-
-        elif tval0 == slice and tval1 == slice:
-
-          # print("Case 3")
-          starti, stopi, stepi = val[0].indices( self.arr.nrows )
-          startj, stopj, stepj = val[1].indices( self.arr.ncols )
-
-          Ores = oarrm1n10_get_slice( &self.arr, starti, stopi, stepi, startj, stopj, stepj)
-          res  = omatm1n10.create(&Ores) 
-
-        else:
-
-          raise IndexError("ERROR: double index ( , ) only integers, slices (`:`) are valid indices")
-
-        # end if 
-
+        return getattr(_dense, op_name)(dl, dr)
+    elif isinstance(dr, omat):
+      if op_name == "sum":
+        res = omat.__radd__(dr, dl)
+      elif op_name == "sub":
+        res = omat.__rsub__(dr, dl)
+      elif op_name == "mul":
+        res = omat.__rmul__(dr, dl)
+      elif op_name == "div":
+        res = omat.__rtruediv__(dr, dl)
+      elif op_name == "matmul":
+        res = omat.__rmatmul__(dr, dl)
       else:
-
-        raise IndexError("ERROR: Getting integration points by index is not yet supported.")
-
-      # end if 
-
+        return getattr(_dense, op_name)(dl, dr)
     else:
+      return getattr(_dense, op_name)(dl, dr)
+    if res is NotImplemented:
+      return NotImplemented
+    return _wrap_dense_result(res)
 
-      raise IndexError("ERROR: only integers, slices (`:`) are valid indices")
+  # out is not None:
+  if op_name == "matmul":
+    if isinstance(dl, omat) and isinstance(dr, omat):
+      _dense.matmul(dl, dr, out=out)
+    else:
+      if isinstance(dl, omat):
+        res = omat.__matmul__(dl, dr)
+      elif isinstance(dr, omat):
+        res = omat.__rmatmul__(dr, dl)
+      else:
+        res = NotImplemented
+      if res is NotImplemented:
+        raise TypeError("Unsupported matmul operation between {0} and {1}.".format(type(lhs), type(rhs)))
+      out[...] = res
+  else:
+    fn = getattr(_dense, op_name)
+    fn(dl, dr, out=out)
+  if isinstance(out, omatm1n10) and not oarr_is_view(&(<omatm1n10>out).arr):
+    oarr_set_act_order(&(<omatm1n10>out).arr, 10)
+  return out
+# ----------------------------------------------------------------------------------------------------
 
-    # end if
 
+# ****************************************************************************************************
+cdef object _pin_and_adopt(omat src):
+  if not oarr_is_view(&src.arr):
+    oarr_set_act_order(&src.arr, 10)
+  return _adopt_omat(src)
+# ----------------------------------------------------------------------------------------------------
+
+
+# ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+# ::::::::::::::::::::::::::::::::     CLASS  omatm1n10    ::::::::::::::::::::::::::::::::::::::::
+# ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+cdef class omatm1n10(omat):
+  """
+  Fixed-(k=1, p=10) dense SoA static array.
+
+  Subclasses ``pyoti.dense.omat``: inherits n-D shapes, NumPy indexing, tracked views, read-only
+  ``.real`` / ``get_block``, buffer protocol, DLPack, ``reserve``, and ``'OTD'`` v2 I/O.
+  """
+
+  # **************************************************************************************************
+  def __init__(self, data=None, layout="F"):
+    cdef omatm1n10 built
+    if data is None:
+      return
+    built = array(data, layout=layout)
+    if self.FLAGS & 1:
+      oarr_free(&self.arr)
+    self.arr = built.arr
+    self.FLAGS = built.FLAGS
+    oarr_init_empty(&built.arr)
+    built.FLAGS = 0
+  # --------------------------------------------------------------------------------------------------
+
+  # **************************************************************************************************
+  @staticmethod
+  cdef omatm1n10 create(oarrm1n10_t* num, uint8_t FLAGS = 1):
+    cdef omatm1n10 res = omatm1n10.__new__(omatm1n10)
+    res.arr = num[0]
+    res.FLAGS = FLAGS
+    if (FLAGS & 1) and not oarr_is_view(&res.arr):
+      oarr_set_act_order(&res.arr, 10)
+    return res
+  # --------------------------------------------------------------------------------------------------
+
+  # **************************************************************************************************
+  @classmethod
+  def zeros(cls, shape, layout="F"):
+    return zeros(shape, layout=layout)
+
+  @classmethod
+  def ones(cls, shape, layout="F"):
+    return ones(shape, layout=layout)
+
+  @classmethod
+  def eye(cls, n, layout="F"):
+    return eye(n, layout=layout)
+
+  @classmethod
+  def from_dense(cls, omat src):
+    return _project_oarr(&src.arr)
+
+  @classmethod
+  def from_sparse(cls, src):
+    cdef omat d = omat.from_sparse(src)
+    return _project_oarr(&d.arr)
+
+  def to_dense(self):
+    return omat.copy(self)
+  # --------------------------------------------------------------------------------------------------
+
+  # **************************************************************************************************
+  def copy(self):
+    return _pin_and_adopt(omat.copy(self))
+
+  @property
+  def T(self):
+    return _adopt_omat(omat.T.__get__(self))
+
+  def transpose(self, out=None):
+    if out is not None:
+      omat.transpose(self, out=out)
+      if isinstance(out, omatm1n10) and not oarr_is_view(&(<omatm1n10>out).arr):
+        oarr_set_act_order(&(<omatm1n10>out).arr, 10)
+      return out
+    return _pin_and_adopt(omat.transpose(self))
+
+  def reshape(self, *shape, order="C"):
+    return _adopt_omat(omat.reshape(self, *shape, order=order))
+
+  def truncate(self, humdir):
+    return _wrap_dense_result(omat.truncate(self, humdir))
+
+  def truncate_order(self, order):
+    return _wrap_dense_result(omat.truncate_order(self, order))
+
+  def extract_im(self, hum_dir):
+    return _wrap_dense_result(omat.extract_im(self, hum_dir))
+
+  def extract_deriv(self, hum_dir):
+    return _wrap_dense_result(omat.extract_deriv(self, hum_dir))
+
+  cpdef get_order_im(self, ord_t order):
+    return get_order_im(order, self)
+  # --------------------------------------------------------------------------------------------------
+
+  # **************************************************************************************************
+  def set_im(self, val, humdir):
+    cdef imdir_t idx
+    cdef ord_t d_ord
+    cdef list bases_list
+    if isinstance(humdir, (int, np.integer)):
+      idx, d_ord = imdir(int(humdir))
+    else:
+      idx, d_ord = imdir(humdir)
+    if d_ord > 10:
+      return
+    if d_ord > 0:
+      bases_list = list(h.get_compact_fulldir(idx, d_ord))
+      if any(b > 1 for b in bases_list):
+        return
+    omat.set_im(self, val, humdir)
+
+  def set_deriv(self, val, humdir):
+    cdef imdir_t idx
+    cdef ord_t d_ord
+    cdef list bases_list
+    if isinstance(humdir, (int, np.integer)):
+      idx, d_ord = imdir(int(humdir))
+    else:
+      idx, d_ord = imdir(humdir)
+    if d_ord > 10:
+      return
+    if d_ord > 0:
+      bases_list = list(h.get_compact_fulldir(idx, d_ord))
+      if any(b > 1 for b in bases_list):
+        return
+    omat.set_deriv(self, val, humdir)
+  # --------------------------------------------------------------------------------------------------
+
+  # **************************************************************************************************
+  def __getitem__(self, key):
+    res = omat.__getitem__(self, key)
+    if isinstance(res, otinum):
+      return _otinum_to_static(<otinum>res)
+    if isinstance(res, omat):
+      return _adopt_omat(<omat>res)
     return res
 
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
-  def __setitem__(self, val, value):
-    """
-    PURPOSE: Set an element of the item to the specified value.
-    """
-    #*************************************************************************************************
-        
-    
-
-    tvalue = type(value)
-
-    if ( tvalue == onumm1n10 ):
-
-      self.__setitem__o( val, value )
-
-    elif ( tvalue == omatm1n10 ):
-
-      self.__setitem__O( val, value )
-
-    elif ( tvalue == dmat ):
-
-      self.__setitem__R( val, value )
-
-    elif ( tvalue in number_types ):
-
-      self.__setitem__r( val, value )
-
-    else:
-
-      raise IndexError("ERROR: Cant set item of type {0} in omatm1n10 object.".format(tvalue))
-
-    # end if 
-
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
-  cdef __setitem__r(self, object val, coeff_t value):
-    """
-    PURPOSE: Set item from real value.
-    """
-    #*************************************************************************************************
-    
-
-    tval = type(val)
-
-    if tval == int:
-      
-      # This is a slice
-      if val < self.arr.nrows:
-        
-        starti, stopi, stepi = slice( val, val+1, None).indices( self.arr.nrows )
-        startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
-
-        oarrm1n10_set_slice_r( value, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-        
-      else:
-        raise IndexError("Index out of bounds.")
-      # end if 
-
-    elif tval == slice: #slice of multiple items
-      
-      # This is a slice
-      starti, stopi, stepi = val.indices( self.arr.nrows )
-      startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
-
-      oarrm1n10_set_slice_r( value, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-    
-    elif tval == tuple:
-      
-      if len(val) == 2:
-
-        tval0 = type(val[0])
-        tval1 = type(val[1])
-
-        if ( tval0 == int and tval1 == int ):
-          
-          if val[0] < self.arr.nrows and val[1] < self.arr.ncols:
-          
-            oarrm1n10_set_item_ij_r( value, val[0], val[1], &self.arr)
-            
-          else:
-            raise IndexError("Index out of bounds.")
-          # end if 
-
-        elif (tval0 == int and tval1 == slice):
-
-          if val[0] < self.arr.nrows:
-
-            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( self.arr.nrows )
-            startj, stopj, stepj = val[1].indices( self.arr.ncols )
-
-            oarrm1n10_set_slice_r( value, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-
-          else:
-            raise IndexError("Index out of bounds.")
-          # end if 
-
-        elif (tval0 == slice and tval1 == int):
-
-          if val[1] < self.arr.ncols:
-
-            starti, stopi, stepi = val[0].indices( self.arr.nrows )
-            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( self.arr.ncols )
-
-            oarrm1n10_set_slice_r(value, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-
-          else:
-            raise IndexError("Index out of bounds.")
-          # end if 
-
-        elif (tval0 == slice and tval1 == slice):
-
-          starti, stopi, stepi = val[0].indices( self.arr.nrows )
-          startj, stopj, stepj = val[1].indices( self.arr.ncols )
-
-          oarrm1n10_set_slice_r( value, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-
-        else:
-          raise IndexError("ERROR: double index ( , ) only integers, slices (`:`) are valid indices")
-        # end if 
-
-      else:
-        raise IndexError("ERROR: Getting integration points by index is not yet supported.")
-      # end if 
-
-    else:
-      raise IndexError("ERROR: only integers, slices (`:`) are valid indices")
-    # end if
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  cdef __setitem__o(self,  object val, onumm1n10 value):
-    """
-    PURPOSE: Set item from onumm1n10 value.
-    """
-    #*************************************************************************************************
-    
-
-    tval = type(val)
-
-    if tval == int:
-      
-      # This is a slice
-      if val < self.arr.nrows:
-        
-        starti, stopi, stepi = slice( val, val+1, None).indices( self.arr.nrows )
-        startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
-
-        oarrm1n10_set_slice_o( &value.num, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-        
-      else:
-
-        raise IndexError("Index out of bounds.")
-
-      # end if 
-
-    elif tval == slice: #slice of multiple items
-      
-      # This is a slice
-      starti, stopi, stepi = val.indices( self.arr.nrows )
-      startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
-
-      oarrm1n10_set_slice_o( &value.num, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-    
-    elif tval == tuple:
-      
-      if len(val) == 2:
-
-        tval0 = type(val[0])
-        tval1 = type(val[1])
-
-        if ( tval0 == int and tval1 == int ):
-          
-          if val[0] < self.arr.nrows and val[1] < self.arr.ncols:
-          
-            oarrm1n10_set_item_ij_o( &value.num, val[0], val[1], &self.arr)
-            
-          else:
-
-            raise IndexError("Index out of bounds.")
-
-          # end if 
-
-        elif (tval0 == int and tval1 == slice):
-
-          if val[0] < self.arr.nrows:
-
-            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( self.arr.nrows )
-            startj, stopj, stepj = val[1].indices( self.arr.ncols )
-
-            oarrm1n10_set_slice_o( &value.num, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-
-          else:
-
-            raise IndexError("Index out of bounds.")
-
-          # end if 
-
-        elif (tval0 == slice and tval1 == int):
-
-          if val[1] < self.arr.ncols:
-
-            starti, stopi, stepi = val[0].indices( self.arr.nrows )
-            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( self.arr.ncols )
-
-            oarrm1n10_set_slice_o( &value.num, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-
-          else:
-
-            raise IndexError("Index out of bounds.")
-
-          # end if 
-
-        elif (tval0 == slice and tval1 == slice):
-
-          starti, stopi, stepi = val[0].indices( self.arr.nrows )
-          startj, stopj, stepj = val[1].indices( self.arr.ncols )
-
-          oarrm1n10_set_slice_o( &value.num, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-
-        else:
-
-          raise IndexError("ERROR: double index ( , ) only integers, slices (`:`) are valid indices")
-
-        # end if 
-
-      else:
-
-        raise IndexError("ERROR: Getting integration points by index is not yet supported.")
-
-      # end if 
-
-    else:
-
-      raise IndexError("ERROR: only integers, slices (`:`) are valid indices")
-
-    # end if
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  cdef __setitem__R(self,  object val, dmat value):
-    """
-    PURPOSE: Set item from real array.
-    """
-    #*************************************************************************************************
-    
-
-    raise NotImplementedError("Error Setting from Real array not yet supported.")
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  cdef __setitem__O(self,  object val, omatm1n10 value):
-    """
-    PURPOSE: Set item from OTI array.
-    """
-    #*************************************************************************************************
-    
-
-    tval = type(val)
-
-    if tval == int:
-      
-      # This is a slice
-      if val < self.arr.nrows:
-        
-        starti, stopi, stepi = slice( val, val+1, None).indices( self.arr.nrows )
-        startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
-
-        oarrm1n10_set_slice_O( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-        
-      else:
-
-        raise IndexError("Index out of bounds.")
-
-      # end if 
-
-    elif tval == slice: #slice of multiple items
-      
-      # This is a slice
-      starti, stopi, stepi = val.indices( self.arr.nrows )
-      startj, stopj, stepj = slice(None, None, None).indices( self.arr.ncols )
-
-      oarrm1n10_set_slice_O( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-    
-    elif tval == tuple:
-      
-      if len(val) == 2:
-
-        tval0 = type(val[0])
-        tval1 = type(val[1])
-
-        if ( tval0 == int and tval1 == int ):
-          
-          if val[0] < self.arr.nrows and val[1] < self.arr.ncols:
-          
-            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( self.arr.nrows )
-            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( self.arr.ncols )
-
-            oarrm1n10_set_slice_O( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-            
-          else:
-
-            raise IndexError("Index out of bounds.")
-
-          # end if 
-
-        elif (tval0 == int and tval1 == slice):
-
-          if val[0] < self.arr.nrows:
-
-            starti, stopi, stepi = slice(val[0], val[0]+1, None).indices( self.arr.nrows )
-            startj, stopj, stepj = val[1].indices( self.arr.ncols )
-
-            oarrm1n10_set_slice_O( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-
-          else:
-
-            raise IndexError("Index out of bounds.")
-
-          # end if 
-
-        elif (tval0 == slice and tval1 == int):
-
-          if val[1] < self.arr.ncols:
-
-            starti, stopi, stepi = val[0].indices( self.arr.nrows )
-            startj, stopj, stepj = slice(val[1], val[1]+1, None).indices( self.arr.ncols )
-
-            oarrm1n10_set_slice_O( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-
-          else:
-
-            raise IndexError("Index out of bounds.")
-
-          # end if 
-
-        elif (tval0 == slice and tval1 == slice):
-
-          starti, stopi, stepi = val[0].indices( self.arr.nrows )
-          startj, stopj, stepj = val[1].indices( self.arr.ncols )
-
-          oarrm1n10_set_slice_O( &value.arr, starti, stopi, stepi, startj, stopj, stepj, &self.arr)
-
-        else:
-
-          raise IndexError("ERROR: double index ( , ) only integers, slices (`:`) are valid indices")
-
-        # end if 
-
-      else:
-
-        raise IndexError("ERROR: Getting integration points by index is not yet supported.")
-
-      # end if 
-
-    else:
-
-      raise IndexError("ERROR: only integers, slices (`:`) are valid indices")
-
-    # end if
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  def copy(self):
-    """
-    PURPOSE: Copy to a new object.
-    """
-    #*************************************************************************************************
-    
-    
-    
-    cdef oarrm1n10_t res = oarrm1n10_copy(&self.arr)
-
-    return omatm1n10.create(&res)
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
+  def __setitem__(self, key, value):
+    cdef object v = value
+    if isinstance(v, onumm1n10):
+      v = _static_to_otinum(<onumm1n10>v)
+    elif isinstance(v, dmat):
+      v = np.asarray(v)
+    elif isinstance(v, omat) and not isinstance(v, omatm1n10):
+      v = _project_oarr(&(<omat>v).arr)
+    omat.__setitem__(self, key, v)
+
+  def set(self, rhs):
+    self[...] = rhs
+  # --------------------------------------------------------------------------------------------------
+
+  # **************************************************************************************************
   def __neg__(self):
-    """
-    PURPOSE: Negation overload.
-    """
-    #*************************************************************************************************
-    
-    
-    
-    cdef oarrm1n10_t res = oarrm1n10_neg(&self.arr)
+    return _pin_and_adopt(omat.__neg__(self))
 
-    return omatm1n10.create(&res)
-  #---------------------------------------------------------------------------------------------------
+  def __pos__(self):
+    return _pin_and_adopt(omat.copy(self))
 
-  #***************************************************************************************************
+  def __abs__(self):
+    return _pin_and_adopt(omat.__abs__(self))
+
   def __add__(self, other):
-    """
-    PURPOSE: Addition overload.
-    """
-    #*************************************************************************************************
-    
-    
-    
-    cdef oarrm1n10_t res 
-    cdef omatm1n10 lhs,rhs
-    cdef dmat dlhs,drhs
-    cdef onumm1n10 olhs,orhs
-    
-    tlhs = type(self)
-    trhs = type(other)
-    
-    if (tlhs == trhs):
-
-      lhs = self
-      rhs = other
-
-      res = oarrm1n10_sum_OO(&lhs.arr,&rhs.arr)
-
-    elif ( tlhs  == onumm1n10 ):
-
-      olhs = self
-      rhs = other
-
-      res = oarrm1n10_sum_oO(&olhs.num,&rhs.arr)
-
-    elif ( trhs  == onumm1n10 ):
-
-      lhs = self
-      orhs = other
-
-      res = oarrm1n10_sum_oO(&orhs.num,&lhs.arr)
-    
-    elif (tlhs in number_types):
-      
-      rhs = other
-      res = oarrm1n10_sum_rO(self, &rhs.arr)
-
-    elif (trhs in number_types):
-        
-      lhs = self
-      res = oarrm1n10_sum_rO(other, &lhs.arr)
-
-    elif ( tlhs  == dmat ):
-
-      dlhs = self
-      rhs = other
-
-      res = oarrm1n10_sum_RO(&dlhs.arr,&rhs.arr)
-
-    elif ( trhs  == dmat ):
-
-      lhs = self
-      drhs = other
-
-      res = oarrm1n10_sum_RO(&drhs.arr,&lhs.arr)
-
+    if isinstance(self, omatm1n10):
+      if isinstance(other, feomatm1n10):
+        return __add__OX__(<omatm1n10>self, other)
+      if isinstance(other, feonumm1n10):
+        return __add__OX__(<omatm1n10>self, other)
+      if _is_static_rhs_supported(other):
+        return _static_binary("sum", self, other)
+      return NotImplemented
     else:
-
+      if _is_static_rhs_supported(self):
+        return _static_binary("sum", self, other)
       return NotImplemented
 
-    # end if 
-      
-    return omatm1n10.create(&res)
-
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
-  def __iadd__(self, other):
-    """
-    PURPOSE: Inplace addition overload.
-    """
-    #*************************************************************************************************
-
-    return self + other
-
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
   def __sub__(self, other):
-    """
-    PURPOSE: Subtraction overload.
-    """
-    #*************************************************************************************************
-    
-    
-    
-    cdef oarrm1n10_t res 
-    cdef omatm1n10 lhs,rhs
-    cdef dmat dlhs,drhs
-    cdef onumm1n10 olhs,orhs
-    
-    tlhs = type(self)
-    trhs = type(other)
-    
-    if (tlhs == trhs):
-
-      lhs = self
-      rhs = other
-
-      res = oarrm1n10_sub_OO(&lhs.arr,&rhs.arr)
-
-    elif ( tlhs  == onumm1n10 ):
-
-      olhs = self
-      rhs = other
-
-      res = oarrm1n10_sub_oO(&olhs.num,&rhs.arr)
-
-    elif ( trhs  == onumm1n10 ):
-
-      lhs = self
-      orhs = other
-
-      res = oarrm1n10_sub_Oo(&lhs.arr, &orhs.num)
-    
-    elif (tlhs in number_types):
-      
-      rhs = other
-      res = oarrm1n10_sub_rO(self, &rhs.arr)
-
-    elif (trhs in number_types):
-        
-      lhs = self
-      res = oarrm1n10_sub_Or(&lhs.arr, other)
-
-    elif ( tlhs  == dmat ):
-
-      dlhs = self
-      rhs = other
-
-      res = oarrm1n10_sub_RO(&dlhs.arr,&rhs.arr)
-
-    elif ( trhs  == dmat ):
-
-      lhs = self
-      drhs = other
-
-      res = oarrm1n10_sub_OR(&lhs.arr, &drhs.arr)
-
+    if isinstance(self, omatm1n10):
+      if isinstance(other, feomatm1n10):
+        return __sub__OX__(<omatm1n10>self, other)
+      if isinstance(other, feonumm1n10):
+        return __sub__OX__(<omatm1n10>self, other)
+      if _is_static_rhs_supported(other):
+        return _static_binary("sub", self, other)
+      return NotImplemented
     else:
+      if _is_static_rhs_supported(self):
+        return _static_binary("sub", self, other)
+      return NotImplemented
 
-      return NotImplemented      
-
-    # end if 
-      
-    return omatm1n10.create(&res)
-
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
-  def __isub__(self, other_in):
-    """
-    PURPOSE: Inplace subtraction overload.
-    """
-    #*************************************************************************************************
-  
-    return self - other_in
-
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
   def __mul__(self, other):
-    """ 
-    PURPOSE: Multiplication overload.
-    """
-    #*************************************************************************************************
-    
-    
-    
-    cdef oarrm1n10_t res 
-    cdef omatm1n10 lhs,rhs
-    cdef dmat dlhs,drhs
-    cdef onumm1n10 olhs,orhs
-    
-    tlhs = type(self)
-    trhs = type(other)
-    
-    if (tlhs == trhs):
-
-      lhs = self
-      rhs = other
-
-      res = oarrm1n10_mul_OO(&lhs.arr,&rhs.arr)
-
-    elif ( tlhs  == onumm1n10 ):
-
-      olhs = self
-      rhs = other
-
-      res = oarrm1n10_mul_oO(&olhs.num,&rhs.arr)
-
-    elif ( trhs  == onumm1n10 ):
-
-      lhs = self
-      orhs = other
-
-      res = oarrm1n10_mul_oO(&orhs.num,&lhs.arr)
-    
-    elif (tlhs in number_types):
-      
-      rhs = other
-      res = oarrm1n10_mul_rO(self, &rhs.arr)
-
-    elif (trhs in number_types):
-        
-      lhs = self
-      res = oarrm1n10_mul_rO(other, &lhs.arr)
-
-    elif ( tlhs  == dmat ):
-
-      dlhs = self
-      rhs = other
-
-      res = oarrm1n10_mul_RO(&dlhs.arr,&rhs.arr)
-
-    elif ( trhs  == dmat ):
-
-      lhs = self
-      drhs = other
-
-      res = oarrm1n10_mul_RO(&drhs.arr,&lhs.arr)
-
+    if isinstance(self, omatm1n10):
+      if isinstance(other, feomatm1n10):
+        return __mul__OX__(<omatm1n10>self, other)
+      if isinstance(other, feonumm1n10):
+        return __mul__OX__(<omatm1n10>self, other)
+      if _is_static_rhs_supported(other):
+        return _static_binary("mul", self, other)
+      return NotImplemented
     else:
+      if _is_static_rhs_supported(self):
+        return _static_binary("mul", self, other)
+      return NotImplemented
 
-      return NotImplemented      
-
-    # end if 
-      
-    return omatm1n10.create(&res)
-
-    
-
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
-  def __imul__(self, other_in):
-    """
-    PURPOSE: Inplace multiplication overload.
-    """
-    #*************************************************************************************************
-
-    return self * other_in
-
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
   def __truediv__(self, other):
-    """
-    PURPOSE: Division overload.
-    """
-    #*************************************************************************************************
-    
-    
-    
-    cdef oarrm1n10_t res 
-    cdef omatm1n10 lhs,rhs
-    cdef dmat dlhs,drhs
-    cdef onumm1n10 olhs,orhs
-    
-    tlhs = type(self)
-    trhs = type(other)
-    
-    if (tlhs == trhs):
-
-      lhs = self
-      rhs = other
-
-      res = oarrm1n10_div_OO(&lhs.arr,&rhs.arr)
-
-    elif ( tlhs  == onumm1n10 ):
-
-      olhs = self
-      rhs = other
-
-      res = oarrm1n10_div_oO(&olhs.num,&rhs.arr)
-
-    elif ( trhs  == onumm1n10 ):
-
-      lhs = self
-      orhs = other
-
-      res = oarrm1n10_div_Oo(&lhs.arr, &orhs.num)
-    
-    elif (tlhs in number_types):
-      
-      rhs = other
-      res = oarrm1n10_div_rO(self, &rhs.arr)
-
-    elif (trhs in number_types):
-        
-      lhs = self
-      res = oarrm1n10_div_Or(&lhs.arr, other)
-
-    elif ( tlhs  == dmat ):
-
-      dlhs = self
-      rhs = other
-
-      res = oarrm1n10_div_RO(&dlhs.arr,&rhs.arr)
-
-    elif ( trhs  == dmat ):
-
-      lhs = self
-      drhs = other
-
-      res = oarrm1n10_div_OR(&lhs.arr, &drhs.arr)
-
+    if isinstance(self, omatm1n10):
+      if isinstance(other, feomatm1n10):
+        return __div__OX__(<omatm1n10>self, other)
+      if isinstance(other, feonumm1n10):
+        return __div__OX__(<omatm1n10>self, other)
+      if _is_static_rhs_supported(other):
+        return _static_binary("div", self, other)
+      return NotImplemented
     else:
+      if _is_static_rhs_supported(self):
+        return _static_binary("div", self, other)
+      return NotImplemented
 
-      return NotImplemented      
-
-    # end if 
-      
-    return omatm1n10.create(&res)
-
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
-  def __pow__(self, n,z):
-    """
-    PURPOSE:      Power function oversload
-    """
-    #*************************************************************************************************
-    
-    
-
-    cdef oarrm1n10_t res 
-    cdef omatm1n10 S = self
-
-    res = oarrm1n10_pow( &S.arr, n)
-    
-    return omatm1n10.create(&res)
-
-  #---------------------------------------------------------------------------------------------------  
-
-  #***************************************************************************************************
-  cpdef get_deriv(self, object hum_dir):
-    """
-    PURPOSE: Get the corresponding imaginary direction in the omatm1n10 object.
-    """
-    #*************************************************************************************************
-    
-    
-    cdef list item = imdir(hum_dir)
-    cdef darr_t res_darr
-    cdef dmat res_dmat
-    cdef uint64_t i,j, k
-    cdef np.ndarray[double, ndim=2] res
-
-    res_darr = oarrm1n10_get_deriv( item[ZERO],  item[ONE], &self.arr)
-
-    res = np.empty( self.shape , dtype = np.float64)
-
-    k=0
-
-    for i in range(self.arr.nrows):
-
-      for j in range(self.arr.ncols):
-
-        res[i,j] = res_darr.p_data[k]
-        k+=1
-
-      # end for 
-
-    #end for
-
-    return res
-
-  #--------------------------------------------------------------------------------------------------- 
-
-  #***************************************************************************************************
-  cpdef get_im(self, object hum_dir):
-    """
-    PURPOSE: Get the corresponding imaginary direction in the omatm1n10 object.
-    """
-    #*************************************************************************************************
-    
-    
-    cdef list item = imdir(hum_dir)
-    cdef darr_t res_darr
-    cdef dmat res_dmat
-    cdef uint64_t i,j, k
-    cdef np.ndarray[double, ndim=2] res
-
-    res_darr = oarrm1n10_get_im( item[ZERO],  item[ONE], &self.arr)
-
-    res = np.empty( self.shape , dtype = np.float64)
-
-    k=0
-
-    for i in range(self.arr.nrows):
-
-      for j in range(self.arr.ncols):
-
-        res[i,j] = res_darr.p_data[k]
-        k+=1
-
-      # end for 
-
-    #end for
-
-    return res
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  cpdef extract_im(self, object hum_dir):
-    """
-    PURPOSE: Get the corresponding imaginary direction in the omatm1n10 object.
-    """
-    #*************************************************************************************************
-    
-    
-    cdef list item = imdir(hum_dir)
-    cdef oarrm1n10_t res
-    
-
-    res = oarrm1n10_extract_im( item[ZERO],  item[ONE], &self.arr)
-
-    return omatm1n10.create(&res)
-
-  #---------------------------------------------------------------------------------------------------
-  
-  #***************************************************************************************************
-  cpdef  extract_deriv(self, object hum_dir):
-    """
-    PURPOSE: Get the corresponding derivative in the omatm1n10 object, as OTI number.
-    """
-    #*************************************************************************************************
-    
-    
-    cdef list item = imdir(hum_dir)
-    cdef oarrm1n10_t res
-    
-    res = oarrm1n10_extract_deriv( item[ZERO],  item[ONE], &self.arr)
-
-    return omatm1n10.create(&res)
-
-  #---------------------------------------------------------------------------------------------------
-  
-
-  #***************************************************************************************************
-  cpdef  get_order_im(self, ord_t order):
-    """
-    PURPOSE: Get the corresponding derivative in the omatm1n10 object, as OTI number.
-    """
-    #*************************************************************************************************
-    
-    
-    cdef oarrm1n10_t res
-    
-    res = oarrm1n10_get_order_im( order, &self.arr)
-
-    return omatm1n10.create(&res)
-
-  #---------------------------------------------------------------------------------------------------
-  
-
-  #***************************************************************************************************
-  cpdef  truncate( self, object humdir):
-    """
-    PURPOSE:      to set a specific imaginary direction as given.
-
-    """
-    #*************************************************************************************************
-    
-
-    cdef imdir_t indx
-    cdef ord_t  order
-    cdef oarrm1n10_t res
-    
-    indx, order = imdir(humdir)
-    
-    res = oarrm1n10_truncate_im( indx, order, &self.arr) 
-
-    return omatm1n10.create(&res)
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  cpdef set(self, object rhs):
-    """
-    PURPOSE:  Sets from another value.
-    """
-    #*************************************************************************************************
-    
-    
-    cdef onumm1n10 orhs
-    cdef coeff_t rrhs
-
-    cdef omatm1n10 Orhs
-    trhs = type(rhs)
-
-    if   trhs is onumm1n10:
-
-      orhs = rhs
-      oarrm1n10_set_o( &orhs.num, &self.arr)
-
-    elif trhs is omatm1n10:
-
-      Orhs = rhs
-      oarrm1n10_set_O( &Orhs.arr, &self.arr)      
-
-    elif trhs in number_types:
-
-      rrhs = rhs
-      oarrm1n10_set_r( rrhs, &self.arr)
-
+  def __matmul__(self, other):
+    if isinstance(self, omatm1n10):
+      if isinstance(other, feomatm1n10):
+        return dot(self, other)
+      if _is_static_rhs_supported(other):
+        return _static_binary("matmul", self, other)
+      return NotImplemented
     else:
+      if _is_static_rhs_supported(self):
+        return _static_binary("matmul", self, other)
+      return NotImplemented
 
-      raise ValueError( "Cant assign '{0}' into a omatm1n10 object.".format(trhs) )
-      
-    # end if 
+  def __pow__(self, exponent, modulo):
+    if modulo is not None:
+      return NotImplemented
+    if isinstance(self, omatm1n10):
+      if isinstance(exponent, (number_types, bool)):
+        return _pin_and_adopt(omat.__pow__(self, float(exponent), None))
+      return NotImplemented
+    return NotImplemented
 
-  #---------------------------------------------------------------------------------------------------
+  def __iadd__(self, other):
+    if not _is_static_rhs_supported(other):
+      return NotImplemented
+    _static_binary("sum", self, other, out=self)
+    return self
 
-  #***************************************************************************************************
-  def get_active_bases(self):
-    """
+  def __isub__(self, other):
+    if not _is_static_rhs_supported(other):
+      return NotImplemented
+    _static_binary("sub", self, other, out=self)
+    return self
 
-    """
-    
+  def __imul__(self, other):
+    if not _is_static_rhs_supported(other):
+      return NotImplemented
+    _static_binary("mul", self, other, out=self)
+    return self
 
-    cdef bases_t  size       = dhl.p_dh[0].Nbasis
-    cdef imdir_t* bases_list = dhl.p_dh[0].p_idx[0]
-    cdef uint64_t i
-    
-    # Initialize all elements as zero (deactivated)
-    for i in range(size):
+  def __itruediv__(self, other):
+    if not _is_static_rhs_supported(other):
+      return NotImplemented
+    _static_binary("div", self, other, out=self)
+    return self
+  # --------------------------------------------------------------------------------------------------
 
-      bases_list[i]=0
+  # **************************************************************************************************
+  def __repr__(self):
+    return "omatm1n10< shape: {}, \n{}>".format(
+      self.shape, omat.list_repr(self).split("\n", 1)[-1])
 
-    # end for 
-
-    oarrm1n10_get_active_bases( &self.arr, bases_list)
-
-    res = []
-    for i in range(size):
-
-      if bases_list[i]==1:
-      
-        res.append(i+1)
-
-      # end if 
-
-    # end for 
-
-    return res
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  def taylor_integrate(self, object bases, object deltas):
-    """
-    PURPOSE:     Perform a Taylor series integration.
-    """
-    #*************************************************************************************************
-    
-
-    cdef bases_t  size     = dhl.p_dh[0].Nbasis
-    cdef coeff_t* c_deltas = dhl.p_dh[0].p_im[0]
-    cdef int64_t i
-    cdef oarrm1n10_t res
-    
-    # Initialize all elements as zero
-    memset( c_deltas, 0, size*sizeof(coeff_t))
-
-    try:
-      
-      bases_eval  = bases
-      deltas_eval = deltas
-
-      if len(bases_eval) != len(deltas_eval):
-      
-        raise ValueError("Both bases and deltas must have the same dimension")
-
-      # end if 
-
-    except:
-
-      bases_eval = np.array(self.get_active_bases(),dtype=np.uint16)
-      deltas_eval= np.ones(len(bases_eval),dtype=np.float64) * deltas
-
-    # end
-
-    for i in range(len(bases_eval)):
-
-      c_deltas[ bases[i] - 1 ] = deltas[i]
-
-    # end for 
-
-    res = oarrm1n10_taylor_integrate( c_deltas, &self.arr)
-
-    return omatm1n10.create(&res)
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  @staticmethod
-  def dot( omatm1n10 lhs, omatm1n10 rhs, omatm1n10 out = None): 
-    """
-    PURPOSE: Matrix multiplication.
-    """
-    
-    
-    cdef oarrm1n10_t res 
-
-    if out is not None:
-      
-      oarrm1n10_matmul_OO_to( &lhs.arr, &rhs.arr ,&out.arr)
-
-    else:
-
-      res = oarrm1n10_matmul_OO( &lhs.arr, &rhs.arr )
-
-      return omatm1n10.create(&res)
-
-    # end if 
-
-  #---------------------------------------------------------------------------------------------------
-
-  
-
-  #***************************************************************************************************
-  @staticmethod
-  def inv( omatm1n10 arr,  omatm1n10 out = None): 
-    """
-    PURPOSE: Matrix invertion.
-    """
-    
-    
-    cdef oarrm1n10_t res 
-
-    if out is not None:
-      
-      oarrm1n10_invert_to( &arr.arr,&out.arr)
-
-    else:
-
-      res = oarrm1n10_invert( &arr.arr)
-
-      return omatm1n10.create(&res)
-
-    # end if 
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  @staticmethod
-  def transpose( omatm1n10 arr,  omatm1n10 out = None ): 
-    """
-    PURPOSE: Matrix transpose.
-    """
-    
-    
-    cdef oarrm1n10_t res 
-
-    if out is not None:
-      
-      oarrm1n10_transpose_to( &arr.arr, &out.arr)
-
-    else:
-
-      res = oarrm1n10_transpose( &arr.arr)
-
-      return omatm1n10.create(&res)
-
-    # end if 
-
-  #---------------------------------------------------------------------------------------------------
-
-  #***************************************************************************************************
-  @staticmethod
-  def add( omatm1n10 lhs, omatm1n10 rhs, omatm1n10 out = None): 
-    """
-    PURPOSE: Matrix elementwise addition.
-    """
-    
-    
-    cdef oarrm1n10_t res 
-
-    if out is not None:
-      
-      oarrm1n10_sum_OO_to( &lhs.arr, &rhs.arr ,&out.arr)
-
-    else:
-
-      res = oarrm1n10_sum_OO( &lhs.arr, &rhs.arr )
-
-      return omatm1n10.create(&res)
-
-    # end if 
-
-  #---------------------------------------------------------------------------------------------------
-  
-
-# ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-# :::::::::::::::::::::::::::::::::::: END OF CLASS omatm1n10 ::::::::::::::::::::::::::::::::::::::::::::
-# ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-
+  def __str__(self):
+    return self.__repr__()
+  # --------------------------------------------------------------------------------------------------

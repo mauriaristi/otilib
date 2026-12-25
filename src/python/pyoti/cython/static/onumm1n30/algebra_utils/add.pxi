@@ -75,6 +75,7 @@ cdef object __add__FX__(feomatm1n30 Flhs, object rhs, object out = None):
     # end if
   elif trhs == dmat:
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
       Fres = out
       feoarrm1n30_sum_RF_to( &Rrhs.arr, &Flhs.arr, &Fres.arr )
@@ -169,6 +170,7 @@ cdef object __add__OX__(omatm1n30 Olhs, object rhs, object out = None):
     # end if
   elif trhs == dmat:
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
       Ores = out
       oarrm1n30_sum_RO_to( &Rrhs.arr, &Olhs.arr, &Ores.arr )
@@ -201,6 +203,7 @@ cdef object __add__RX__(dmat Rlhs, object rhs, object out = None):
   PORPUSE: Addition between dmat and object.
 
   """
+  Rlhs._sync()
   #***************************************************************************************************
 
   
@@ -244,18 +247,13 @@ cdef object __add__RX__(dmat Rlhs, object rhs, object out = None):
       res = feomatm1n30.create( &cFres )
     # end if
   elif trhs == omatm1n30:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm1n30_sum_RO_to( &Rlhs.arr, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm1n30_sum_RO( &Rlhs.arr, &Orhs.arr )
-      res = omatm1n30.create( &cOres )
-    # end if
+    return _static_binary("sum", Rlhs, rhs, out=out)
   elif trhs == dmat:
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
       Rres = out
+      Rres._check_out()
       darr_sum_RR_to( &Rlhs.arr, &Rrhs.arr, &Rres.arr )
     else:
       cRres = darr_sum_RR( &Rlhs.arr, &Rrhs.arr )
@@ -265,6 +263,7 @@ cdef object __add__RX__(dmat Rlhs, object rhs, object out = None):
     rrhs = rhs
     if res_flag:
       Rres = out
+      Rres._check_out()
       darr_sum_rR_to( rrhs, &Rlhs.arr, &Rres.arr )
     else:
       cRres = darr_sum_rR( rrhs, &Rlhs.arr )
@@ -347,14 +346,7 @@ cdef object __add__oX__(onumm1n30 olhs, object rhs, object out = None):
       res = feomatm1n30.create( &cFres )
     # end if
   elif trhs == omatm1n30:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm1n30_sum_oO_to( &olhs.num, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm1n30_sum_oO( &olhs.num, &Orhs.arr )
-      res = omatm1n30.create( &cOres )
-    # end if
+    return _static_binary("sum", olhs, rhs, out=out)
   elif trhs in number_types:
     rrhs = rhs
     if res_flag:
@@ -526,18 +518,13 @@ cdef object __add__rX__(coeff_t rlhs, object rhs, object out = None):
       res = feomatm1n30.create( &cFres )
     # end if
   elif trhs == omatm1n30:
-    Orhs = rhs
-    if res_flag:
-      Ores = out
-      oarrm1n30_sum_rO_to( rlhs, &Orhs.arr, &Ores.arr )
-    else:
-      cOres = oarrm1n30_sum_rO( rlhs, &Orhs.arr )
-      res = omatm1n30.create( &cOres )
-    # end if
+    return _static_binary("sum", rlhs, rhs, out=out)
   elif trhs == dmat:
     Rrhs = rhs
+    Rrhs._sync()
     if res_flag:
       Rres = out
+      Rres._check_out()
       darr_sum_rR_to( rlhs, &Rrhs.arr, &Rres.arr )
     else:
       cRres = darr_sum_rR( rlhs, &Rrhs.arr )

@@ -22,6 +22,12 @@ cpdef sum(object lhs, object rhs, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, lhs, rhs, 1):
+    _out_store(out, sum(lhs, rhs))
+    return out
+  # end if
+
   if   tlhs is dnumfe:
     res = __add__fX__(lhs, rhs, out = out)
   elif tlhs is dmatfe:
@@ -37,6 +43,8 @@ cpdef sum(object lhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
@@ -56,6 +64,12 @@ cpdef sub(object lhs, object rhs, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, lhs, rhs, 1):
+    _out_store(out, sub(lhs, rhs))
+    return out
+  # end if
+
   if   tlhs is dnumfe:
     res = __sub__fX__(lhs, rhs, out = out)
   elif tlhs is dmatfe:
@@ -71,6 +85,8 @@ cpdef sub(object lhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
@@ -90,6 +106,12 @@ cpdef mul(object lhs, object rhs, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, lhs, rhs, 1):
+    _out_store(out, mul(lhs, rhs))
+    return out
+  # end if
+
   if   tlhs is dnumfe:
     res = __mul__fX__(lhs, rhs, out = out)
   elif tlhs is dmatfe:
@@ -105,6 +127,8 @@ cpdef mul(object lhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 #-----------------------------------------------------------------------------------------------------
 
 #*****************************************************************************************************
@@ -124,6 +148,12 @@ cpdef div(object lhs, object rhs, object out = None):
     res_flag = 0
   # end if 
 
+  # Overlap of out= with an operand (contracts 3.4): through a temporary.
+  if out is not None and _out_overlap(out, lhs, rhs, 1):
+    _out_store(out, div(lhs, rhs))
+    return out
+  # end if
+
   if   tlhs is dnumfe:
     res = __div__fX__(lhs, rhs, out = out)
   elif tlhs is dmatfe:
@@ -139,4 +169,6 @@ cpdef div(object lhs, object rhs, object out = None):
   if res_flag == 0:
     return res
   # end if 
+
+  return out
 #-----------------------------------------------------------------------------------------------------

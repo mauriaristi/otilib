@@ -1,384 +1,338 @@
+# Creators for static module onumm2n1 (fixed k=2, p=1).
+# Arrays (nip == 0) are fixed-(k, p) subclasses of pyoti.dense.omat with NumPy shapes, layout=,
+# and Rule C2 (3-D input without nip= builds a 3-D static array, never a Gauss array).
 
-#*****************************************************************************************************
+# ****************************************************************************************************
+cdef object _convert_static_leaves(object obj):
+  if isinstance(obj, onumm2n1):
+    return _static_to_otinum(<onumm2n1>obj)
+  if isinstance(obj, (list, tuple)):
+    return [_convert_static_leaves(x) for x in obj]
+  if isinstance(obj, np.ndarray) and obj.dtype == object:
+    return np.array([_convert_static_leaves(x) for x in obj.flat], dtype=object).reshape(obj.shape)
+  return obj
+# ----------------------------------------------------------------------------------------------------
+
+
+# ****************************************************************************************************
 cpdef e( object hum_dir, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
   """
-  PURPOSE:  To create a onumm2n1 with value 1 at the specified imaginary direction
-            in a human friendly manner
-
+  Create a onumm2n1 (or feonumm2n1 when nip > 0) with value 1 along hum_dir.
   """
-  #***************************************************************************************************
-  
-
-  
-
   cdef imdir_t indx_hd
-  cdef ord_t order_hd, order_res
-  cdef bases_t bases_hd
+  cdef ord_t order_hd
   cdef object res
   cdef onumm2n1_t ores
   cdef feonumm2n1 fres
-  
+
   [indx_hd, order_hd] = imdir(hum_dir)
 
-  if nip == 0: 
-
-    # Create a onumm2n1
+  if nip == 0:
     ores = onumm2n1_create_r(0.0)
-
-    # Set the coefficient to 1.
-    onumm2n1_set_item(1.0, indx_hd, order_hd, &ores) 
+    onumm2n1_set_item(1.0, indx_hd, order_hd, &ores)
     res = onumm2n1.create(&ores)
-
   else:
-    
     fres = feonumm2n1(0.0, nip)
-    feonumm2n1_set_im_r( 1.0, indx_hd, order_hd, &fres.num)
-
+    feonumm2n1_set_im_r(1.0, indx_hd, order_hd, &fres.num)
     res = fres
-
-  # end if 
-
   return res
+# ----------------------------------------------------------------------------------------------------
 
-#-----------------------------------------------------------------------------------------------------
 
-#*****************************************************************************************************
-cpdef zero(  bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
+# ****************************************************************************************************
+cpdef zero(bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
   """
-  PURPOSE:  To create a scalar with real value 0 and every imaginary coefficient as zeros.
-
+  Create a scalar with real value 0 and all imaginary coefficients 0.
   """
-  #***************************************************************************************************
-  
-
-  
-
-  cdef object     res
   cdef onumm2n1_t ores
-  cdef feonumm2n1    fres
-
-  if nip == 0: 
-
-    # Create a onumm2n1
+  if nip == 0:
     ores = onumm2n1_create_r(0.0)
-    res = onumm2n1.create(&ores)
+    return onumm2n1.create(&ores)
+  return feonumm2n1(0.0, nip)
+# ----------------------------------------------------------------------------------------------------
 
-  else:
-    
-    fres = feonumm2n1(0.0, nip)
-    res = fres
 
-  # end if 
-
-  return res
-
-#-----------------------------------------------------------------------------------------------------
-
-#*****************************************************************************************************
-cpdef one( bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
+# ****************************************************************************************************
+cpdef one(bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
   """
-  PURPOSE:  To create a scalar with real value 1 and every imaginary coefficient as zeros.
-
+  Create a scalar with real value 1 and all imaginary coefficients 0.
   """
-  #***************************************************************************************************
-  
-
-  
-
-  cdef object     res
   cdef onumm2n1_t ores
-  cdef feonumm2n1    fres
-
-  if nip == 0: 
-
-    # Create a onumm2n1
+  if nip == 0:
     ores = onumm2n1_create_r(1.0)
-    res = onumm2n1.create(&ores)
+    return onumm2n1.create(&ores)
+  return feonumm2n1(1.0, nip)
+# ----------------------------------------------------------------------------------------------------
 
-  else:
-    
-    fres = feonumm2n1(1.0, nip)
-    res = fres
 
-  # end if 
-
-  return res
-
-#-----------------------------------------------------------------------------------------------------
-
-#*****************************************************************************************************
-cpdef number( coeff_t num, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
+# ****************************************************************************************************
+cpdef number(coeff_t num, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
   """
-  PURPOSE:  To create a onumm2n1 with value 1 at the specified imaginary direction
-            in a human friendly manner
-
+  Create a scalar with real value num and all imaginary coefficients 0.
   """
-  #***************************************************************************************************
-  
-
-  
-
-  cdef object     res
   cdef onumm2n1_t ores
-  cdef feonumm2n1    fres
-
-  if nip == 0: 
-
-    # Create a onumm2n1
+  if nip == 0:
     ores = onumm2n1_create_r(num)
-    res = onumm2n1.create(&ores)
+    return onumm2n1.create(&ores)
+  return feonumm2n1(num, nip)
+# ----------------------------------------------------------------------------------------------------
 
-  else:
-    
-    fres = feonumm2n1(num, nip)
-    res = fres
 
-  # end if 
-
-  return res
-
-#-----------------------------------------------------------------------------------------------------
-
-#*****************************************************************************************************
-cpdef eye(uint64_t size, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
+# ****************************************************************************************************
+cpdef eye(uint64_t size, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0, object layout = "F"):
   """
-  PURPOSE: Create identity matrix of shape: (size,size).
-
+  Create identity matrix of shape (size, size).
   """
-  
-
-  cdef oarrm2n1_t   Ores
   cdef feoarrm2n1_t Fres
+  cdef omatm2n1 ores
+  cdef omat d
+  cdef coeff_t* p
+  cdef uint64_t i
 
   if nip == 0:
+    if layout == "F":
+      ores = omatm2n1.__new__(omatm2n1)
+      if oarr_zeros_to(2, size, size, 1, &ores.arr) == 0:
+        p = oarr_data(&ores.arr)
+        for i in range(size):
+          p[i + i * size] = 1.0
+        oarr_set_act_order(&ores.arr, 1)
+        return ores
+    d = _dense.eye(size, nbases=2, order=1, layout=layout)
+    return _pin_and_adopt(d)
 
-    # This will create an omatm2n1.
-    Ores = oarrm2n1_eye(size)
+  Fres = feoarrm2n1_eye(size, nip)
+  return feomatm2n1.create(&Fres)
+# ----------------------------------------------------------------------------------------------------
 
-    return omatm2n1.create(&Ores)
 
-  else:
-
-    # This will create a feomatm2n1
-    Fres = feoarrm2n1_eye(size,nip)
-
-    return feomatm2n1.create(&Fres)
-  
-  # end if 
-
-#-----------------------------------------------------------------------------------------------------
-
-#*****************************************************************************************************
-cpdef array( object arr,  bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
+# ****************************************************************************************************
+cpdef empty(object shape_in, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0, object layout = "F"):
   """
-  PURPOSE: Create a matrix for OTI algebra, according to the given array values.
-
-  Array can be:
-    - Scalar 
-    - 0D array
-    - 1D array
-    - 2D array or
-    - 3D array
-
-  They can contain real or OTI values. No complex values are supported yet.
-
+  Create a fixed-(k, p) static array of shape shape_in (zero-initialized).
   """
-  
+  return zeros(shape_in, nbases=nbases, order=order, nip=nip, layout=layout)
+# ----------------------------------------------------------------------------------------------------
 
-  cdef uint64_t ncols, nrows, i, j, k 
-  cdef oarrm2n1_t   Oarr
+
+# ****************************************************************************************************
+cpdef zeros(object shape_in, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0, object layout = "F"):
+  """
+  Create a zero-filled static array of shape shape_in (NumPy shapes for nip == 0).
+  """
+  cdef uint64_t ncols, nrows
+  cdef int64_t s0
+  cdef tuple dims
+  cdef feoarrm2n1_t Fres
+  cdef omatm2n1 ores
+  cdef omat d
+
+  if nip == 0:
+    if layout == "F":
+      if type(shape_in) is tuple:
+        dims = <tuple>shape_in
+        if len(dims) == 2 and type(dims[0]) is int and type(dims[1]) is int:
+          if dims[0] >= 0 and dims[1] >= 0:
+            nrows = <uint64_t>dims[0]
+            ncols = <uint64_t>dims[1]
+            ores = omatm2n1.__new__(omatm2n1)
+            if oarr_zeros_to(2, nrows, ncols, 1, &ores.arr) == 0:
+              oarr_set_act_order(&ores.arr, 1)
+              return ores
+        elif len(dims) == 1 and type(dims[0]) is int and dims[0] >= 0:
+          s0 = <int64_t>dims[0]
+          ores = omatm2n1.__new__(omatm2n1)
+          if oarr_zeros_nd_to(2, 1, &s0, ND_LAYOUT_F, 1, &ores.arr) == 0:
+            oarr_set_act_order(&ores.arr, 1)
+            return ores
+      elif type(shape_in) is int and shape_in >= 0:
+        s0 = <int64_t>shape_in
+        ores = omatm2n1.__new__(omatm2n1)
+        if oarr_zeros_nd_to(2, 1, &s0, ND_LAYOUT_F, 1, &ores.arr) == 0:
+          oarr_set_act_order(&ores.arr, 1)
+          return ores
+    d = _dense.zeros(shape_in, nbases=2, order=1, layout=layout)
+    return _pin_and_adopt(d)
+
+  nrows, ncols = process_shape(shape_in)
+  Fres = feoarrm2n1_zeros(nrows, ncols, nip)
+  return feomatm2n1.create(&Fres)
+# ----------------------------------------------------------------------------------------------------
+
+
+# ****************************************************************************************************
+cpdef ones(object shape_in, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0, object layout = "F"):
+  """
+  Create a one-filled static array of shape shape_in (NumPy shapes for nip == 0).
+  """
+  cdef uint64_t ncols, nrows, sz, i
+  cdef int64_t s0
+  cdef tuple dims
+  cdef coeff_t* p
+  cdef feoarrm2n1_t Fres
+  cdef omatm2n1 ores
+  cdef omat d
+
+  if nip == 0:
+    if layout == "F":
+      if type(shape_in) is tuple:
+        dims = <tuple>shape_in
+        if len(dims) == 2 and type(dims[0]) is int and type(dims[1]) is int:
+          if dims[0] >= 0 and dims[1] >= 0:
+            nrows = <uint64_t>dims[0]
+            ncols = <uint64_t>dims[1]
+            ores = omatm2n1.__new__(omatm2n1)
+            if oarr_zeros_to(2, nrows, ncols, 1, &ores.arr) == 0:
+              p = oarr_data(&ores.arr)
+              sz = oarr_size(&ores.arr)
+              for i in range(sz):
+                p[i] = 1.0
+              oarr_set_act_order(&ores.arr, 1)
+              return ores
+        elif len(dims) == 1 and type(dims[0]) is int and dims[0] >= 0:
+          s0 = <int64_t>dims[0]
+          ores = omatm2n1.__new__(omatm2n1)
+          if oarr_zeros_nd_to(2, 1, &s0, ND_LAYOUT_F, 1, &ores.arr) == 0:
+            p = oarr_data(&ores.arr)
+            sz = oarr_size(&ores.arr)
+            for i in range(sz):
+              p[i] = 1.0
+            oarr_set_act_order(&ores.arr, 1)
+            return ores
+      elif type(shape_in) is int and shape_in >= 0:
+        s0 = <int64_t>shape_in
+        ores = omatm2n1.__new__(omatm2n1)
+        if oarr_zeros_nd_to(2, 1, &s0, ND_LAYOUT_F, 1, &ores.arr) == 0:
+          p = oarr_data(&ores.arr)
+          sz = oarr_size(&ores.arr)
+          for i in range(sz):
+            p[i] = 1.0
+          oarr_set_act_order(&ores.arr, 1)
+          return ores
+    d = _dense.ones(shape_in, nbases=2, order=1, layout=layout)
+    return _pin_and_adopt(d)
+
+  nrows, ncols = process_shape(shape_in)
+  Fres = feoarrm2n1_ones(nrows, ncols, nip)
+  return feomatm2n1.create(&Fres)
+# ----------------------------------------------------------------------------------------------------
+
+
+# ****************************************************************************************************
+cpdef array(object arr, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0, object layout = "F"):
+  """
+  Create a static array (or Gauss array when nip > 0) from scalars, sequences, buffers, or DLPack.
+
+  Follows Rule C2: a 3-D input without explicit ``nip=`` builds a 3-D ``omatm2n1``, never a
+  Gauss array. When ``nip > 0`` and a 3-D input is given, axis 0 must equal ``nip``.
+  """
+  cdef uint64_t ncols, nrows, i, j, k
   cdef feoarrm2n1_t Farr
-  cdef omatm2n1     Ores
-  cdef feomatm2n1   Fres
-  cdef object res
+  cdef feomatm2n1 Fres
   cdef np.ndarray np_arr
+  cdef object src
+  cdef omat d
 
-  tin = type(array)
-  
-  if (tin is omatm2n1) or (tin is feomatm2n1):
+  if nip == 0:
+    if isinstance(arr, feomatm2n1):
+      return arr.copy()
+    if isinstance(arr, omatm2n1):
+      if layout == "C":
+        d = _dense.array(np.empty(0), nbases=2, order=1, layout="C")
+        # Copy preserving requested layout via oarr_reshape_copy_to.
+        return _project_layout_copy(&(<omatm2n1>arr).arr, "C")
+      elif layout == "F":
+        return _project_layout_copy(&(<omatm2n1>arr).arr, "F")
+      raise ValueError("layout must be 'F' or 'C'")
+    if isinstance(arr, onumm2n1):
+      src = _static_to_otinum(<onumm2n1>arr)
+      d = _dense.array(src, nbases=2, order=1, layout=layout)
+      return _pin_and_adopt(d)
+    if isinstance(arr, omat):
+      return _project_layout_copy(&(<omat>arr).arr, layout)
+    if isinstance(arr, dmat):
+      src = np.asarray(arr)
+      d = _dense.array(src, nbases=2, order=1, layout=layout)
+      return _pin_and_adopt(d)
+    # Fast path for real numeric arrays / buffers / DLPack without object conversion.
+    if isinstance(arr, np.ndarray) and arr.dtype != object:
+      d = _dense.array(arr, nbases=2, order=1, layout=layout)
+      return _pin_and_adopt(d)
+    if not isinstance(arr, (list, tuple)) and (
+        hasattr(arr, "__dlpack__") or hasattr(arr, "__buffer__")
+    ):
+      d = _dense.array(arr, nbases=2, order=1, layout=layout)
+      return _pin_and_adopt(d)
+    src = _convert_static_leaves(arr)
+    d = _dense.array(src, nbases=2, order=1, layout=layout)
+    return _pin_and_adopt(d)
 
-    # check if neccesary
+  # Gauss array path (nip > 0): Rule C2 uses axis 0 as integration points for 3-D inputs.
+  if isinstance(arr, feomatm2n1):
+    if arr.nip != nip:
+      raise ValueError("nip={} does not match input nip={}".format(nip, arr.nip))
     return arr.copy()
 
-  else:
+  np_arr = np.array(arr, dtype=object)
 
-    # Try first generating a numpy array first.
-    np_arr = np.array( arr, dtype=object)
-
-    if   np_arr.ndim == 0:
-
-      # Input is a scalar, Output shape: [1,1] x nip.
-      nrows = 1
-      ncols = 1
-
-      if nip == 0:
-
-        Oarr = oarrm2n1_zeros( nrows, ncols)
-        Ores = omatm2n1.create(&Oarr)
-        Ores[0,0] = np_arr.item(0)
-        res = Ores
-
-      else:
- 
-        Farr = feoarrm2n1_zeros( nrows, ncols, nip)
-        Fres = feomatm2n1.create(&Farr)
-        Fres[0,0] = np_arr.item(0)
-        res = Fres
-
-      # end if
-
-    elif np_arr.ndim == 1:
-
-      # Input is a one dimensional array, output shape: [nrows,1]x nip
-      nrows = np_arr.shape[0]
-      ncols = 1
-
-      if nip == 0:
-      
-        Oarr = oarrm2n1_zeros( nrows, ncols)
-        Ores = omatm2n1.create(&Oarr)
-        for i in range(nrows):
-          Ores[i,0] =  np_arr[i] # Column vectors.
-        # end for 
-        res = Ores
-
-      else:
- 
-        Farr = feoarrm2n1_zeros( nrows, ncols, nip)
-        Fres = feomatm2n1.create(&Farr)
-        for i in range(nrows):
-          Fres[i,0] =  np_arr[i] # Column vectors.
-        # end for
-        res = Fres
-
-      # end if
-
-    elif np_arr.ndim == 2:
-
-      # Input is a two dimensional array, output shape: [nrows,ncols] x nip
-      nrows = np_arr.shape[0]
-      ncols = np_arr.shape[1]
-
-      if nip == 0:
-      
-        Oarr = oarrm2n1_zeros( nrows, ncols)
-        Ores = omatm2n1.create(&Oarr)
-        for i in range(nrows):
-          for j in range(ncols):
-            
-            Ores[i,j] = np_arr[i,j]
-
-          # end for 
-        # end for 
-        res = Ores
-
-      else:
- 
-        Farr = feoarrm2n1_zeros( nrows, ncols, nip)
-        Fres = feomatm2n1.create(&Farr)
-        for i in range(nrows):
-          for j in range(ncols):
-            
-            Fres[i,j] = np_arr[i,j] 
-
-          # end for 
-        # end for 
-        res = Fres
-
-      # end if
-
-    elif np_arr.ndim == 3:
-
-      # Input is a two dimensional array, output shape: [nrows,ncols,nip]
-      nrows = np_arr.shape[0]
-      ncols = np_arr.shape[1]
-      nip   = np_arr.shape[2]
-
-      Farr = feoarrm2n1_zeros( nrows, ncols, nip)
-      Fres = feomatm2n1.create(&Farr)
-
+  if np_arr.ndim == 0:
+    Farr = feoarrm2n1_zeros(1, 1, nip)
+    Fres = feomatm2n1.create(&Farr)
+    Fres[0, 0] = np_arr.item(0)
+    return Fres
+  elif np_arr.ndim == 1:
+    nrows = np_arr.shape[0]
+    Farr = feoarrm2n1_zeros(nrows, 1, nip)
+    Fres = feomatm2n1.create(&Farr)
+    for i in range(nrows):
+      Fres[i, 0] = np_arr[i]
+    return Fres
+  elif np_arr.ndim == 2:
+    nrows = np_arr.shape[0]
+    ncols = np_arr.shape[1]
+    Farr = feoarrm2n1_zeros(nrows, ncols, nip)
+    Fres = feomatm2n1.create(&Farr)
+    for i in range(nrows):
+      for j in range(ncols):
+        Fres[i, j] = np_arr[i, j]
+    return Fres
+  elif np_arr.ndim == 3:
+    if np_arr.shape[0] != nip:
+      raise ValueError("nip={} does not match input axis 0 length {}".format(nip, np_arr.shape[0]))
+    nrows = np_arr.shape[1]
+    ncols = np_arr.shape[2]
+    Farr = feoarrm2n1_zeros(nrows, ncols, nip)
+    Fres = feomatm2n1.create(&Farr)
+    for k in range(nip):
       for i in range(nrows):
         for j in range(ncols):
-          for k in range(nip):
-            
-            Fres.set_ijk( np_arr[i,j,k], i, j, k  ) 
+          Fres.set_ijk(np_arr[k, i, j], i, j, k)
+    return Fres
+  else:
+    raise ValueError("Error: Can not create a Gauss array of such dimensions.")
+# ----------------------------------------------------------------------------------------------------
 
-          # end for 
-        # end for 
-      # end for 
-      res = Fres
 
-    else:
-
-      # Could not create a propper array.
-      raise ValueError("Error: Can not create an array of such dimensions.")
-      
-    # end if 
-  
+# ****************************************************************************************************
+cdef omatm2n1 _project_layout_copy(const oarr_t* src, object layout):
+  cdef int32_t lay
+  cdef int32_t ndim = oarr_ndim(src)
+  cdef int64_t shape[32]
+  cdef int32_t d
+  cdef oarr_t tmp
+  cdef omatm2n1 res
+  if layout == "F":
+    lay = ND_LAYOUT_F
+  elif layout == "C":
+    lay = ND_LAYOUT_C
+  else:
+    raise ValueError("layout must be 'F' or 'C'")
+  for d in range(ndim):
+    shape[d] = oarr_shape(src, d)
+  oarr_init_empty(&tmp)
+  if oarr_reshape_copy_to(src, ndim, shape, lay, &tmp) != 0:
+    raise MemoryError("Failed to copy array.")
+  res = _project_oarr(&tmp)
+  oarr_free(&tmp)
   return res
-
-#-----------------------------------------------------------------------------------------------------
-
-#*****************************************************************************************************
-cpdef zeros( object shape_in, bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
-  """
-  PURPOSE: Create matrix filled with zeroes of shape: (nrows,ncols).
-
-  """
-  
-  cdef uint64_t ncols, nrows
-  cdef oarrm2n1_t Ores
-  cdef feoarrm2n1_t Fres
-  
-  nrows, ncols = process_shape(shape_in)
-
-  if nip == 0:
-
-    # This will create an omatm2n1.
-    Ores = oarrm2n1_zeros(nrows,ncols)
-
-    return omatm2n1.create(&Ores)
-
-  else:
-
-    # This will create a feomatm2n1
-    Fres = feoarrm2n1_zeros(nrows,ncols,nip)
-
-    return feomatm2n1.create(&Fres)
-  
-  # end if 
-
-#-----------------------------------------------------------------------------------------------------
-
-#*****************************************************************************************************
-cpdef ones( object shape_in,  bases_t nbases = 0, ord_t order = 0, uint64_t nip = 0):
-  """
-  PURPOSE: Create matrix filled with ones of shape: (nrows,ncols).
-
-  """
-  
-  cdef uint64_t ncols, nrows
-  cdef oarrm2n1_t Ores
-  cdef feoarrm2n1_t Fres
-  
-  nrows, ncols = process_shape(shape_in)
-
-  if nip == 0:
-
-    # This will create an omatm2n1.
-    Ores = oarrm2n1_ones(nrows,ncols)
-
-    return omatm2n1.create(&Ores)
-
-  else:
-
-    # This will create a feomatm2n1
-    Fres = feoarrm2n1_ones(nrows,ncols,nip)
-           # feoarrm2n1_ones(nrows,ncols,nip,nbases,order)
-
-    return feomatm2n1.create(&Fres)
-  
-  # end if 
-  
-#-----------------------------------------------------------------------------------------------------
-
+# ----------------------------------------------------------------------------------------------------
